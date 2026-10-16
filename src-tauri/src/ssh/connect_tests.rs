@@ -1,0 +1,334 @@
+//! 프로세스 안에 띄운 russh 테스트 서버로 접속·인증·점프 서버 경유를 검증한다.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use russh::keys::{PublicKey, load_secret_key};
+use russh::server::{self, Auth as ServerAuth, Msg, Session as ServerSession};
+use russh::{Channel, ChannelId, ChannelMsg};
+use tokio::net::{TcpListener, TcpStream};
+
+use super::connect::{Auth, Session, Target, connect};
+
+const USER: &str = "tester";
+const PASSWORD: &str = "pw";
+const GREETING: &[u8] = b"hello from test server\r\n";
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+fn temp_known_hosts() -> PathBuf {
+    std::env::temp_dir()
+        .join(format!("ssh-project-test-{}", uuid::Uuid::new_v4()))
+        .join("known_hosts")
+}
+
+#[derive(Clone)]
+struct TestServer {
+    authorized_keys: Vec<PublicKey>,
+    /// 셸(session) 채널. 터널 채널 데이터까지 에코하면 안 되므로 구분한다.
+    shell_channels: HashSet<ChannelId>,
+}
+
+impl server::Handler for TestServer {
+    type Error = russh::Error;
+
+    async fn auth_password(
+        &mut self,
+        user: &str,
+        password: &str,
+    ) -> Result<ServerAuth, Self::Error> {
+        Ok(if user == USER && password == PASSWORD {
+            ServerAuth::Accept
+        } else {
+            ServerAuth::reject()
+        })
+    }
+
+    async fn auth_publickey(
+        &mut self,
+        user: &str,
+        key: &PublicKey,
+    ) -> Result<ServerAuth, Self::Error> {
+        Ok(
+            if user == USER
+                && self
+                    .authorized_keys
+                    .iter()
+                    .any(|k| k.key_data() == key.key_data())
+            {
+                ServerAuth::Accept
+            } else {
+                ServerAuth::reject()
+            },
+        )
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        channel: Channel<Msg>,
+        reply: server::ChannelOpenHandle,
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        self.shell_channels.insert(channel.id());
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn shell_request(
+        &mut self,
+        channel: ChannelId,
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        session.data(channel, GREETING.to_vec())
+    }
+
+    /// 셸 채널로 받은 입력을 그대로 돌려준다.
+    async fn data(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if self.shell_channels.contains(&channel) {
+            session.data(channel, data.to_vec())?;
+        }
+        Ok(())
+    }
+
+    /// 점프 서버 역할: 요청받은 주소로 TCP 연결을 열어 채널과 이어 준다.
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host_to_connect: &str,
+        port_to_connect: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: server::ChannelOpenHandle,
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if let Ok(mut tcp) = TcpStream::connect((host_to_connect, port_to_connect as u16)).await {
+            reply.accept().await;
+            tokio::spawn(async move {
+                let mut stream = channel.into_stream();
+                let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
+            });
+        }
+        Ok(())
+    }
+}
+
+/// 테스트 서버를 띄우고 포트를 반환한다.
+async fn spawn_server() -> u16 {
+    let host_key = load_secret_key(fixture("host_ed25519"), None).unwrap();
+    let rsa = load_secret_key(fixture("client_rsa.pem"), None).unwrap();
+    let ed = load_secret_key(fixture("client_ed25519_enc"), Some("secret")).unwrap();
+    let handler = TestServer {
+        authorized_keys: vec![rsa.public_key().clone(), ed.public_key().clone()],
+        shell_channels: HashSet::new(),
+    };
+    let config = Arc::new(server::Config {
+        keys: vec![host_key],
+        auth_rejection_time: Duration::ZERO,
+        auth_rejection_time_initial: Some(Duration::ZERO),
+        ..Default::default()
+    });
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let (config, handler) = (config.clone(), handler.clone());
+            tokio::spawn(async move {
+                if let Ok(running) = server::run_stream(config, socket, handler).await {
+                    let _ = running.await;
+                }
+            });
+        }
+    });
+    port
+}
+
+fn target(port: u16, auth: Auth) -> Target {
+    Target {
+        host: "127.0.0.1".into(),
+        port,
+        username: USER.into(),
+        auth,
+    }
+}
+
+fn password(pw: &str) -> Auth {
+    Auth::Password {
+        password: pw.into(),
+    }
+}
+
+fn key(name: &str, passphrase: Option<&str>) -> Auth {
+    Auth::Key {
+        key_path: fixture(name).to_string_lossy().into_owned(),
+        passphrase: passphrase.map(Into::into),
+    }
+}
+
+/// 셸을 열어 인사말을 받고, 입력이 그대로 돌아오는지 확인한다.
+async fn assert_shell_works(session: &Session) {
+    let mut channel = session.channel_open_session().await.unwrap();
+    channel.request_shell(false).await.unwrap();
+    assert_eq!(next_data(&mut channel).await, GREETING);
+    channel.data(&b"ping"[..]).await.unwrap();
+    assert_eq!(next_data(&mut channel).await, b"ping");
+}
+
+async fn next_data(channel: &mut Channel<russh::client::Msg>) -> Vec<u8> {
+    let wait = async {
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Data { data }) => return data.to_vec(),
+                Some(_) => {}
+                None => panic!("채널이 닫혔습니다"),
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), wait)
+        .await
+        .expect("데이터를 받지 못했습니다")
+}
+
+fn error_text<T>(result: anyhow::Result<T>) -> String {
+    match result {
+        Ok(_) => panic!("실패해야 하는데 성공했습니다"),
+        Err(e) => format!("{e:#}"),
+    }
+}
+
+#[tokio::test]
+async fn password_login_learns_host_key_once() {
+    let port = spawn_server().await;
+    let known_hosts = temp_known_hosts();
+
+    let first = connect(&target(port, password(PASSWORD)), None, &known_hosts)
+        .await
+        .unwrap();
+    assert_eq!(first.learned_host_keys.len(), 1);
+    assert_shell_works(&first.session).await;
+
+    let second = connect(&target(port, password(PASSWORD)), None, &known_hosts)
+        .await
+        .unwrap();
+    assert!(second.learned_host_keys.is_empty());
+}
+
+#[tokio::test]
+async fn wrong_password_is_rejected() {
+    let port = spawn_server().await;
+    let err = error_text(connect(&target(port, password("nope")), None, &temp_known_hosts()).await);
+    assert!(err.contains("인증 실패"), "{err}");
+}
+
+#[tokio::test]
+async fn pem_rsa_key_login() {
+    let port = spawn_server().await;
+    let connected = connect(
+        &target(port, key("client_rsa.pem", None)),
+        None,
+        &temp_known_hosts(),
+    )
+    .await
+    .unwrap();
+    assert_shell_works(&connected.session).await;
+}
+
+#[tokio::test]
+async fn encrypted_key_needs_passphrase() {
+    let port = spawn_server().await;
+    let known_hosts = temp_known_hosts();
+
+    let err = error_text(
+        connect(
+            &target(port, key("client_ed25519_enc", None)),
+            None,
+            &known_hosts,
+        )
+        .await,
+    );
+    assert!(err.contains("패스프레이즈"), "{err}");
+
+    let connected = connect(
+        &target(port, key("client_ed25519_enc", Some("secret"))),
+        None,
+        &known_hosts,
+    )
+    .await
+    .unwrap();
+    assert_shell_works(&connected.session).await;
+}
+
+#[tokio::test]
+async fn unknown_key_is_rejected() {
+    let port = spawn_server().await;
+    // 호스트 키는 서버에 등록된 클라이언트 키가 아니다.
+    let err = error_text(
+        connect(
+            &target(port, key("host_ed25519", None)),
+            None,
+            &temp_known_hosts(),
+        )
+        .await,
+    );
+    assert!(err.contains("허용하지 않았습니다"), "{err}");
+}
+
+#[tokio::test]
+async fn login_through_jump_server() {
+    let jump_port = spawn_server().await;
+    let target_port = spawn_server().await;
+
+    let connected = connect(
+        &target(target_port, key("client_rsa.pem", None)),
+        Some(&target(jump_port, password(PASSWORD))),
+        &temp_known_hosts(),
+    )
+    .await
+    .unwrap();
+    assert!(connected.jump.is_some());
+    assert_eq!(connected.learned_host_keys.len(), 2);
+    assert_shell_works(&connected.session).await;
+}
+
+#[tokio::test]
+async fn jump_server_auth_failure_is_reported() {
+    let jump_port = spawn_server().await;
+    let target_port = spawn_server().await;
+
+    let err = error_text(
+        connect(
+            &target(target_port, password(PASSWORD)),
+            Some(&target(jump_port, password("nope"))),
+            &temp_known_hosts(),
+        )
+        .await,
+    );
+    assert!(
+        err.contains("점프 서버") && err.contains("인증 실패"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn changed_host_key_is_refused() {
+    let port = spawn_server().await;
+    let known_hosts = temp_known_hosts();
+    std::fs::create_dir_all(known_hosts.parent().unwrap()).unwrap();
+    // 다른 키를 같은 호스트로 기록해 둔다.
+    let other = std::fs::read_to_string(fixture("client_ed25519_enc.pub")).unwrap();
+    std::fs::write(&known_hosts, format!("[127.0.0.1]:{port} {other}")).unwrap();
+
+    let err = error_text(connect(&target(port, password(PASSWORD)), None, &known_hosts).await);
+    assert!(err.contains("호스트 키가 변경"), "{err}");
+}

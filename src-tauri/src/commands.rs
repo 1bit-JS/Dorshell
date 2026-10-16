@@ -3,7 +3,7 @@
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use crate::ssh::{ConnectParams, SessionEvent, SshManager};
+use crate::ssh::{ConnectParams, SessionEvent, SshManager, Target};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -11,24 +11,19 @@ fn to_message(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn ssh_connect(
     ssh: State<'_, SshManager>,
-    host: String,
-    port: u16,
-    username: String,
-    password: String,
+    target: Target,
+    jump: Option<Target>,
     cols: u32,
     rows: u32,
     on_data: Channel<InvokeResponseBody>,
     on_event: Channel<SessionEvent>,
 ) -> CmdResult<String> {
     let params = ConnectParams {
-        host,
-        port,
-        username,
-        password,
+        target,
+        jump,
         cols,
         rows,
     };

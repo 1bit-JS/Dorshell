@@ -51,9 +51,12 @@ export class TerminalSession {
   }
 
   async connect() {
-    const { host, port, username } = this.params;
+    const { target, jump } = this.params;
+    const via = jump ? ` (점프 서버 ${jump.username}@${jump.host}:${jump.port} 경유)` : "";
     this.onStatus({ state: "connecting" });
-    this.term.writeln(`\x1b[90m${username}@${host}:${port} 에 접속하는 중...\x1b[0m`);
+    this.term.writeln(
+      `\x1b[90m${target.username}@${target.host}:${target.port}${via} 에 접속하는 중...\x1b[0m`,
+    );
     try {
       const id = await sshConnect(
         { ...this.params, cols: this.term.cols, rows: this.term.rows },
@@ -63,7 +66,7 @@ export class TerminalSession {
         (event) => {
           if (this.disposed) return;
           if (event.type === "hostKeyLearned") {
-            this.term.writeln(`\x1b[33m새 호스트 키를 저장했습니다: ${event.fingerprint}\x1b[0m`);
+            this.term.writeln(`\x1b[33m${event.host}의 새 호스트 키를 저장했습니다: ${event.fingerprint}\x1b[0m`);
           } else {
             this.id = null;
             const reason = event.error ?? (event.exitStatus != null ? `종료 코드 ${event.exitStatus}` : "");

@@ -149,3 +149,67 @@ button:disabled {
   margin: auto;
   color: var(--muted);
 }
+
+.sidebar {
+  overflow-y: auto;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.checkbox input {
+  width: auto;
+}
+
+.jump {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.jump legend {
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.segmented button {
+  flex: 1;
+  margin: 0;
+  padding: 5px;
+  color: var(--muted);
+  background: transparent;
+  border-radius: 0;
+}
+
+.segmented button.active {
+  color: var(--text);
+  background: var(--border);
+}
+
+.file-picker {
+  display: flex;
+  gap: 6px;
+}
+
+.file-picker button {
+  margin: 0;
+  padding: 0 10px;
+  flex-shrink: 0;
+  background: var(--border);
+}

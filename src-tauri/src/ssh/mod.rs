@@ -1,21 +1,23 @@
 //! SSH 연결과 PTY 셸 세션 관리.
 
+mod connect;
 mod host_key;
+
+#[cfg(test)]
+mod connect_tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use anyhow::{Context, bail};
-use russh::{ChannelMsg, Disconnect, client};
+use anyhow::Context;
+use russh::{ChannelMsg, Disconnect};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::mpsc;
 
-use host_key::{HostKeyCheck, HostKeyVerifier};
-
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+use connect::Connected;
+pub use connect::Target;
 
 /// 셸 세션 태스크로 보내는 명령.
 enum Command {
@@ -29,7 +31,7 @@ enum Command {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SessionEvent {
     /// 처음 보는 호스트의 키를 저장했을 때.
-    HostKeyLearned { fingerprint: String },
+    HostKeyLearned { host: String, fingerprint: String },
     /// 세션 종료. `exit_status`는 원격 셸이 알려준 경우에만 있다.
     #[serde(rename_all = "camelCase")]
     Closed {
@@ -39,10 +41,8 @@ pub enum SessionEvent {
 }
 
 pub struct ConnectParams {
-    pub host: String,
-    pub port: u16,
-    pub username: String,
-    pub password: String,
+    pub target: Target,
+    pub jump: Option<Target>,
     pub cols: u32,
     pub rows: u32,
 }
@@ -68,40 +68,16 @@ impl SshManager {
         on_data: Channel<InvokeResponseBody>,
         on_event: Channel<SessionEvent>,
     ) -> anyhow::Result<String> {
-        let config = Arc::new(client::Config {
-            keepalive_interval: Some(Duration::from_secs(30)),
-            keepalive_max: 3,
-            nodelay: true,
-            ..Default::default()
-        });
-
-        let check = HostKeyCheck::default();
-        let verifier = HostKeyVerifier {
-            host: params.host.clone(),
-            port: params.port,
-            app_known_hosts: self.app_known_hosts.clone(),
-            result: check.clone(),
-        };
-
-        let addr = (params.host.as_str(), params.port);
-        let mut handle =
-            tokio::time::timeout(CONNECT_TIMEOUT, client::connect(config, addr, verifier))
-                .await
-                .context("접속 시간이 초과되었습니다")??;
-
-        if let Some(fingerprint) = check.learned() {
-            let _ = on_event.send(SessionEvent::HostKeyLearned { fingerprint });
+        let Connected {
+            session,
+            jump,
+            learned_host_keys,
+        } = connect::connect(&params.target, params.jump.as_ref(), &self.app_known_hosts).await?;
+        for (host, fingerprint) in learned_host_keys {
+            let _ = on_event.send(SessionEvent::HostKeyLearned { host, fingerprint });
         }
 
-        let auth = handle
-            .authenticate_password(params.username, params.password)
-            .await
-            .context("인증 요청에 실패했습니다")?;
-        if !auth.success() {
-            bail!("인증에 실패했습니다. 사용자 이름과 비밀번호를 확인하세요.");
-        }
-
-        let mut channel = handle.channel_open_session().await?;
+        let mut channel = session.channel_open_session().await?;
         channel
             .request_pty(false, "xterm-256color", params.cols, params.rows, 0, 0, &[])
             .await?;
@@ -146,7 +122,12 @@ impl SshManager {
             }
 
             sessions.lock().unwrap().remove(&session_id);
-            let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+            let _ = session
+                .disconnect(Disconnect::ByApplication, "", "en")
+                .await;
+            if let Some(jump) = jump {
+                let _ = jump.disconnect(Disconnect::ByApplication, "", "en").await;
+            }
             let _ = on_event.send(SessionEvent::Closed { exit_status, error });
         });
 

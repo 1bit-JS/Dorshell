@@ -17,6 +17,11 @@ function statusText(status: SessionStatus) {
   }
 }
 
+function sessionTitle({ target, jump }: ConnectParams) {
+  const title = `${target.username}@${target.host}:${target.port}`;
+  return jump ? `${title}  ←  ${jump.host}` : title;
+}
+
 function App() {
   const [session, setSession] = useState<TerminalSession | null>(null);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -34,7 +39,6 @@ function App() {
     requestAnimationFrame(() => next.connect());
   }
 
-  const { host, port, username } = session?.params ?? {};
 
   return (
     <div className="app">
@@ -46,9 +50,7 @@ function App() {
           <>
             <div className="session-bar">
               <span className={`status-dot ${status?.state ?? ""}`} />
-              <span className="session-title">
-                {username}@{host}:{port}
-              </span>
+              <span className="session-title">{sessionTitle(session.params)}</span>
               {status && <span className="session-status">{statusText(status)}</span>}
             </div>
             <TerminalView session={session} />

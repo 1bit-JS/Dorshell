@@ -1,15 +1,26 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export interface ConnectParams {
+/** Rust `connect::Auth`와 같은 모양. */
+export type Auth =
+  | { type: "password"; password: string }
+  | { type: "key"; keyPath: string; passphrase: string | null };
+
+export interface Target {
   host: string;
   port: number;
   username: string;
-  password: string;
+  auth: Auth;
+}
+
+export interface ConnectParams {
+  target: Target;
+  /** 점프 서버(ProxyJump). 있으면 이 서버를 거쳐 대상 서버에 접속한다. */
+  jump: Target | null;
 }
 
 /** Rust `SessionEvent`와 같은 모양. */
 export type SessionEvent =
-  | { type: "hostKeyLearned"; fingerprint: string }
+  | { type: "hostKeyLearned"; host: string; fingerprint: string }
   | { type: "closed"; exitStatus: number | null; error: string | null };
 
 export function sshConnect(
