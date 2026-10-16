@@ -1,50 +1,63 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useRef, useState } from "react";
+
+import { ConnectForm } from "./components/sessions/ConnectForm";
+import { TerminalView } from "./components/terminal/TerminalView";
+import type { ConnectParams } from "./lib/ssh";
+import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+function statusText(status: SessionStatus) {
+  switch (status.state) {
+    case "connecting":
+      return "접속 중";
+    case "connected":
+      return "연결됨";
+    case "closed":
+      return status.error ? "오류" : "연결 종료";
+  }
+}
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+function App() {
+  const [session, setSession] = useState<TerminalSession | null>(null);
+  const [status, setStatus] = useState<SessionStatus | null>(null);
+  const current = useRef<TerminalSession | null>(null);
+
+  function connect(params: ConnectParams) {
+    current.current?.dispose();
+    // 이미 정리된 이전 세션의 늦은 이벤트가 상태를 덮어쓰지 않도록 한다.
+    const next = new TerminalSession(params, (s) => {
+      if (current.current === next) setStatus(s);
+    });
+    current.current = next;
+    setSession(next);
+    // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다.
+    requestAnimationFrame(() => next.connect());
   }
 
+  const { host, port, username } = session?.params ?? {};
+
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+    <div className="app">
+      <aside className="sidebar">
+        <ConnectForm busy={status?.state === "connecting"} onConnect={connect} />
+      </aside>
+      <main className="workspace">
+        {session ? (
+          <>
+            <div className="session-bar">
+              <span className={`status-dot ${status?.state ?? ""}`} />
+              <span className="session-title">
+                {username}@{host}:{port}
+              </span>
+              {status && <span className="session-status">{statusText(status)}</span>}
+            </div>
+            <TerminalView session={session} />
+          </>
+        ) : (
+          <div className="empty">왼쪽에서 접속 정보를 입력하세요.</div>
+        )}
+      </main>
+    </div>
   );
 }
 
