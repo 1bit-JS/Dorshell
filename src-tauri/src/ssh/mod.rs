@@ -17,7 +17,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::mpsc;
 
 use connect::Connected;
-pub use connect::Target;
+pub use connect::{Target, key_needs_passphrase};
 
 /// 셸 세션 태스크로 보내는 명령.
 enum Command {

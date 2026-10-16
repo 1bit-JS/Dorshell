@@ -131,6 +131,15 @@ pub async fn connect(
     })
 }
 
+/// 키 파일에 패스프레이즈가 걸려 있는지 확인한다. 읽을 수 없는 파일이면 오류.
+pub fn key_needs_passphrase(key_path: &str) -> anyhow::Result<bool> {
+    match load_secret_key(key_path, None) {
+        Ok(_) => Ok(false),
+        Err(keys::Error::KeyIsEncrypted) => Ok(true),
+        Err(e) => bail!("키 파일을 읽을 수 없습니다 ({key_path}): {e}"),
+    }
+}
+
 async fn with_timeout<T>(fut: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
     tokio::time::timeout(CONNECT_TIMEOUT, fut)
         .await

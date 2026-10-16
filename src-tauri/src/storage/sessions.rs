@@ -1,0 +1,317 @@
+//! 저장된 접속 세션.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, bail};
+use rusqlite::{Row, params};
+use serde::{Deserialize, Serialize};
+
+use super::Store;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthType {
+    Password,
+    Key,
+}
+
+impl AuthType {
+    fn as_str(self) -> &'static str {
+        match self {
+            AuthType::Password => "password",
+            AuthType::Key => "key",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "key" => AuthType::Key,
+            _ => AuthType::Password,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSession {
+    /// 새 세션을 저장할 때는 비워서 보낸다.
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub group: Option<String>,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth_type: AuthType,
+    pub key_path: Option<String>,
+    /// 점프 서버로 쓸 다른 세션의 ID.
+    pub jump_id: Option<String>,
+    /// 유닉스 시간(ms). 저장할 때 보낸 값은 무시한다.
+    #[serde(default)]
+    pub last_connected_at: Option<i64>,
+}
+
+const COLUMNS: &str =
+    "id, name, group_name, host, port, username, auth_type, key_path, jump_id, last_connected_at";
+
+fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
+    Ok(SavedSession {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        group: row.get(2)?,
+        host: row.get(3)?,
+        port: row.get(4)?,
+        username: row.get(5)?,
+        auth_type: AuthType::parse(&row.get::<_, String>(6)?),
+        key_path: row.get(7)?,
+        jump_id: row.get(8)?,
+        last_connected_at: row.get(9)?,
+    })
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// 앞뒤 공백을 지우고, 빈 문자열은 `None`으로 바꾼다.
+fn non_empty(s: Option<String>) -> Option<String> {
+    s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+impl Store {
+    /// 그룹, 이름 순으로 정렬된 전체 세션.
+    pub fn list_sessions(&self) -> anyhow::Result<Vec<SavedSession>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM sessions
+             ORDER BY group_name IS NOT NULL, group_name COLLATE NOCASE, name COLLATE NOCASE"
+        ))?;
+        let rows = stmt.query_map([], from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    #[cfg(test)]
+    pub fn get_session(&self, id: &str) -> anyhow::Result<Option<SavedSession>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.conn.lock().unwrap();
+        let session = conn
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM sessions WHERE id = ?1"),
+                [id],
+                from_row,
+            )
+            .optional()?;
+        Ok(session)
+    }
+
+    /// 새 세션이면 ID를 붙여 추가하고, 있으면 고친다. 저장된 결과를 반환한다.
+    pub fn save_session(&self, mut s: SavedSession) -> anyhow::Result<SavedSession> {
+        s.name = s.name.trim().to_string();
+        s.host = s.host.trim().to_string();
+        s.username = s.username.trim().to_string();
+        s.group = non_empty(s.group);
+        s.key_path = non_empty(s.key_path);
+        s.jump_id = non_empty(s.jump_id);
+        if s.host.is_empty() || s.username.is_empty() {
+            bail!("호스트와 사용자 이름을 입력하세요");
+        }
+        if s.name.is_empty() {
+            s.name = format!("{}@{}", s.username, s.host);
+        }
+        if s.port == 0 {
+            bail!("포트가 올바르지 않습니다");
+        }
+        match s.auth_type {
+            AuthType::Key if s.key_path.is_none() => bail!("개인키 파일을 선택하세요"),
+            AuthType::Password => s.key_path = None,
+            AuthType::Key => {}
+        }
+        if s.id.is_empty() {
+            s.id = uuid::Uuid::new_v4().to_string();
+        }
+        if s.jump_id.as_deref() == Some(s.id.as_str()) {
+            bail!("자기 자신을 점프 서버로 지정할 수 없습니다");
+        }
+
+        let conn = self.conn.lock().unwrap();
+        if let Some(jump_id) = &s.jump_id {
+            let exists: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
+                [jump_id],
+                |r| r.get(0),
+            )?;
+            if !exists {
+                bail!("점프 서버로 지정한 세션이 없습니다");
+            }
+        }
+        conn.execute(
+            "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, group_name = excluded.group_name, host = excluded.host,
+                port = excluded.port, username = excluded.username, auth_type = excluded.auth_type,
+                key_path = excluded.key_path, jump_id = excluded.jump_id",
+            params![
+                s.id,
+                s.name,
+                s.group,
+                s.host,
+                s.port,
+                s.username,
+                s.auth_type.as_str(),
+                s.key_path,
+                s.jump_id,
+                now_ms(),
+            ],
+        )?;
+        s.last_connected_at = conn.query_row(
+            "SELECT last_connected_at FROM sessions WHERE id = ?1",
+            [&s.id],
+            |r| r.get(0),
+        )?;
+        Ok(s)
+    }
+
+    /// 세션을 지운다. 이 세션을 점프 서버로 쓰던 세션은 점프 설정이 해제된다.
+    pub fn delete_session(&self, id: &str) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn touch_session(&self, id: &str) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let n = conn.execute(
+            "UPDATE sessions SET last_connected_at = ?1 WHERE id = ?2",
+            params![now_ms(), id],
+        )?;
+        (n == 1).then_some(()).context("세션이 존재하지 않습니다")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(name: &str, group: Option<&str>) -> SavedSession {
+        SavedSession {
+            id: String::new(),
+            name: name.into(),
+            group: group.map(Into::into),
+            host: "example.com".into(),
+            port: 22,
+            username: "ec2-user".into(),
+            auth_type: AuthType::Password,
+            key_path: None,
+            jump_id: None,
+            last_connected_at: None,
+        }
+    }
+
+    #[test]
+    fn save_assigns_id_and_updates_in_place() {
+        let store = Store::open_in_memory().unwrap();
+        let mut saved = store.save_session(session("web", None)).unwrap();
+        assert!(!saved.id.is_empty());
+
+        saved.host = "  10.0.0.5 ".into();
+        let updated = store.save_session(saved.clone()).unwrap();
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(updated.host, "10.0.0.5");
+        assert_eq!(store.list_sessions().unwrap(), vec![updated]);
+    }
+
+    #[test]
+    fn list_is_sorted_by_group_then_name_with_ungrouped_first() {
+        let store = Store::open_in_memory().unwrap();
+        for (name, group) in [
+            ("b", Some("prod")),
+            ("a", Some("prod")),
+            ("z", None),
+            ("c", Some("dev")),
+        ] {
+            store.save_session(session(name, group)).unwrap();
+        }
+        let names: Vec<_> = store
+            .list_sessions()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(names, ["z", "c", "a", "b"]);
+    }
+
+    #[test]
+    fn blank_name_defaults_to_user_at_host_and_blank_group_is_none() {
+        let store = Store::open_in_memory().unwrap();
+        let saved = store.save_session(session(" ", Some("  "))).unwrap();
+        assert_eq!(saved.name, "ec2-user@example.com");
+        assert_eq!(saved.group, None);
+    }
+
+    #[test]
+    fn key_auth_requires_key_path() {
+        let store = Store::open_in_memory().unwrap();
+        let mut s = session("k", None);
+        s.auth_type = AuthType::Key;
+        assert!(store.save_session(s.clone()).is_err());
+        s.key_path = Some("C:\\keys\\a.pem".into());
+        assert!(store.save_session(s).is_ok());
+    }
+
+    #[test]
+    fn deleting_jump_session_clears_reference() {
+        let store = Store::open_in_memory().unwrap();
+        let bastion = store.save_session(session("bastion", None)).unwrap();
+        let mut inner = session("inner", None);
+        inner.jump_id = Some(bastion.id.clone());
+        let inner = store.save_session(inner).unwrap();
+
+        store.delete_session(&bastion.id).unwrap();
+        assert_eq!(store.get_session(&inner.id).unwrap().unwrap().jump_id, None);
+    }
+
+    #[test]
+    fn rejects_unknown_or_self_jump() {
+        let store = Store::open_in_memory().unwrap();
+        let mut s = session("x", None);
+        s.jump_id = Some("missing".into());
+        assert!(store.save_session(s).is_err());
+
+        let saved = store.save_session(session("y", None)).unwrap();
+        let mut looped = saved.clone();
+        looped.jump_id = Some(saved.id.clone());
+        assert!(store.save_session(looped).is_err());
+    }
+
+    #[test]
+    fn touch_sets_last_connected() {
+        let store = Store::open_in_memory().unwrap();
+        let saved = store.save_session(session("t", None)).unwrap();
+        store.touch_session(&saved.id).unwrap();
+        assert!(
+            store
+                .get_session(&saved.id)
+                .unwrap()
+                .unwrap()
+                .last_connected_at
+                .is_some()
+        );
+        assert!(store.touch_session("missing").is_err());
+    }
+
+    #[test]
+    fn reopening_keeps_schema_version() {
+        let dir = std::env::temp_dir().join(format!("ssh-project-db-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("sessions.db");
+        let id = Store::open(&path)
+            .unwrap()
+            .save_session(session("p", None))
+            .unwrap()
+            .id;
+        let reopened = Store::open(&path).unwrap();
+        assert!(reopened.get_session(&id).unwrap().is_some());
+    }
+}

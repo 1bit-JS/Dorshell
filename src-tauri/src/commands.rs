@@ -3,7 +3,8 @@
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use crate::ssh::{ConnectParams, SessionEvent, SshManager, Target};
+use crate::ssh::{self, ConnectParams, SessionEvent, SshManager, Target};
+use crate::storage::{SavedSession, Store};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -45,4 +46,29 @@ pub fn ssh_resize(ssh: State<'_, SshManager>, id: String, cols: u32, rows: u32) 
 #[tauri::command]
 pub fn ssh_disconnect(ssh: State<'_, SshManager>, id: String) -> CmdResult<()> {
     ssh.disconnect(&id).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn key_needs_passphrase(key_path: String) -> CmdResult<bool> {
+    ssh::key_needs_passphrase(&key_path).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn sessions_list(store: State<'_, Store>) -> CmdResult<Vec<SavedSession>> {
+    store.list_sessions().map_err(to_message)
+}
+
+#[tauri::command]
+pub fn session_save(store: State<'_, Store>, session: SavedSession) -> CmdResult<SavedSession> {
+    store.save_session(session).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn session_delete(store: State<'_, Store>, id: String) -> CmdResult<()> {
+    store.delete_session(&id).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn session_touch(store: State<'_, Store>, id: String) -> CmdResult<()> {
+    store.touch_session(&id).map_err(to_message)
 }

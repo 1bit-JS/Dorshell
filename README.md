@@ -88,7 +88,13 @@ SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다
 
 ### 개발 명령
 - `pnpm tauri dev` — 개발 모드 실행
-- `cd src-tauri && cargo test` — 접속·인증·점프 서버 통합 테스트 (프로세스 안에 테스트 SSH 서버를 띄워 검증)
+- `cd src-tauri && cargo test` — 접속·인증·점프 서버, 세션 저장소 테스트 (프로세스 안에 테스트 SSH 서버를 띄워 검증)
+- `cd src-tauri && cargo test dev_server -- --ignored --nocapture` — 앱을 직접 확인할 때 쓰는 개발용 SSH 서버 (`127.0.0.1:2222`, 사용자 `tester` / 비밀번호 `pw`, 또는 `src-tauri/tests/fixtures`의 키)
+
+### 앱 데이터 위치 (Windows)
+`%APPDATA%\com.sshproject.app\`
+- `sessions.db` — 저장된 세션 (SQLite). 비밀번호·패스프레이즈는 저장하지 않음
+- `known_hosts` — 앱에서 새로 신뢰한 호스트 키
 
 ## 5. 프로젝트 구조 (예정)
 

@@ -123,8 +123,12 @@ impl server::Handler for TestServer {
     }
 }
 
-/// 테스트 서버를 띄우고 포트를 반환한다.
+/// 테스트 서버를 빈 포트에 띄우고 포트를 반환한다.
 async fn spawn_server() -> u16 {
+    spawn_server_on(0).await
+}
+
+async fn spawn_server_on(port: u16) -> u16 {
     let host_key = load_secret_key(fixture("host_ed25519"), None).unwrap();
     let rsa = load_secret_key(fixture("client_rsa.pem"), None).unwrap();
     let ed = load_secret_key(fixture("client_ed25519_enc"), Some("secret")).unwrap();
@@ -139,7 +143,7 @@ async fn spawn_server() -> u16 {
         ..Default::default()
     });
 
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
@@ -331,4 +335,16 @@ async fn changed_host_key_is_refused() {
 
     let err = error_text(connect(&target(port, password(PASSWORD)), None, &known_hosts).await);
     assert!(err.contains("호스트 키가 변경"), "{err}");
+}
+
+/// 앱을 직접 띄워 확인할 때 쓰는 개발용 서버. 기본 테스트에서는 실행되지 않는다.
+/// `cargo test dev_server -- --ignored --nocapture`
+/// 사용자 `tester`, 비밀번호 `pw`, 또는 `tests/fixtures`의 클라이언트 키.
+#[tokio::test]
+#[ignore]
+async fn dev_server() {
+    let port = std::env::var("DEV_SSH_PORT").map_or(2222, |p| p.parse().unwrap());
+    spawn_server_on(port).await;
+    println!("dev SSH server listening on 127.0.0.1:{port}");
+    tokio::time::sleep(Duration::from_secs(30 * 60)).await;
 }

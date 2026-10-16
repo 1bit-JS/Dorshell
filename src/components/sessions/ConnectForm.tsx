@@ -1,7 +1,8 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import { type FormEvent, useState } from "react";
 
 import type { ConnectParams, Target } from "../../lib/ssh";
+import { AuthTypeToggle } from "./AuthTypeToggle";
+import { KeyFileInput } from "./KeyFileInput";
 
 /** 입력 중인 접속 대상. 제출할 때 `Target`으로 바꾼다. */
 interface TargetDraft {
@@ -63,8 +64,7 @@ export function ConnectForm({ busy, onConnect }: Props) {
 
   return (
     <form className="connect-form" onSubmit={submit}>
-      <h2>새 연결</h2>
-      <TargetFields draft={target} onChange={setTarget} autoFocus />
+            <TargetFields draft={target} onChange={setTarget} autoFocus />
 
       <label className="checkbox">
         <input type="checkbox" checked={useJump} onChange={(e) => setUseJump(e.target.checked)} />
@@ -93,17 +93,6 @@ interface TargetFieldsProps {
 function TargetFields({ draft, onChange, autoFocus }: TargetFieldsProps) {
   const set = (patch: Partial<TargetDraft>) => onChange({ ...draft, ...patch });
 
-  async function pickKey() {
-    const path = await open({
-      title: "개인키 파일 선택",
-      filters: [
-        { name: "개인키", extensions: ["pem", "key", "ppk"] },
-        { name: "모든 파일", extensions: ["*"] },
-      ],
-    });
-    if (typeof path === "string") set({ keyPath: path });
-  }
-
   return (
     <>
       <div className="field-row">
@@ -121,14 +110,7 @@ function TargetFields({ draft, onChange, autoFocus }: TargetFieldsProps) {
         <input value={draft.username} onChange={(e) => set({ username: e.target.value })} placeholder="ec2-user" />
       </label>
 
-      <div className="segmented">
-        <button type="button" className={draft.authType === "password" ? "active" : ""} onClick={() => set({ authType: "password" })}>
-          비밀번호
-        </button>
-        <button type="button" className={draft.authType === "key" ? "active" : ""} onClick={() => set({ authType: "key" })}>
-          키 파일 (PEM)
-        </button>
-      </div>
+      <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} />
 
       {draft.authType === "password" ? (
         <label className="field">
@@ -137,15 +119,7 @@ function TargetFields({ draft, onChange, autoFocus }: TargetFieldsProps) {
         </label>
       ) : (
         <>
-          <div className="field">
-            개인키 파일
-            <div className="file-picker">
-              <input value={draft.keyPath} onChange={(e) => set({ keyPath: e.target.value })} placeholder="C:\keys\server.pem" title={draft.keyPath} />
-              <button type="button" onClick={pickKey}>
-                찾기
-              </button>
-            </div>
-          </div>
+          <KeyFileInput value={draft.keyPath} onChange={(keyPath) => set({ keyPath })} />
           <label className="field">
             패스프레이즈 (있는 경우)
             <input type="password" value={draft.passphrase} onChange={(e) => set({ passphrase: e.target.value })} />
