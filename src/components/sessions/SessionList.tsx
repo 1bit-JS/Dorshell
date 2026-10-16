@@ -1,10 +1,24 @@
 import { useState } from "react";
 
 import { type SavedSession, sessionAddress } from "../../lib/sessions";
+import type { SessionStatus } from "../../lib/terminalSession";
+import { statusClass, statusText } from "../terminal/TerminalTabs";
+
+/** 저장된 세션 하나에 대해 열려 있는 탭 요약. */
+export interface OpenState {
+  /** 가장 좋은 상태 (연결됨 > 접속 중 > 종료). */
+  status: SessionStatus;
+  tabCount: number;
+  /** 지금 보고 있는 탭이 이 세션인지. */
+  active: boolean;
+}
 
 interface Props {
   sessions: SavedSession[];
+  open: Map<string, OpenState>;
   onConnect: (session: SavedSession) => void;
+  /** 이미 열린 세션을 클릭했을 때 그 탭으로 이동한다. */
+  onShowTab: (session: SavedSession) => void;
   onNew: () => void;
   onEdit: (session: SavedSession) => void;
   onDuplicate: (session: SavedSession) => void;
@@ -28,7 +42,7 @@ function groupSessions(sessions: SavedSession[]) {
   return groups;
 }
 
-export function SessionList({ sessions, onConnect, onNew, onEdit, onDuplicate, onDelete }: Props) {
+export function SessionList({ sessions, open, onConnect, onShowTab, onNew, onEdit, onDuplicate, onDelete }: Props) {
   const [query, setQuery] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const byId = new Map(sessions.map((s) => [s.id, s]));
@@ -36,12 +50,13 @@ export function SessionList({ sessions, onConnect, onNew, onEdit, onDuplicate, o
 
   return (
     <div className="session-list">
-      <div className="session-list-toolbar">
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="세션 검색" />
-        <button type="button" onClick={onNew} title="새 세션">
+      <div className="sidebar-section-header">
+        <span>저장된 세션</span>
+        <button type="button" className="link-button" onClick={onNew}>
           + 새 세션
         </button>
       </div>
+      <input className="session-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 호스트, 그룹 검색" />
 
       {sessions.length === 0 && <p className="hint">저장된 세션이 없습니다. "+ 새 세션"으로 추가하세요.</p>}
       {sessions.length > 0 && groups.length === 0 && <p className="hint">검색 결과가 없습니다.</p>}
@@ -51,17 +66,27 @@ export function SessionList({ sessions, onConnect, onNew, onEdit, onDuplicate, o
           {group.name && <div className="session-group-name">{group.name}</div>}
           {group.items.map((s) => {
             const jump = s.jumpId ? byId.get(s.jumpId) : undefined;
+            const state = open.get(s.id);
             return (
               <div
                 key={s.id}
-                className="session-item"
+                className={`session-item ${state?.active ? "active" : ""}`}
                 tabIndex={0}
-                title="더블클릭하거나 Enter를 눌러 접속"
+                title={
+                  state
+                    ? `${statusText(state.status)} · 열린 탭 ${state.tabCount}개 (클릭: 탭으로 이동, 더블클릭: 새 탭으로 접속)`
+                    : "더블클릭하거나 Enter를 눌러 접속"
+                }
+                onClick={(e) => state && !(e.target as HTMLElement).closest("button") && onShowTab(s)}
                 onDoubleClick={() => onConnect(s)}
                 onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onConnect(s)}
               >
                 <div className="session-item-text">
-                  <span className="session-name">{s.name}</span>
+                  <span className="session-name">
+                    {state && <span className={`status-dot ${statusClass(state.status)}`} />}
+                    {s.name}
+                    {state && state.tabCount > 1 && <span className="tab-count">{state.tabCount}</span>}
+                  </span>
                   <span className="session-address">
                     {sessionAddress(s)}
                     {jump && ` ← ${jump.name}`}

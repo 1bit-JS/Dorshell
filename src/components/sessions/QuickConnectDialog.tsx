@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import type { ConnectParams, Target } from "../../lib/ssh";
+import { Modal } from "../common/Modal";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
 
@@ -43,14 +44,17 @@ function toTarget(d: TargetDraft): Target | null {
 }
 
 interface Props {
-  busy: boolean;
-  onConnect: (params: ConnectParams) => void;
+  onConnect: (params: ConnectParams, saveAs: string | null) => void;
+  onClose: () => void;
 }
 
-export function ConnectForm({ busy, onConnect }: Props) {
+/** 저장하지 않고 바로 접속한다. 원하면 접속하면서 세션으로 저장할 수 있다. */
+export function QuickConnectDialog({ onConnect, onClose }: Props) {
   const [target, setTarget] = useState(emptyDraft);
   const [useJump, setUseJump] = useState(false);
   const [jump, setJump] = useState(emptyDraft);
+  const [save, setSave] = useState(false);
+  const [name, setName] = useState("");
 
   const targetValue = toTarget(target);
   const jumpValue = useJump ? toTarget(jump) : null;
@@ -58,29 +62,52 @@ export function ConnectForm({ busy, onConnect }: Props) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!valid || busy) return;
-    onConnect({ target: targetValue!, jump: jumpValue });
+    if (!valid) return;
+    onConnect({ target: targetValue!, jump: jumpValue }, save ? name.trim() : null);
   }
 
   return (
-    <form className="connect-form" onSubmit={submit}>
-            <TargetFields draft={target} onChange={setTarget} autoFocus />
+    <Modal title="빠른 접속" onClose={onClose}>
+      <form className="connect-form" onSubmit={submit}>
+        <TargetFields draft={target} onChange={setTarget} autoFocus />
 
-      <label className="checkbox">
-        <input type="checkbox" checked={useJump} onChange={(e) => setUseJump(e.target.checked)} />
-        점프 서버 경유
-      </label>
-      {useJump && (
-        <fieldset className="jump">
-          <legend>점프 서버</legend>
-          <TargetFields draft={jump} onChange={setJump} />
-        </fieldset>
-      )}
+        <label className="checkbox">
+          <input type="checkbox" checked={useJump} onChange={(e) => setUseJump(e.target.checked)} />
+          점프 서버 경유
+        </label>
+        {useJump && (
+          <fieldset className="jump">
+            <legend>점프 서버</legend>
+            <TargetFields draft={jump} onChange={setJump} />
+          </fieldset>
+        )}
 
-      <button type="submit" disabled={!valid || busy}>
-        {busy ? "접속 중..." : "접속"}
-      </button>
-    </form>
+        <label className="checkbox">
+          <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
+          세션으로 저장
+        </label>
+        {save && (
+          <>
+            <label className="field">
+              세션 이름
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="비워 두면 사용자@호스트" />
+            </label>
+            <p className="hint">
+              비밀번호·패스프레이즈는 저장하지 않습니다.{useJump && " 점프 서버도 세션으로 함께 저장됩니다."}
+            </p>
+          </>
+        )}
+
+        <div className="modal-buttons">
+          <button type="button" className="secondary" onClick={onClose}>
+            취소
+          </button>
+          <button type="submit" disabled={!valid}>
+            접속
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

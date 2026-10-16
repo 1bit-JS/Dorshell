@@ -66,3 +66,33 @@ export function toTarget(s: SavedSession, secret: string): Target {
         : { type: "key", keyPath: s.keyPath ?? "", passphrase: secret || null },
   };
 }
+
+/** 빠른 접속 대상을 저장할 세션으로 바꾼다. 비밀 정보는 버린다. */
+export function fromTarget(t: Target, name: string): SavedSession {
+  return {
+    id: "",
+    name,
+    group: null,
+    host: t.host,
+    port: t.port,
+    username: t.username,
+    authType: t.auth.type,
+    keyPath: t.auth.type === "key" ? t.auth.keyPath : null,
+    jumpId: null,
+    lastConnectedAt: null,
+  };
+}
+
+/** 접속 대상과 같은 서버·사용자·인증 방식으로 저장된 세션. */
+export function findSavedTarget(sessions: SavedSession[], t: Target) {
+  const keyPath = t.auth.type === "key" ? t.auth.keyPath : null;
+  return sessions.find(
+    (s) =>
+      s.host === t.host &&
+      s.port === t.port &&
+      s.username === t.username &&
+      s.authType === t.auth.type &&
+      s.keyPath === keyPath &&
+      !s.jumpId,
+  );
+}
