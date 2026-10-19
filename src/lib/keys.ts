@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { withHostKeyCheck } from "./hostKeys";
 import type { Target } from "./ssh";
 
 export type KeyType = "ed25519" | "rsa4096" | "rsa3072" | "ecdsaP256";
@@ -57,8 +58,8 @@ export const changeKeyPassphrase = (id: string, current: string | null, next: st
 
 /** 공개키를 서버의 authorized_keys에 추가한다. */
 export const deployKey = (args: { keyId: string; target: Target; jump: Target | null; sessionId: string | null }) =>
-  invoke<{ alreadyPresent: boolean }>("key_deploy", args);
+  withHostKeyCheck(() => invoke<{ alreadyPresent: boolean }>("key_deploy", args));
 
 /** 서버의 authorized_keys에서 이 공개키 줄을 지운다. */
 export const undeployKey = (args: { keyId: string; target: Target; jump: Target | null; sessionId: string | null }) =>
-  invoke<{ wasPresent: boolean }>("key_undeploy", args);
+  withHostKeyCheck(() => invoke<{ wasPresent: boolean }>("key_undeploy", args));

@@ -10,7 +10,8 @@ use russh::client;
 use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, load_secret_key};
 use serde::Deserialize;
 
-use super::host_key::{HostKeyCheck, HostKeyVerifier};
+use super::host_key::HostKeyVerifier;
+use super::known_hosts::KnownHostsFiles;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -49,14 +50,12 @@ pub struct Connected {
     pub session: Session,
     /// 점프 서버 연결. 터널이 살아 있도록 세션이 끝날 때까지 들고 있어야 한다.
     pub jump: Option<Session>,
-    /// 이번에 새로 저장한 호스트 키 (호스트, 지문).
-    pub learned_host_keys: Vec<(String, String)>,
 }
 
 pub async fn connect(
     target: &Target,
     jump: Option<&Target>,
-    app_known_hosts: &Path,
+    known_hosts: &KnownHostsFiles,
 ) -> anyhow::Result<Connected> {
     let config = Arc::new(client::Config {
         keepalive_interval: Some(Duration::from_secs(30)),
@@ -64,29 +63,21 @@ pub async fn connect(
         nodelay: true,
         ..Default::default()
     });
-    let mut learned_host_keys = Vec::new();
-    let verifier = |t: &Target| {
-        let check = HostKeyCheck::default();
-        let verifier = HostKeyVerifier {
-            host: t.host.clone(),
-            port: t.port,
-            app_known_hosts: app_known_hosts.to_path_buf(),
-            result: check.clone(),
-        };
-        (verifier, check)
+    let verifier = |t: &Target| HostKeyVerifier {
+        host: t.host.clone(),
+        port: t.port,
+        files: known_hosts.clone(),
     };
 
     let jump_session = match jump {
         Some(j) => {
-            let (v, check) = verifier(j);
             let mut session = with_timeout(client::connect(
                 config.clone(),
                 (j.host.as_str(), j.port),
-                v,
+                verifier(j),
             ))
             .await
             .with_context(|| format!("점프 서버 {} 접속 실패", j.label()))?;
-            learned_host_keys.extend(check.learned().map(|fp| (j.host.clone(), fp)));
             authenticate(&mut session, j)
                 .await
                 .with_context(|| format!("점프 서버 {} 인증 실패", j.label()))?;
@@ -95,7 +86,7 @@ pub async fn connect(
         None => None,
     };
 
-    let (v, check) = verifier(target);
+    let v = verifier(target);
     let connecting = match &jump_session {
         Some(js) => {
             let tunnel = js
@@ -119,7 +110,6 @@ pub async fn connect(
         }
     };
     let mut session = connecting.with_context(|| format!("{} 접속 실패", target.label()))?;
-    learned_host_keys.extend(check.learned().map(|fp| (target.host.clone(), fp)));
     authenticate(&mut session, target)
         .await
         .with_context(|| format!("{} 인증 실패", target.label()))?;
@@ -127,7 +117,6 @@ pub async fn connect(
     Ok(Connected {
         session,
         jump: jump_session,
-        learned_host_keys,
     })
 }
 

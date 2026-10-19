@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
 import type { SessionStatus } from "../../lib/terminalSession";
-import { KeyIcon } from "../common/icons";
+import { Chevron, KeyIcon } from "../common/icons";
 import { statusClass, statusText } from "../terminal/TerminalTabs";
 
 /** 저장된 세션 하나에 대해 열려 있는 탭 요약. */
@@ -62,14 +62,6 @@ function saveCollapsed(groups: Set<string>) {
   } catch {
     // 저장하지 못해도 이번 실행 동안은 유지된다.
   }
-}
-
-function Chevron({ open }: { open: boolean }) {
-  return (
-    <svg className={`chevron ${open ? "open" : ""}`} viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-      <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
 }
 
 function FolderIcon() {

@@ -2,12 +2,12 @@
 
 mod connect;
 mod host_key;
+pub mod known_hosts;
 
 #[cfg(test)]
 mod connect_tests;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
@@ -18,6 +18,8 @@ use tokio::sync::mpsc;
 
 use connect::Connected;
 pub use connect::{Target, key_needs_passphrase};
+pub use host_key::HostKeyIssue;
+use known_hosts::KnownHostsFiles;
 
 /// 셸 세션 태스크로 보내는 명령.
 enum Command {
@@ -30,8 +32,6 @@ enum Command {
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SessionEvent {
-    /// 처음 보는 호스트의 키를 저장했을 때.
-    HostKeyLearned { host: String, fingerprint: String },
     /// 세션 종료. `exit_status`는 원격 셸이 알려준 경우에만 있다.
     #[serde(rename_all = "camelCase")]
     Closed {
@@ -91,15 +91,19 @@ async fn run_on(session: &connect::Session, script: &str) -> anyhow::Result<Scri
 
 pub struct SshManager {
     sessions: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Command>>>>,
-    app_known_hosts: PathBuf,
+    known_hosts: KnownHostsFiles,
 }
 
 impl SshManager {
-    pub fn new(app_known_hosts: PathBuf) -> Self {
+    pub fn new(known_hosts: KnownHostsFiles) -> Self {
         Self {
             sessions: Arc::default(),
-            app_known_hosts,
+            known_hosts,
         }
+    }
+
+    pub fn known_hosts(&self) -> &KnownHostsFiles {
+        &self.known_hosts
     }
 
     /// 접속·인증 후 PTY 셸을 열고 세션 ID를 반환한다.
@@ -110,14 +114,8 @@ impl SshManager {
         on_data: Channel<InvokeResponseBody>,
         on_event: Channel<SessionEvent>,
     ) -> anyhow::Result<String> {
-        let Connected {
-            session,
-            jump,
-            learned_host_keys,
-        } = connect::connect(&params.target, params.jump.as_ref(), &self.app_known_hosts).await?;
-        for (host, fingerprint) in learned_host_keys {
-            let _ = on_event.send(SessionEvent::HostKeyLearned { host, fingerprint });
-        }
+        let Connected { session, jump } =
+            connect::connect(&params.target, params.jump.as_ref(), &self.known_hosts).await?;
 
         let mut channel = session.channel_open_session().await?;
         channel
@@ -184,8 +182,7 @@ impl SshManager {
         jump: Option<&Target>,
         script: &str,
     ) -> anyhow::Result<ScriptOutput> {
-        let Connected { session, jump, .. } =
-            connect::connect(target, jump, &self.app_known_hosts).await?;
+        let Connected { session, jump } = connect::connect(target, jump, &self.known_hosts).await?;
         let result = run_on(&session, script).await;
         let _ = session
             .disconnect(Disconnect::ByApplication, "", "en")

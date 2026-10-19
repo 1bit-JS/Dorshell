@@ -11,6 +11,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use crate::keys::manage::{self, ImportResult, KeyInfo};
 use crate::keys::{self, KeyType};
 
+use crate::ssh::known_hosts::{self, KnownHost};
 use crate::ssh::{self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target};
 use crate::storage::{SavedSession, Store, VaultStatus};
 
@@ -19,6 +20,30 @@ type CmdResult<T> = Result<T, String>;
 fn to_message(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
+
+/// 서버에 접속하는 명령의 오류. 호스트 키 확인이 필요하면 프런트엔드가 사용자에게 물어볼 수 있게 따로 보낸다.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum ConnectError {
+    HostKey {
+        #[serde(rename = "hostKey")]
+        host_key: Box<ssh::HostKeyIssue>,
+    },
+    Message(String),
+}
+
+impl From<anyhow::Error> for ConnectError {
+    fn from(e: anyhow::Error) -> Self {
+        match e.downcast_ref::<ssh::HostKeyIssue>() {
+            Some(issue) => Self::HostKey {
+                host_key: Box::new(issue.clone()),
+            },
+            None => Self::Message(to_message(e)),
+        }
+    }
+}
+
+type ConnectResult<T> = Result<T, ConnectError>;
 
 #[tauri::command]
 pub async fn ssh_connect(
@@ -29,16 +54,14 @@ pub async fn ssh_connect(
     rows: u32,
     on_data: Channel<InvokeResponseBody>,
     on_event: Channel<SessionEvent>,
-) -> CmdResult<String> {
+) -> ConnectResult<String> {
     let params = ConnectParams {
         target,
         jump,
         cols,
         rows,
     };
-    ssh.connect(params, on_data, on_event)
-        .await
-        .map_err(to_message)
+    Ok(ssh.connect(params, on_data, on_event).await?)
 }
 
 #[tauri::command]
@@ -245,7 +268,7 @@ pub async fn key_deploy(
     target: Target,
     jump: Option<Target>,
     session_id: Option<String>,
-) -> CmdResult<DeployResult> {
+) -> ConnectResult<DeployResult> {
     let deploy = async {
         let public = stored_public_key(&store, &key_id)?;
         let output = ssh
@@ -260,9 +283,9 @@ pub async fn key_deploy(
         if let Some(session_id) = &session_id {
             store.record_deployment(&key_id, session_id)?;
         }
-        Ok(DeployResult { already_present })
+        anyhow::Ok(DeployResult { already_present })
     };
-    deploy.await.map_err(to_message)
+    Ok(deploy.await?)
 }
 
 #[derive(Serialize)]
@@ -281,7 +304,7 @@ pub async fn key_undeploy(
     target: Target,
     jump: Option<Target>,
     session_id: Option<String>,
-) -> CmdResult<UndeployResult> {
+) -> ConnectResult<UndeployResult> {
     let undeploy = async {
         let public = stored_public_key(&store, &key_id)?;
         let output = ssh
@@ -296,7 +319,60 @@ pub async fn key_undeploy(
         if let Some(session_id) = &session_id {
             store.remove_deployment(&key_id, session_id)?;
         }
-        Ok(UndeployResult { was_present })
+        anyhow::Ok(UndeployResult { was_present })
     };
-    undeploy.await.map_err(to_message)
+    Ok(undeploy.await?)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownHostsList {
+    app: Vec<KnownHost>,
+    /// 사용자 `~/.ssh/known_hosts`. 앱에서 고치지 않는다.
+    user: Vec<KnownHost>,
+    user_path: Option<String>,
+}
+
+#[tauri::command]
+pub fn known_hosts_list(ssh: State<'_, SshManager>) -> CmdResult<KnownHostsList> {
+    let files = ssh.known_hosts();
+    let list = || -> anyhow::Result<KnownHostsList> {
+        let user = match &files.user {
+            // 사용자 파일을 못 읽어도 앱 목록은 보여 준다.
+            Some(path) => known_hosts::list(path).unwrap_or_default(),
+            None => Vec::new(),
+        };
+        Ok(KnownHostsList {
+            app: known_hosts::list(&files.app)?,
+            user,
+            user_path: files.user.as_ref().map(|p| p.display().to_string()),
+        })
+    };
+    list().map_err(to_message)
+}
+
+/// 사용자가 확인한 호스트 키를 앱 known_hosts에 기록한다. 같은 종류의 기존 기록은 바꾼다.
+#[tauri::command]
+pub fn known_hosts_trust(
+    ssh: State<'_, SshManager>,
+    host: String,
+    port: u16,
+    public_key: String,
+) -> CmdResult<()> {
+    let trust = || -> anyhow::Result<()> {
+        let key =
+            PublicKey::from_openssh(&public_key).context("공개키 형식이 올바르지 않습니다")?;
+        known_hosts::trust(&ssh.known_hosts().app, &host, port, &key)
+    };
+    trust().map_err(to_message)
+}
+
+#[tauri::command]
+pub fn known_hosts_remove(
+    ssh: State<'_, SshManager>,
+    host: String,
+    port: u16,
+    algorithm: String,
+) -> CmdResult<bool> {
+    known_hosts::remove(&ssh.known_hosts().app, &host, port, &algorithm).map_err(to_message)
 }

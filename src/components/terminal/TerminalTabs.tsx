@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { SessionStatus } from "../../lib/terminalSession";
+import { BroadcastIcon } from "../common/icons";
 
 export interface TabInfo {
   id: string;
@@ -8,6 +9,8 @@ export interface TabInfo {
   /** 마우스를 올렸을 때 보이는 설명 (주소 등). */
   tooltip: string;
   status: SessionStatus;
+  /** 동기 입력이 켜져 있다. */
+  broadcast?: boolean;
 }
 
 export function statusText(status: SessionStatus) {
@@ -50,6 +53,11 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions }: Pro
         >
           <span className={`status-dot ${statusClass(tab.status)}`} />
           <span className="terminal-tab-title">{tab.title}</span>
+          {tab.broadcast && (
+            <span className="tab-broadcast" title="동기 입력 중">
+              <BroadcastIcon size={12} />
+            </span>
+          )}
           <button
             type="button"
             className="terminal-tab-close"

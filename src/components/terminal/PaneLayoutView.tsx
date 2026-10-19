@@ -2,6 +2,7 @@ import { type PointerEvent, type ReactNode, useRef } from "react";
 
 import type { Layout, LayoutPath } from "../../lib/paneLayout";
 import type { SessionStatus, TerminalSession } from "../../lib/terminalSession";
+import { BroadcastIcon } from "../common/icons";
 import { statusClass, statusText } from "./TerminalTabs";
 import { TerminalView } from "./TerminalView";
 
@@ -14,6 +15,8 @@ export interface PaneInfo {
   status: SessionStatus;
   /** 오류로 끊겼을 때 보여 줄 추가 안내. */
   errorHint?: string;
+  /** 동기 입력이 켜진 탭에서 이 창이 입력을 함께 받는지. 꺼져 있으면 `undefined`. */
+  broadcast?: boolean;
 }
 
 interface Props {
@@ -23,6 +26,7 @@ interface Props {
   onFocusPane: (id: string) => void;
   onClosePane: (id: string) => void;
   onReconnect: (id: string) => void;
+  onToggleBroadcast: (id: string) => void;
   onResize: (path: LayoutPath, ratio: number) => void;
 }
 
@@ -97,11 +101,11 @@ interface PaneProps extends Props {
   single: boolean;
 }
 
-function Pane({ pane, active, single, onFocusPane, onClosePane, onReconnect }: PaneProps) {
-  const { status } = pane;
+function Pane({ pane, active, single, onFocusPane, onClosePane, onReconnect, onToggleBroadcast }: PaneProps) {
+  const { status, broadcast } = pane;
   return (
     <div
-      className={`pane ${active && !single ? "active" : ""}`}
+      className={`pane ${active && !single ? "active" : ""} ${broadcast ? "broadcast" : ""}`}
       // 터미널을 누르거나 키보드로 포커스가 들어오면 이 창이 활성 창이 된다.
       onFocusCapture={() => !active && onFocusPane(pane.id)}
       onMouseDown={() => !active && onFocusPane(pane.id)}
@@ -110,6 +114,20 @@ function Pane({ pane, active, single, onFocusPane, onClosePane, onReconnect }: P
         <div className="pane-header" title={`${pane.tooltip} · ${statusText(status)}`}>
           <span className={`status-dot ${statusClass(status)}`} />
           <span className="pane-title">{pane.title}</span>
+          {broadcast !== undefined && (
+            <button
+              type="button"
+              className={`pane-broadcast ${broadcast ? "on" : ""}`}
+              title={broadcast ? "동기 입력에서 이 창 빼기" : "이 창도 동기 입력 받기"}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleBroadcast(pane.id);
+              }}
+            >
+              <BroadcastIcon size={12} />
+              {broadcast ? "동기" : "제외"}
+            </button>
+          )}
           <button
             type="button"
             className="pane-close"

@@ -16,7 +16,9 @@ pub fn run() {
                 Some(dir) => dir.into(),
                 None => app.path().app_data_dir()?,
             };
-            app.manage(ssh::SshManager::new(data_dir.join("known_hosts")));
+            app.manage(ssh::SshManager::new(
+                ssh::known_hosts::KnownHostsFiles::new(data_dir.join("known_hosts")),
+            ));
             let store = storage::Store::open(&data_dir.join("sessions.db"))?;
             store.vault_auto_unlock()?;
             app.manage(store);
@@ -50,6 +52,9 @@ pub fn run() {
             commands::key_change_passphrase,
             commands::key_deploy,
             commands::key_undeploy,
+            commands::known_hosts_list,
+            commands::known_hosts_trust,
+            commands::known_hosts_remove,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

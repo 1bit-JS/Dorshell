@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { KeyIcon } from "./components/common/icons";
+import { BroadcastIcon, KeyIcon, ShieldIcon } from "./components/common/icons";
+import { HostKeyDialog } from "./components/hostkeys/HostKeyDialog";
+import { KnownHostsManager } from "./components/hostkeys/KnownHostsManager";
 import { KeyManager } from "./components/keys/KeyManager";
 import { SecretPrompt } from "./components/sessions/SecretPrompt";
 import {
@@ -27,6 +29,7 @@ import {
   toTarget,
   touchSession,
 } from "./lib/sessions";
+import { type HostKeyIssue, setHostKeyConfirmer } from "./lib/hostKeys";
 import { type KeyInfo, deployKey, listKeys, undeployKey } from "./lib/keys";
 import {
   type Direction,
@@ -70,6 +73,10 @@ interface Tab {
   layout: Layout;
   /** 키보드 입력을 받는 창. */
   activePaneId: string;
+  /** 동기 입력: 한 창에 친 내용을 이 탭의 다른 창에도 보낸다. */
+  broadcast: boolean;
+  /** 동기 입력에서 뺀 창. */
+  broadcastExcluded: string[];
 }
 
 /** 새 창을 기존 창 옆에 열 때의 위치. */
@@ -135,6 +142,9 @@ function App() {
   const [pending, setPending] = useState<PendingSecrets | null>(null);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [keyManager, setKeyManager] = useState(false);
+  const [hostKeyManager, setHostKeyManager] = useState(false);
+  /** 확인을 기다리는 호스트 키. 여러 서버가 동시에 물으면 차례로 보여 준다. */
+  const [hostKeyPrompts, setHostKeyPrompts] = useState<{ issue: HostKeyIssue; answer: (trust: boolean) => void }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [vaultPrompt, setVaultPrompt] = useState<VaultPrompt | null>(null);
@@ -159,6 +169,20 @@ function App() {
       .catch((e) => setError(String(e)));
   }, []);
   useEffect(reloadKeys, [reloadKeys]);
+
+  useEffect(() => {
+    setHostKeyConfirmer(
+      (issue) =>
+        new Promise((resolve) => {
+          const answer = (trust: boolean) => {
+            setHostKeyPrompts((prompts) => prompts.filter((p) => p.answer !== answer));
+            resolve(trust);
+          };
+          setHostKeyPrompts((prompts) => [...prompts, { issue, answer }]);
+        }),
+    );
+    return () => setHostKeyConfirmer(null);
+  }, []);
 
   // 저장된 세션별로 열린 창 상태를 요약한다.
   const openStates = new Map<string, OpenState>();
@@ -308,7 +332,7 @@ function App() {
       setActiveId(placement.tabId);
     } else {
       const tabId = crypto.randomUUID();
-      setTabs((ts) => [...ts, { id: tabId, layout: paneLayout(id), activePaneId: id }]);
+      setTabs((ts) => [...ts, { id: tabId, layout: paneLayout(id), activePaneId: id, broadcast: false, broadcastExcluded: [] }]);
       setActiveId(tabId);
     }
     // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다.
@@ -389,6 +413,38 @@ function App() {
     focusPane(next.tabId, next.paneId);
   }
 
+  function toggleBroadcast(tabId: string) {
+    setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, broadcast: !t.broadcast, broadcastExcluded: [] } : t)));
+  }
+
+  function toggleBroadcastPane(tabId: string, paneId: string) {
+    setTabs((ts) =>
+      ts.map((t) => {
+        if (t.id !== tabId) return t;
+        const excluded = t.broadcastExcluded.includes(paneId)
+          ? t.broadcastExcluded.filter((id) => id !== paneId)
+          : [...t.broadcastExcluded, paneId];
+        return { ...t, broadcastExcluded: excluded };
+      }),
+    );
+  }
+
+  // 동기 입력: 함께 받는 창이 둘 이상이면, 그중 한 창의 입력을 모두에게 보낸다.
+  useEffect(() => {
+    for (const t of tabs) {
+      const ids = paneIds(t.layout);
+      const members = t.broadcast ? ids.filter((id) => !t.broadcastExcluded.includes(id)) : [];
+      for (const id of ids) {
+        const session = panes[id]?.session;
+        if (!session) continue;
+        session.onInput =
+          members.length > 1 && members.includes(id)
+            ? (data) => members.forEach((m) => panesRef.current[m]?.session.send(data))
+            : null;
+      }
+    }
+  }, [tabs, panes]);
+
   // 분할 창 단축키 (Windows Terminal과 같다). 터미널보다 먼저 받도록 캡처 단계에서 듣는다.
   const shortcutRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   shortcutRef.current = (e) => {
@@ -403,6 +459,8 @@ function App() {
       closePane(activePane.id);
     } else if (only(true, false, false) && arrows[e.key] && activeTab) {
       moveFocus(arrows[e.key]);
+    } else if (only(true, true, false) && e.code === "KeyI" && activeTab && paneIds(activeTab.layout).length > 1) {
+      toggleBroadcast(activeTab.id);
     } else {
       return false;
     }
@@ -591,6 +649,10 @@ function App() {
           SSH 키 관리
           {keys.length > 0 && <span className="session-group-count">{keys.length}</span>}
         </button>
+        <button type="button" className="sidebar-tool-button" onClick={() => setHostKeyManager(true)}>
+          <ShieldIcon />
+          호스트 키 관리
+        </button>
         {error && (
           <p className="error" onClick={() => setError(null)} title="클릭해서 닫기">
             {error}
@@ -626,6 +688,7 @@ function App() {
                   title: count > 1 ? `${pane?.title ?? ""} +${count - 1}` : (pane?.title ?? ""),
                   tooltip: pane ? address(pane.session.params) : "",
                   status: pane?.status ?? { state: "closed", exitStatus: null, error: null },
+                  broadcast: t.broadcast && count > 1,
                 };
               })}
               activeId={activeId}
@@ -633,6 +696,21 @@ function App() {
               onClose={closeTab}
               actions={
                 <>
+                  <button
+                    type="button"
+                    className={`tab-action ${activeTab.broadcast ? "on" : ""}`}
+                    onClick={() => toggleBroadcast(activeTab.id)}
+                    disabled={paneIds(activeTab.layout).length < 2}
+                    aria-pressed={activeTab.broadcast}
+                    title={
+                      paneIds(activeTab.layout).length < 2
+                        ? "동기 입력 · 창을 분할하면 쓸 수 있습니다"
+                        : `동기 입력 ${activeTab.broadcast ? "끄기" : "켜기"} (Alt+Shift+I) · 이 탭의 모든 창에 같은 내용을 입력`
+                    }
+                  >
+                    <BroadcastIcon />
+                  </button>
+                  <span className="tab-action-separator" />
                   <button
                     type="button"
                     className="tab-action"
@@ -669,9 +747,15 @@ function App() {
                           tooltip: address(p.session.params),
                           session: p.session,
                           status: p.status,
-                          errorHint: p.usedSavedSecret
-                            ? "저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요."
+                          // 저장된 비밀번호로 인증하다 실패했을 때만 안내한다.
+                          errorHint:
+                            p.usedSavedSecret && p.status.state === "closed" && /인증 실패/.test(p.status.error ?? "")
+                              ? "저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요."
                             : undefined,
+                          broadcast:
+                            activeTab.broadcast && paneIds(activeTab.layout).length > 1
+                              ? !activeTab.broadcastExcluded.includes(id)
+                              : undefined,
                         },
                       ];
                     }),
@@ -681,6 +765,7 @@ function App() {
               onFocusPane={(id) => focusPane(activeTab.id, id)}
               onClosePane={closePane}
               onReconnect={reconnect}
+              onToggleBroadcast={(id) => toggleBroadcastPane(activeTab.id, id)}
               onResize={(path, ratio) => resizeSplit(activeTab.id, path, ratio)}
             />
           </>
@@ -707,6 +792,7 @@ function App() {
           onClose={() => setKeyManager(false)}
         />
       )}
+      {hostKeyManager && <KnownHostsManager sessions={sessions} onClose={() => setHostKeyManager(false)} />}
       {form && (
         <SessionEditor
           mode={form.mode}
@@ -740,6 +826,13 @@ function App() {
           }}
           onDone={() => closeVaultPrompt(true)}
           onCancel={() => closeVaultPrompt(false)}
+        />
+      )}
+      {hostKeyPrompts.length > 0 && (
+        <HostKeyDialog
+          key={hostKeyPrompts[0].issue.fingerprint}
+          issue={hostKeyPrompts[0].issue}
+          onAnswer={hostKeyPrompts[0].answer}
         />
       )}
     </div>

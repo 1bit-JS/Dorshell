@@ -1,35 +1,64 @@
 //! 서버 호스트 키 검증.
 //!
-//! 사용자의 `~/.ssh/known_hosts`는 읽기만 하고, 새로 신뢰한 키는 앱 전용 known_hosts 파일에 기록한다.
-//! 처음 보는 호스트는 자동으로 신뢰(TOFU)한다.
-// TODO: 처음 보는 호스트는 지문을 보여 주고 사용자 확인을 받은 뒤 저장하도록 바꾼다.
-
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+//! 기록에 있는 키면 그대로 접속한다. 처음 보는 키이거나 기록과 다르면 접속을 멈추고
+//! [`HostKeyIssue`]를 돌려준다. 프런트엔드가 사용자에게 지문을 보여 주고, 신뢰하면
+//! [`known_hosts::trust`]로 기록한 뒤 다시 접속한다.
 
 use anyhow::bail;
 use russh::client;
-use russh::keys::known_hosts::learn_known_hosts_path;
-use russh::keys::{
-    self, HashAlg, PublicKeyOrCertificate, check_known_hosts, check_known_hosts_path,
-};
+use russh::keys::{HashAlg, PublicKeyOrCertificate};
+use serde::Serialize;
 
-/// 검증 결과를 핸들러 밖에서 읽기 위한 공유 상태.
-#[derive(Clone, Default)]
-pub struct HostKeyCheck(Arc<Mutex<Option<String>>>);
+use super::known_hosts::{self, KnownHostsFiles, Lookup, Source};
 
-impl HostKeyCheck {
-    /// 이번 접속에서 새로 저장한 호스트 키의 지문.
-    pub fn learned(&self) -> Option<String> {
-        self.0.lock().unwrap().clone()
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueKind {
+    /// 처음 보는 호스트.
+    Unknown,
+    /// 기록된 키와 다르다. 서버를 다시 설치했거나 중간자 공격일 수 있다.
+    Changed,
+}
+
+/// 사용자 확인이 필요한 호스트 키.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct HostKeyIssue {
+    pub kind: IssueKind,
+    pub host: String,
+    pub port: u16,
+    pub algorithm: String,
+    pub fingerprint: String,
+    /// OpenSSH 형식 공개키. 신뢰하면 이 값을 그대로 기록한다.
+    pub public_key: String,
+    /// `Changed`일 때 기록에 있던 키의 지문과 그 기록이 있는 파일.
+    pub previous_fingerprint: Option<String>,
+    pub previous_source: Option<Source>,
+}
+
+impl std::fmt::Display for HostKeyIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.kind {
+            IssueKind::Unknown => write!(
+                f,
+                "처음 접속하는 서버입니다. 호스트 키를 확인하세요 ({} {})",
+                self.algorithm, self.fingerprint
+            ),
+            IssueKind::Changed => write!(
+                f,
+                "호스트 키가 변경되었습니다! 중간자 공격일 수 있어 접속을 중단합니다. 서버 지문: {}",
+                self.fingerprint
+            ),
+        }
     }
 }
+
+impl std::error::Error for HostKeyIssue {}
 
 pub struct HostKeyVerifier {
     pub host: String,
     pub port: u16,
-    pub app_known_hosts: PathBuf,
-    pub result: HostKeyCheck,
+    pub files: KnownHostsFiles,
 }
 
 impl client::Handler for HostKeyVerifier {
@@ -42,33 +71,30 @@ impl client::Handler for HostKeyVerifier {
         let PublicKeyOrCertificate::PublicKey { key, .. } = server_key else {
             bail!("호스트 인증서(certificate)는 아직 지원하지 않습니다");
         };
-        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
-
-        let checks = [
-            (
-                "~/.ssh/known_hosts",
-                check_known_hosts(&self.host, self.port, key),
-            ),
-            (
-                "앱 known_hosts",
-                check_known_hosts_path(&self.host, self.port, key, &self.app_known_hosts),
-            ),
-        ];
-        for (source, check) in checks {
-            match check {
-                Ok(true) => return Ok(true),
-                Ok(false) => {}
-                Err(keys::Error::KeyChanged { line }) => bail!(
-                    "호스트 키가 변경되었습니다! 중간자 공격일 수 있어 접속을 중단합니다.\n\
-                     서버 지문: {fingerprint}\n기존 기록: {source} {line}번째 줄"
-                ),
-                // 파일을 읽을 수 없는 경우 등은 '기록 없음'으로 취급한다.
-                Err(_) => {}
+        let lookup = known_hosts::lookup(
+            &self.files.app,
+            self.files.user.as_deref(),
+            &self.host,
+            self.port,
+            key,
+        )?;
+        let (kind, previous_fingerprint, previous_source) = match lookup {
+            Lookup::Trusted => return Ok(true),
+            Lookup::Unknown => (IssueKind::Unknown, None, None),
+            Lookup::Changed { previous, source } => {
+                (IssueKind::Changed, Some(previous), Some(source))
             }
+        };
+        Err(HostKeyIssue {
+            kind,
+            host: self.host.clone(),
+            port: self.port,
+            algorithm: key.algorithm().to_string(),
+            fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+            public_key: key.to_openssh()?,
+            previous_fingerprint,
+            previous_source,
         }
-
-        learn_known_hosts_path(&self.host, self.port, key, &self.app_known_hosts)?;
-        *self.result.0.lock().unwrap() = Some(fingerprint);
-        Ok(true)
+        .into())
     }
 }

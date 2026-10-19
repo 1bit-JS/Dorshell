@@ -19,9 +19,7 @@ export interface ConnectParams {
 }
 
 /** Rust `SessionEvent`와 같은 모양. */
-export type SessionEvent =
-  | { type: "hostKeyLearned"; host: string; fingerprint: string }
-  | { type: "closed"; exitStatus: number | null; error: string | null };
+export type SessionEvent = { type: "closed"; exitStatus: number | null; error: string | null };
 
 export function sshConnect(
   params: ConnectParams & { cols: number; rows: number },

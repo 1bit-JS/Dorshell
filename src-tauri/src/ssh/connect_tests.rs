@@ -11,6 +11,8 @@ use russh::{Channel, ChannelId, ChannelMsg};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::connect::{Auth, Session, Target, connect};
+use super::host_key::{HostKeyIssue, IssueKind};
+use super::known_hosts::{self, KnownHostsFiles, Source};
 
 const USER: &str = "tester";
 const PASSWORD: &str = "pw";
@@ -22,10 +24,37 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn temp_known_hosts() -> PathBuf {
-    std::env::temp_dir()
-        .join(format!("ssh-project-test-{}", uuid::Uuid::new_v4()))
-        .join("known_hosts")
+/// 빈 known_hosts. 사용자 `~/.ssh/known_hosts`는 보지 않는다.
+fn temp_known_hosts() -> KnownHostsFiles {
+    KnownHostsFiles {
+        app: std::env::temp_dir()
+            .join(format!("ssh-project-test-{}", uuid::Uuid::new_v4()))
+            .join("known_hosts"),
+        user: None,
+    }
+}
+
+fn host_public_key() -> PublicKey {
+    PublicKey::from_openssh(&std::fs::read_to_string(fixture("host_ed25519.pub")).unwrap()).unwrap()
+}
+
+/// 이 포트들의 테스트 서버 호스트 키를 미리 신뢰해 둔 known_hosts.
+fn trusted(ports: &[u16]) -> KnownHostsFiles {
+    let files = temp_known_hosts();
+    for &port in ports {
+        known_hosts::trust(&files.app, "127.0.0.1", port, &host_public_key()).unwrap();
+    }
+    files
+}
+
+fn host_key_issue<T>(result: anyhow::Result<T>) -> HostKeyIssue {
+    match result {
+        Ok(_) => panic!("호스트 키 확인이 필요해야 하는데 접속했습니다"),
+        Err(e) => e
+            .downcast_ref::<HostKeyIssue>()
+            .unwrap_or_else(|| panic!("호스트 키 오류가 아닙니다: {e:#}"))
+            .clone(),
+    }
 }
 
 #[derive(Clone)]
@@ -290,26 +319,34 @@ fn error_text<T>(result: anyhow::Result<T>) -> String {
 }
 
 #[tokio::test]
-async fn password_login_learns_host_key_once() {
+async fn unknown_host_needs_confirmation() {
     let port = spawn_server().await;
-    let known_hosts = temp_known_hosts();
+    let files = temp_known_hosts();
 
-    let first = connect(&target(port, password(PASSWORD)), None, &known_hosts)
+    let issue = host_key_issue(connect(&target(port, password(PASSWORD)), None, &files).await);
+    assert_eq!(issue.kind, IssueKind::Unknown);
+    assert_eq!((issue.host.as_str(), issue.port), ("127.0.0.1", port));
+    let expected = host_public_key();
+    assert_eq!(
+        issue.fingerprint,
+        expected
+            .fingerprint(russh::keys::HashAlg::Sha256)
+            .to_string()
+    );
+
+    // 사용자가 신뢰하면 그 키로 기록하고 다시 접속한다.
+    let key = PublicKey::from_openssh(&issue.public_key).unwrap();
+    known_hosts::trust(&files.app, &issue.host, issue.port, &key).unwrap();
+    let connected = connect(&target(port, password(PASSWORD)), None, &files)
         .await
         .unwrap();
-    assert_eq!(first.learned_host_keys.len(), 1);
-    assert_shell_works(&first.session).await;
-
-    let second = connect(&target(port, password(PASSWORD)), None, &known_hosts)
-        .await
-        .unwrap();
-    assert!(second.learned_host_keys.is_empty());
+    assert_shell_works(&connected.session).await;
 }
 
 #[tokio::test]
 async fn wrong_password_is_rejected() {
     let port = spawn_server().await;
-    let err = error_text(connect(&target(port, password("nope")), None, &temp_known_hosts()).await);
+    let err = error_text(connect(&target(port, password("nope")), None, &trusted(&[port])).await);
     assert!(err.contains("인증 실패"), "{err}");
 }
 
@@ -319,7 +356,7 @@ async fn pem_rsa_key_login() {
     let connected = connect(
         &target(port, key("client_rsa.pem", None)),
         None,
-        &temp_known_hosts(),
+        &trusted(&[port]),
     )
     .await
     .unwrap();
@@ -329,7 +366,7 @@ async fn pem_rsa_key_login() {
 #[tokio::test]
 async fn encrypted_key_needs_passphrase() {
     let port = spawn_server().await;
-    let known_hosts = temp_known_hosts();
+    let known_hosts = trusted(&[port]);
 
     let err = error_text(
         connect(
@@ -369,7 +406,7 @@ async fn unknown_key_is_rejected() {
         connect(
             &target(port, key("host_ed25519", None)),
             None,
-            &temp_known_hosts(),
+            &trusted(&[port]),
         )
         .await,
     );
@@ -384,12 +421,11 @@ async fn login_through_jump_server() {
     let connected = connect(
         &target(target_port, key("client_rsa.pem", None)),
         Some(&target(jump_port, password(PASSWORD))),
-        &temp_known_hosts(),
+        &trusted(&[jump_port, target_port]),
     )
     .await
     .unwrap();
     assert!(connected.jump.is_some());
-    assert_eq!(connected.learned_host_keys.len(), 2);
     assert_shell_works(&connected.session).await;
 }
 
@@ -402,7 +438,7 @@ async fn jump_server_auth_failure_is_reported() {
         connect(
             &target(target_port, password(PASSWORD)),
             Some(&target(jump_port, password("nope"))),
-            &temp_known_hosts(),
+            &trusted(&[jump_port, target_port]),
         )
         .await,
     );
@@ -413,15 +449,50 @@ async fn jump_server_auth_failure_is_reported() {
 }
 
 #[tokio::test]
+async fn jump_and_target_host_keys_are_checked_separately() {
+    let jump_port = spawn_server().await;
+    let target_port = spawn_server().await;
+    let via_jump = || {
+        (
+            target(target_port, password(PASSWORD)),
+            target(jump_port, password(PASSWORD)),
+        )
+    };
+
+    // 점프 서버만 신뢰하면 대상 서버 키를 묻는다.
+    let files = trusted(&[jump_port]);
+    let (t, j) = via_jump();
+    let issue = host_key_issue(connect(&t, Some(&j), &files).await);
+    assert_eq!(issue.port, target_port);
+
+    // 아무것도 신뢰하지 않았으면 점프 서버부터 묻는다.
+    let issue = host_key_issue(connect(&t, Some(&j), &temp_known_hosts()).await);
+    assert_eq!(issue.port, jump_port);
+}
+
+#[tokio::test]
 async fn changed_host_key_is_refused() {
     let port = spawn_server().await;
-    let known_hosts = temp_known_hosts();
-    std::fs::create_dir_all(known_hosts.parent().unwrap()).unwrap();
-    // 다른 키를 같은 호스트로 기록해 둔다.
+    let files = temp_known_hosts();
+    // 다른 키를 같은 종류(ed25519)로 같은 호스트에 기록해 둔다.
     let other = std::fs::read_to_string(fixture("client_ed25519_enc.pub")).unwrap();
-    std::fs::write(&known_hosts, format!("[127.0.0.1]:{port} {other}")).unwrap();
+    let other = PublicKey::from_openssh(&other).unwrap();
+    known_hosts::trust(&files.app, "127.0.0.1", port, &other).unwrap();
 
-    let err = error_text(connect(&target(port, password(PASSWORD)), None, &known_hosts).await);
+    let issue = host_key_issue(connect(&target(port, password(PASSWORD)), None, &files).await);
+    assert_eq!(issue.kind, IssueKind::Changed);
+    assert_eq!(issue.previous_source, Some(Source::App));
+    assert_eq!(
+        issue.previous_fingerprint.as_deref(),
+        Some(
+            other
+                .fingerprint(russh::keys::HashAlg::Sha256)
+                .to_string()
+                .as_str()
+        )
+    );
+    // 오류 문구로도 알 수 있어야 한다.
+    let err = error_text(connect(&target(port, password(PASSWORD)), None, &files).await);
     assert!(err.contains("호스트 키가 변경"), "{err}");
 }
 
@@ -433,8 +504,8 @@ async fn deployed_key_can_log_in() {
     use crate::ssh::SshManager;
 
     let port = spawn_server().await;
-    let dir = temp_known_hosts().parent().unwrap().to_path_buf();
-    std::fs::create_dir_all(&dir).unwrap();
+    let files = trusted(&[port]);
+    let dir = files.app.parent().unwrap().to_path_buf();
     let (private, public) = generate(KeyType::Ed25519, "it's new", None).unwrap();
     let key_path = dir.join("id_ed25519");
     write_private(&key_path, &private).unwrap();
@@ -449,10 +520,10 @@ async fn deployed_key_can_log_in() {
     };
 
     // 배포 전에는 거절된다.
-    let err = error_text(connect(&with_new_key(), None, &dir.join("known_hosts")).await);
+    let err = error_text(connect(&with_new_key(), None, &files).await);
     assert!(err.contains("허용하지 않았습니다"), "{err}");
 
-    let manager = SshManager::new(dir.join("known_hosts"));
+    let manager = SshManager::new(files.clone());
     let script = deploy_script(&PublicKey::from_openssh(&public).unwrap()).unwrap();
     let out = manager
         .run_script(&target(port, password(PASSWORD)), None, &script)
@@ -466,9 +537,7 @@ async fn deployed_key_can_log_in() {
         .unwrap();
     assert!(again.stdout.contains(DEPLOY_ALREADY), "{}", again.stdout);
 
-    let connected = connect(&with_new_key(), None, &dir.join("known_hosts"))
-        .await
-        .unwrap();
+    let connected = connect(&with_new_key(), None, &files).await.unwrap();
     assert_shell_works(&connected.session).await;
 
     // 제거하면 다시 거절된다. 이미 없으면 그렇다고 알려 준다.
@@ -483,7 +552,7 @@ async fn deployed_key_can_log_in() {
         "{}",
         out.stdout
     );
-    let err = error_text(connect(&with_new_key(), None, &dir.join("known_hosts")).await);
+    let err = error_text(connect(&with_new_key(), None, &files).await);
     assert!(err.contains("허용하지 않았습니다"), "{err}");
     let again = manager
         .run_script(&target(port, password(PASSWORD)), None, &undeploy)

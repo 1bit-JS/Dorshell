@@ -1,6 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 
+import { withHostKeyCheck } from "./hostKeys";
 import { type ConnectParams, sshConnect, sshDisconnect, sshResize, sshWrite } from "./ssh";
 
 export type SessionStatus =
@@ -17,6 +18,8 @@ export class TerminalSession {
   private readonly fitAddon = new FitAddon();
   private id: string | null = null;
   private disposed = false;
+  /** 키보드 입력을 가로챈다 (동기 입력). 없으면 이 세션에만 보낸다. */
+  onInput: ((data: string) => void) | null = null;
 
   constructor(
     /** 다시 연결하기 전에 바꿀 수 있다 (저장된 비밀번호를 다시 꺼낸 경우 등). */
@@ -31,9 +34,7 @@ export class TerminalSession {
       theme: { background: "#1e1f22" },
     });
     this.term.loadAddon(this.fitAddon);
-    this.term.onData((data) => {
-      if (this.id) sshWrite(this.id, data).catch(() => {});
-    });
+    this.term.onData((data) => (this.onInput ? this.onInput(data) : this.send(data)));
     this.term.onResize(({ cols, rows }) => {
       if (this.id) sshResize(this.id, cols, rows).catch(() => {});
     });
@@ -44,6 +45,11 @@ export class TerminalSession {
     if (this.term.element) container.appendChild(this.term.element);
     else this.term.open(container);
     this.fit();
+  }
+
+  /** 서버로 입력을 보낸다. 연결되어 있지 않으면 버린다. */
+  send(data: string) {
+    if (this.id) sshWrite(this.id, data).catch(() => {});
   }
 
   focus() {
@@ -62,22 +68,22 @@ export class TerminalSession {
       `\x1b[90m${target.username}@${target.host}:${target.port}${via} 에 접속하는 중...\x1b[0m`,
     );
     try {
-      const id = await sshConnect(
-        { ...this.params, cols: this.term.cols, rows: this.term.rows },
-        (data) => {
-          if (!this.disposed) this.term.write(data);
-        },
-        (event) => {
-          if (this.disposed) return;
-          if (event.type === "hostKeyLearned") {
-            this.term.writeln(`\x1b[33m${event.host}의 새 호스트 키를 저장했습니다: ${event.fingerprint}\x1b[0m`);
-          } else {
+      const id = await withHostKeyCheck(() =>
+        sshConnect(
+          { ...this.params, cols: this.term.cols, rows: this.term.rows },
+          (data) => {
+            if (!this.disposed) this.term.write(data);
+          },
+          (event) => {
+            if (this.disposed) return;
             this.id = null;
             const reason = event.error ?? (event.exitStatus != null ? `종료 코드 ${event.exitStatus}` : "");
-            this.term.writeln(`\r\n\x1b[90m[연결 종료${reason ? `: ${reason}` : ""}]\x1b[0m`);
+            this.term.writeln(`
+
+[90m[연결 종료${reason ? `: ${reason}` : ""}][0m`);
             this.onStatus({ state: "closed", exitStatus: event.exitStatus, error: event.error });
-          }
-        },
+          },
+        ),
       );
       // 접속하는 동안 세션이 닫혔다면 방금 연 연결을 바로 끊는다.
       if (this.disposed) {

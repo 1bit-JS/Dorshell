@@ -814,8 +814,18 @@ button.danger {
   background: var(--border);
 }
 
+/* 도구 버튼이 이어지면 한 묶음처럼 붙인다. */
+.sidebar-tool-button:has(+ .sidebar-tool-button) {
+  margin-bottom: 6px;
+}
+
 .sidebar-tool-button .key-icon {
   color: var(--warn);
+}
+
+.sidebar-tool-button .shield-icon,
+.key-card-icon.host {
+  color: var(--ok);
 }
 
 .sidebar-tool-button .session-group-count {
@@ -1280,4 +1290,151 @@ code {
 .tab-action:hover {
   color: var(--text);
   background: var(--border);
+}
+
+.tab-action.on {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+
+.tab-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tab-action:disabled:hover {
+  color: var(--muted);
+  background: transparent;
+}
+
+.tab-action-separator {
+  width: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+.tab-broadcast {
+  display: inline-flex;
+  color: var(--warn);
+}
+
+/* 동기 입력을 받는 창은 테두리로 표시한다. */
+.pane.broadcast {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 70%, transparent);
+}
+
+.pane.broadcast .pane-header {
+  background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+}
+
+.pane.broadcast.active .pane-header {
+  box-shadow: inset 0 -2px 0 var(--warn);
+}
+
+.pane-broadcast {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 1px 7px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 11px;
+}
+
+.pane-broadcast.on {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+}
+
+/* 호스트 키 확인 */
+.host-key-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 460px;
+}
+
+.host-key-dialog p {
+  margin: 0;
+}
+
+.host-key-warning {
+  padding: 10px 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--err) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--err) 45%, transparent);
+  border-radius: 6px;
+  line-height: 1.5;
+}
+
+.host-key-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.host-key-facts dt {
+  color: var(--muted);
+}
+
+.host-key-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.host-key-fingerprint {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.known-hosts-search {
+  width: 100%;
+}
+
+.known-host-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.known-host-actions button {
+  margin: 0;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.known-hosts-user {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.known-hosts-user p {
+  margin: 0;
+}
+
+.known-hosts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.known-hosts-table td {
+  padding: 4px 8px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.known-hosts-table td:first-child {
+  white-space: nowrap;
 }
