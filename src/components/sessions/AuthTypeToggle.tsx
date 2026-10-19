@@ -12,7 +12,7 @@ export function AuthTypeToggle({ value, onChange }: Props) {
         비밀번호
       </button>
       <button type="button" className={value === "key" ? "active" : ""} onClick={() => onChange("key")}>
-        키 파일 (PEM)
+        개인키
       </button>
     </div>
   );

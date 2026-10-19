@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
 import type { SessionStatus } from "../../lib/terminalSession";
+import { KeyIcon } from "../common/icons";
 import { statusClass, statusText } from "../terminal/TerminalTabs";
 
 /** 저장된 세션 하나에 대해 열려 있는 탭 요약. */
@@ -77,16 +78,6 @@ function FolderIcon() {
         fill="currentColor"
         opacity="0.85"
       />
-    </svg>
-  );
-}
-
-function KeyIcon() {
-  return (
-    <svg className="saved-secret-icon" viewBox="0 0 16 16" width="12" height="12" aria-label="비밀번호 저장됨">
-      <title>비밀번호 저장됨</title>
-      <circle cx="5" cy="8" r="2.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M7.75 8h6M11.5 8v2.25M13.75 8v1.75" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
@@ -170,7 +161,11 @@ export function SessionList({ sessions, open, onConnect, onShowTab, onNew, onEdi
           <span className="session-name">
             {state && <span className={`status-dot ${statusClass(state.status)}`} />}
             <span className="session-name-text">{s.name}</span>
-            {s.hasSecret && <KeyIcon />}
+            {s.hasSecret && (
+              <span className="saved-secret-icon">
+                <KeyIcon title="비밀번호 저장됨" />
+              </span>
+            )}
             {state && state.tabCount > 1 && <span className="tab-count">{state.tabCount}</span>}
           </span>
           <span className="session-address">
@@ -223,22 +218,9 @@ export function SessionList({ sessions, open, onConnect, onShowTab, onNew, onEdi
           저장된 세션
           {sessions.length > 0 && <span className="session-group-count">{sessions.length}</span>}
         </button>
-        <span className="section-actions">
-          {!sectionCollapsed && groupNames.length > 0 && (
-            <button
-              type="button"
-              className="icon-button"
-              onClick={toggleAllGroups}
-              title={anyGroupExpanded ? "모든 그룹 접기" : "모든 그룹 펼치기"}
-              aria-label={anyGroupExpanded ? "모든 그룹 접기" : "모든 그룹 펼치기"}
-            >
-              <CollapseAllIcon collapse={anyGroupExpanded} />
-            </button>
-          )}
-          <button type="button" className="link-button" onClick={onNew}>
-            + 새 세션
-          </button>
-        </span>
+        <button type="button" className="link-button" onClick={onNew}>
+          + 새 세션
+        </button>
       </div>
 
       {!sectionCollapsed && (
@@ -249,6 +231,14 @@ export function SessionList({ sessions, open, onConnect, onShowTab, onNew, onEdi
             onChange={(e) => setQuery(e.target.value)}
             placeholder="이름, 호스트, 그룹 검색"
           />
+          {groupNames.length > 0 && !searching && (
+            <div className="session-list-toolbar">
+              <button type="button" className="text-button" onClick={toggleAllGroups}>
+                <CollapseAllIcon collapse={anyGroupExpanded} />
+                {anyGroupExpanded ? "모든 그룹 접기" : "모든 그룹 펼치기"}
+              </button>
+            </div>
+          )}
           {sessions.length === 0 && <p className="hint">저장된 세션이 없습니다. "+ 새 세션"으로 추가하세요.</p>}
           {sessions.length > 0 && groups.length === 0 && <p className="hint">검색 결과가 없습니다.</p>}
         </>

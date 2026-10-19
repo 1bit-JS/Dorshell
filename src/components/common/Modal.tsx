@@ -4,12 +4,14 @@ interface Props {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** 넓은 창 (목록 화면 등). */
+  wide?: boolean;
 }
 
 /** 열린 모달 순서. 모달 위에 모달이 뜨면 Esc는 맨 위 것만 닫는다. */
 const stack: object[] = [];
 
-export function Modal({ title, onClose, children }: Props) {
+export function Modal({ title, onClose, children, wide }: Props) {
   const token = useRef({}).current;
   // onClose는 렌더링마다 바뀌므로, 스택 순서가 흔들리지 않게 effect 밖에서 최신 값을 참조한다.
   const onCloseRef = useRef(onClose);
@@ -29,7 +31,7 @@ export function Modal({ title, onClose, children }: Props) {
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label={title}>
+      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-label={title}>
         <div className="modal-header">
           <h2>{title}</h2>
           <button type="button" className="modal-close" onClick={onClose} aria-label="닫기" title="닫기 (Esc)">

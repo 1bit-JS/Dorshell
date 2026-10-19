@@ -2,6 +2,7 @@
 //!
 //! 비밀번호·패스프레이즈는 사용자가 원할 때만 마스터 비밀번호로 암호화해 저장한다 ([`vault`]).
 
+mod keys;
 mod os_protect;
 mod sessions;
 mod vault;
@@ -13,6 +14,7 @@ use anyhow::Context;
 use rusqlite::Connection;
 use zeroize::Zeroizing;
 
+pub use keys::{KeyDeployment, KeyRecord};
 pub use sessions::SavedSession;
 pub use vault::VaultStatus;
 
@@ -49,6 +51,21 @@ const MIGRATIONS: &[&str] = &[
     );",
     // 3: 자동 잠금 해제
     "ALTER TABLE vault ADD COLUMN os_wrapped_key BLOB;",
+    // 4: SSH 키 목록과 배포 기록
+    "CREATE TABLE keys (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        path       TEXT NOT NULL UNIQUE,
+        public_key TEXT NOT NULL,
+        managed    INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE key_deployments (
+        key_id      TEXT NOT NULL REFERENCES keys(id) ON DELETE CASCADE,
+        session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        deployed_at INTEGER NOT NULL,
+        PRIMARY KEY (key_id, session_id)
+    );",
 ];
 
 pub struct Store {

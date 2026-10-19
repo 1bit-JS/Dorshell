@@ -149,8 +149,10 @@ button:disabled {
   overflow-y: auto;
 }
 
+/* 체크박스와 글자 부분만 눌리도록 줄 전체로 늘어나지 않게 한다. */
 .checkbox {
-  display: flex;
+  display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   gap: 6px;
   color: var(--muted);
@@ -507,30 +509,6 @@ button.danger {
   transform: rotate(90deg);
 }
 
-.section-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.icon-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 22px;
-  margin: 0;
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  border-radius: 4px;
-}
-
-.icon-button:hover {
-  color: var(--text);
-  background: var(--border);
-}
-
 .link-button {
   margin: 0;
   padding: 2px 6px;
@@ -812,4 +790,363 @@ button.danger {
   width: 12px;
   color: var(--accent);
   font-size: 12px;
+}
+
+/* 사이드바의 보조 도구 버튼 (SSH 키 관리 등) */
+.sidebar-tool-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: -6px 0 16px;
+  padding: 8px 12px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  text-align: left;
+}
+
+.sidebar-tool-button:hover {
+  background: var(--border);
+}
+
+.sidebar-tool-button .key-icon {
+  color: var(--warn);
+}
+
+.sidebar-tool-button .session-group-count {
+  margin-left: auto;
+}
+
+.saved-secret-icon {
+  display: inline-flex;
+}
+
+.notice {
+  margin: 0 0 10px;
+  padding: 8px;
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  border-radius: 4px;
+  cursor: default;
+}
+
+.mono,
+code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+/* 넓은 모달 (키 관리) */
+.modal.wide {
+  width: min(720px, calc(100% - 40px));
+}
+
+.key-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.key-manager-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.key-manager-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.key-manager-actions button {
+  margin: 0;
+  padding: 6px 14px;
+}
+
+.key-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 32px 16px;
+  color: var(--muted);
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+}
+
+.key-empty p {
+  margin: 0;
+}
+
+.key-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.key-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.key-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.key-card-icon {
+  display: inline-flex;
+  color: var(--warn);
+}
+
+.key-name {
+  font-weight: 600;
+  cursor: text;
+}
+
+.key-rename {
+  display: flex;
+  gap: 6px;
+}
+
+.key-rename input {
+  width: 220px;
+  padding: 3px 6px;
+}
+
+.key-rename button {
+  margin: 0;
+  padding: 3px 10px;
+}
+
+.badge {
+  margin-left: 4px;
+  padding: 1px 7px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.badge-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+}
+
+.badge-muted {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.badge-err {
+  color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 50%, transparent);
+}
+
+.key-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.key-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chip {
+  display: inline-block;
+  margin: 0 4px 0 0;
+  padding: 0 7px;
+  color: var(--text);
+  background: var(--panel);
+  border-radius: 9px;
+}
+
+.key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.key-actions button {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.key-actions.confirm {
+  color: var(--text);
+}
+
+/* 키 배포 대상 목록 */
+.deploy-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.deploy-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 4px;
+}
+
+.deploy-list li:hover {
+  background: var(--bg);
+}
+
+.deploy-list .checkbox {
+  align-items: flex-start;
+  color: var(--text);
+}
+
+.deploy-target {
+  display: flex;
+  flex-direction: column;
+}
+
+.deploy-group {
+  color: var(--muted);
+}
+
+.deploy-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 22px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.deploy-status.failed {
+  color: var(--err);
+}
+
+.deploy-status.done {
+  color: var(--ok);
+}
+
+.deploy-status .status-dot {
+  flex-shrink: 0;
+}
+
+/* 세션 편집의 개인키 입력 + 등록된 키 목록 */
+.key-select {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.key-select input {
+  padding-right: 30px;
+}
+
+.key-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-picker .combobox-toggle {
+  padding: 0;
+  background: transparent;
+}
+
+/* 버튼 여러 개짜리 선택(키 종류 등)에서 글자가 줄바꿈되지 않게 한다. */
+.segmented button {
+  white-space: nowrap;
+}
+
+.segmented.compact button {
+  padding: 5px 4px;
+  font-size: 12px;
+}
+
+/* 검색창 아래: 그룹 전체 접기·펼치기 */
+.session-list-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px 0 6px;
+}
+
+.text-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 2px 6px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+}
+
+.text-button:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+/* 빠른 접속의 "세션으로 저장": 입력 칸과 구분되게 위에 선을 긋는다. */
+.save-as-session {
+  display: flex;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.save-as-session .checkbox {
+  color: var(--text);
+}
+
+.checkbox.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 사이드바에 스크롤바가 생겨 폭이 줄어도 저장소 버튼이 잘리지 않게 상태 글자를 줄인다. */
+.vault-bar-row > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vault-bar-actions {
+  flex-shrink: 0;
 }

@@ -7,6 +7,7 @@ import {
   vaultSetup,
   vaultUnlock,
 } from "../../lib/vault";
+import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
 
 export type VaultDialogMode = "setup" | "unlock" | "change";
@@ -99,26 +100,23 @@ export function VaultDialog({
         )}
 
         {mode === "change" && (
-          <label className="field">
-            현재 마스터 비밀번호
+          <Field label="현재 마스터 비밀번호">
             <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
-          </label>
+          </Field>
         )}
-        <label className="field">
-          {mode === "unlock" ? "마스터 비밀번호" : "새 마스터 비밀번호"}
+        <Field label={mode === "unlock" ? "마스터 비밀번호" : "새 마스터 비밀번호"}>
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoFocus={mode !== "change"}
           />
-        </label>
+        </Field>
         {needsNew && (
           <>
-            <label className="field">
-              새 마스터 비밀번호 확인
+            <Field label="새 마스터 비밀번호 확인">
               <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-            </label>
+            </Field>
             {password !== "" && tooShort && <p className="hint">{MIN_MASTER_PASSWORD_LENGTH}자 이상 입력하세요.</p>}
             {mismatch && <p className="hint">두 비밀번호가 다릅니다.</p>}
           </>

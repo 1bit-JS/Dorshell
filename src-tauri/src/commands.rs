@@ -1,9 +1,17 @@
 //! 프런트엔드에서 `invoke`로 호출하는 Tauri 명령.
 
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
+use russh::keys::PublicKey;
+use serde::Serialize;
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use crate::ssh::{self, ConnectParams, SessionEvent, SshManager, Target};
+use crate::keys::manage::{self, ImportResult, KeyInfo};
+use crate::keys::{self, KeyType};
+
+use crate::ssh::{self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target};
 use crate::storage::{SavedSession, Store, VaultStatus};
 
 type CmdResult<T> = Result<T, String>;
@@ -129,4 +137,166 @@ pub fn session_secret_set(
     store
         .set_session_secret(&id, secret.as_deref())
         .map_err(to_message)
+}
+
+/// 앱이 만든 키를 저장하는 폴더.
+pub struct KeysDir(pub PathBuf);
+
+#[tauri::command]
+pub fn keys_list(store: State<'_, Store>) -> CmdResult<Vec<KeyInfo>> {
+    manage::list(&store).map_err(to_message)
+}
+
+// RSA 키 생성과 패스프레이즈 암호화(bcrypt-pbkdf)는 오래 걸리므로 메인 스레드가 아닌 곳에서 실행한다.
+#[tauri::command(async)]
+pub fn key_create(
+    store: State<'_, Store>,
+    dir: State<'_, KeysDir>,
+    name: String,
+    key_type: KeyType,
+    comment: String,
+    passphrase: Option<String>,
+) -> CmdResult<KeyInfo> {
+    manage::create(
+        &store,
+        &dir.0,
+        &name,
+        key_type,
+        &comment,
+        passphrase.as_deref(),
+    )
+    .map_err(to_message)
+}
+
+#[tauri::command(async)]
+pub fn key_import(
+    store: State<'_, Store>,
+    dir: State<'_, KeysDir>,
+    path: String,
+    name: String,
+    passphrase: Option<String>,
+) -> CmdResult<ImportResult> {
+    manage::import(
+        &store,
+        &dir.0,
+        Path::new(&path),
+        &name,
+        passphrase.as_deref(),
+    )
+    .map_err(to_message)
+}
+
+#[tauri::command]
+pub fn key_rename(store: State<'_, Store>, id: String, name: String) -> CmdResult<()> {
+    store.rename_key(&id, &name).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn key_remove(store: State<'_, Store>, id: String, delete_files: bool) -> CmdResult<()> {
+    manage::remove(&store, &id, delete_files).map_err(to_message)
+}
+
+#[tauri::command(async)]
+pub fn key_change_passphrase(
+    store: State<'_, Store>,
+    id: String,
+    current: Option<String>,
+    new: Option<String>,
+) -> CmdResult<KeyInfo> {
+    manage::change_passphrase(&store, &id, current.as_deref(), new.as_deref()).map_err(to_message)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployResult {
+    /// 서버에 이미 같은 키가 있었다.
+    already_present: bool,
+}
+
+/// 원격 스크립트 출력에서 결과 표시를 찾는다. 둘 다 없으면 서버 오류로 본다.
+fn script_outcome(output: &ScriptOutput, yes: &str, no: &str, what: &str) -> anyhow::Result<bool> {
+    if output.stdout.contains(yes) {
+        return Ok(true);
+    }
+    if output.stdout.contains(no) {
+        return Ok(false);
+    }
+    let detail = [output.stderr.trim(), output.stdout.trim()]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or("출력 없음");
+    anyhow::bail!(
+        "서버에서 {what} 못했습니다 (종료 코드 {}): {detail}",
+        output.exit_status.map_or("없음".into(), |c| c.to_string())
+    )
+}
+
+fn stored_public_key(store: &Store, key_id: &str) -> anyhow::Result<PublicKey> {
+    let record = store.get_key(key_id)?;
+    PublicKey::from_openssh(&record.public_key).context("저장된 공개키가 올바르지 않습니다")
+}
+
+/// 공개키를 서버의 `~/.ssh/authorized_keys`에 추가한다. `session_id`가 있으면 배포 기록을 남긴다.
+#[tauri::command]
+pub async fn key_deploy(
+    ssh: State<'_, SshManager>,
+    store: State<'_, Store>,
+    key_id: String,
+    target: Target,
+    jump: Option<Target>,
+    session_id: Option<String>,
+) -> CmdResult<DeployResult> {
+    let deploy = async {
+        let public = stored_public_key(&store, &key_id)?;
+        let output = ssh
+            .run_script(&target, jump.as_ref(), &keys::deploy_script(&public)?)
+            .await?;
+        let already_present = script_outcome(
+            &output,
+            keys::DEPLOY_ALREADY,
+            keys::DEPLOY_ADDED,
+            "공개키를 추가하지",
+        )?;
+        if let Some(session_id) = &session_id {
+            store.record_deployment(&key_id, session_id)?;
+        }
+        Ok(DeployResult { already_present })
+    };
+    deploy.await.map_err(to_message)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndeployResult {
+    /// 서버에 키가 있어서 지웠다. `false`면 원래 없었다.
+    was_present: bool,
+}
+
+/// 서버의 `~/.ssh/authorized_keys`에서 이 공개키 줄을 지운다. `session_id`가 있으면 배포 기록도 지운다.
+#[tauri::command]
+pub async fn key_undeploy(
+    ssh: State<'_, SshManager>,
+    store: State<'_, Store>,
+    key_id: String,
+    target: Target,
+    jump: Option<Target>,
+    session_id: Option<String>,
+) -> CmdResult<UndeployResult> {
+    let undeploy = async {
+        let public = stored_public_key(&store, &key_id)?;
+        let output = ssh
+            .run_script(&target, jump.as_ref(), &keys::undeploy_script(&public)?)
+            .await?;
+        let was_present = script_outcome(
+            &output,
+            keys::UNDEPLOY_REMOVED,
+            keys::UNDEPLOY_NOT_FOUND,
+            "공개키를 지우지",
+        )?;
+        if let Some(session_id) = &session_id {
+            store.remove_deployment(&key_id, session_id)?;
+        }
+        Ok(UndeployResult { was_present })
+    };
+    undeploy.await.map_err(to_message)
 }

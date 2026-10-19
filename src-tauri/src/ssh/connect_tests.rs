@@ -1,8 +1,8 @@
 //! 프로세스 안에 띄운 russh 테스트 서버로 접속·인증·점프 서버 경유를 검증한다.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use russh::keys::{PublicKey, load_secret_key};
@@ -30,9 +30,47 @@ fn temp_known_hosts() -> PathBuf {
 
 #[derive(Clone)]
 struct TestServer {
-    authorized_keys: Vec<PublicKey>,
+    /// 서버 전체가 공유한다. 키 배포 스크립트가 여기에 키를 추가한다.
+    authorized_keys: Arc<Mutex<Vec<PublicKey>>>,
     /// 셸(session) 채널. 터널 채널 데이터까지 에코하면 안 되므로 구분한다.
     shell_channels: HashSet<ChannelId>,
+    /// `sh -s`로 연 채널과 지금까지 받은 표준 입력.
+    exec_channels: HashMap<ChannelId, Vec<u8>>,
+}
+
+/// 실제 sh 대신, 키 배포·제거 스크립트에서 공개키를 꺼내 처리한다.
+fn fake_deploy(authorized: &Mutex<Vec<PublicKey>>, script: &str) -> String {
+    use crate::keys::{DEPLOY_ADDED, DEPLOY_ALREADY, UNDEPLOY_NOT_FOUND, UNDEPLOY_REMOVED};
+    if let Some(rest) = script.split("grep -vF '").nth(1) {
+        let body = rest.split('\'').next().unwrap();
+        let key = PublicKey::from_openssh(body).unwrap();
+        let mut keys = authorized.lock().unwrap();
+        let before = keys.len();
+        keys.retain(|k| k.key_data() != key.key_data());
+        return if keys.len() < before {
+            format!(
+                "{UNDEPLOY_REMOVED}
+"
+            )
+        } else {
+            format!(
+                "{UNDEPLOY_NOT_FOUND}
+"
+            )
+        };
+    }
+    let Some(rest) = script.split("printf '%s\\n' '").nth(1) else {
+        return "unsupported script\n".into();
+    };
+    let line = rest.split("' >>").next().unwrap().replace(r"'\''", "'");
+    let key = PublicKey::from_openssh(&line).unwrap();
+    let mut keys = authorized.lock().unwrap();
+    if keys.iter().any(|k| k.key_data() == key.key_data()) {
+        format!("{DEPLOY_ALREADY}\n")
+    } else {
+        keys.push(key);
+        format!("{DEPLOY_ADDED}\n")
+    }
 }
 
 impl server::Handler for TestServer {
@@ -59,6 +97,8 @@ impl server::Handler for TestServer {
             if user == USER
                 && self
                     .authorized_keys
+                    .lock()
+                    .unwrap()
                     .iter()
                     .any(|k| k.key_data() == key.key_data())
             {
@@ -97,6 +137,40 @@ impl server::Handler for TestServer {
     ) -> Result<(), Self::Error> {
         if self.shell_channels.contains(&channel) {
             session.data(channel, data.to_vec())?;
+        } else if let Some(input) = self.exec_channels.get_mut(&channel) {
+            input.extend_from_slice(data);
+        }
+        Ok(())
+    }
+
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if data == b"sh -s" {
+            self.shell_channels.remove(&channel);
+            self.exec_channels.insert(channel, Vec::new());
+            session.channel_success(channel)?;
+        } else {
+            session.channel_failure(channel)?;
+        }
+        Ok(())
+    }
+
+    /// 표준 입력이 끝나면 받은 스크립트를 "실행"하고 채널을 닫는다.
+    async fn channel_eof(
+        &mut self,
+        channel: ChannelId,
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if let Some(input) = self.exec_channels.remove(&channel) {
+            let output = fake_deploy(&self.authorized_keys, &String::from_utf8_lossy(&input));
+            session.data(channel, output.into_bytes())?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
         }
         Ok(())
     }
@@ -133,8 +207,12 @@ async fn spawn_server_on(port: u16) -> u16 {
     let rsa = load_secret_key(fixture("client_rsa.pem"), None).unwrap();
     let ed = load_secret_key(fixture("client_ed25519_enc"), Some("secret")).unwrap();
     let handler = TestServer {
-        authorized_keys: vec![rsa.public_key().clone(), ed.public_key().clone()],
+        authorized_keys: Arc::new(Mutex::new(vec![
+            rsa.public_key().clone(),
+            ed.public_key().clone(),
+        ])),
         shell_channels: HashSet::new(),
+        exec_channels: HashMap::new(),
     };
     let config = Arc::new(server::Config {
         keys: vec![host_key],
@@ -263,6 +341,16 @@ async fn encrypted_key_needs_passphrase() {
     );
     assert!(err.contains("패스프레이즈"), "{err}");
 
+    let err = error_text(
+        connect(
+            &target(port, key("client_ed25519_enc", Some("wrong"))),
+            None,
+            &known_hosts,
+        )
+        .await,
+    );
+    assert!(err.contains("패스프레이즈가 올바르지 않습니다"), "{err}");
+
     let connected = connect(
         &target(port, key("client_ed25519_enc", Some("secret"))),
         None,
@@ -335,6 +423,77 @@ async fn changed_host_key_is_refused() {
 
     let err = error_text(connect(&target(port, password(PASSWORD)), None, &known_hosts).await);
     assert!(err.contains("호스트 키가 변경"), "{err}");
+}
+
+#[tokio::test]
+async fn deployed_key_can_log_in() {
+    use crate::keys::{
+        DEPLOY_ADDED, DEPLOY_ALREADY, KeyType, deploy_script, generate, write_private,
+    };
+    use crate::ssh::SshManager;
+
+    let port = spawn_server().await;
+    let dir = temp_known_hosts().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    let (private, public) = generate(KeyType::Ed25519, "it's new", None).unwrap();
+    let key_path = dir.join("id_ed25519");
+    write_private(&key_path, &private).unwrap();
+    let with_new_key = || {
+        target(
+            port,
+            Auth::Key {
+                key_path: key_path.to_string_lossy().into_owned(),
+                passphrase: None,
+            },
+        )
+    };
+
+    // 배포 전에는 거절된다.
+    let err = error_text(connect(&with_new_key(), None, &dir.join("known_hosts")).await);
+    assert!(err.contains("허용하지 않았습니다"), "{err}");
+
+    let manager = SshManager::new(dir.join("known_hosts"));
+    let script = deploy_script(&PublicKey::from_openssh(&public).unwrap()).unwrap();
+    let out = manager
+        .run_script(&target(port, password(PASSWORD)), None, &script)
+        .await
+        .unwrap();
+    assert_eq!(out.exit_status, Some(0));
+    assert!(out.stdout.contains(DEPLOY_ADDED), "{}", out.stdout);
+    let again = manager
+        .run_script(&target(port, password(PASSWORD)), None, &script)
+        .await
+        .unwrap();
+    assert!(again.stdout.contains(DEPLOY_ALREADY), "{}", again.stdout);
+
+    let connected = connect(&with_new_key(), None, &dir.join("known_hosts"))
+        .await
+        .unwrap();
+    assert_shell_works(&connected.session).await;
+
+    // 제거하면 다시 거절된다. 이미 없으면 그렇다고 알려 준다.
+    let undeploy =
+        crate::keys::undeploy_script(&PublicKey::from_openssh(&public).unwrap()).unwrap();
+    let out = manager
+        .run_script(&with_new_key(), None, &undeploy)
+        .await
+        .unwrap();
+    assert!(
+        out.stdout.contains(crate::keys::UNDEPLOY_REMOVED),
+        "{}",
+        out.stdout
+    );
+    let err = error_text(connect(&with_new_key(), None, &dir.join("known_hosts")).await);
+    assert!(err.contains("허용하지 않았습니다"), "{err}");
+    let again = manager
+        .run_script(&target(port, password(PASSWORD)), None, &undeploy)
+        .await
+        .unwrap();
+    assert!(
+        again.stdout.contains(crate::keys::UNDEPLOY_NOT_FOUND),
+        "{}",
+        again.stdout
+    );
 }
 
 /// 앱을 직접 띄워 확인할 때 쓰는 개발용 서버. 기본 테스트에서는 실행되지 않는다.

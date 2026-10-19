@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { QuickConnectDialog, type QuickSaveOptions } from "./components/sessions/QuickConnectDialog";
+import { KeyIcon } from "./components/common/icons";
+import { KeyManager } from "./components/keys/KeyManager";
 import { SecretPrompt } from "./components/sessions/SecretPrompt";
-import { type SecretChange, SessionEditor, emptySession } from "./components/sessions/SessionEditor";
+import {
+  type SecretChange,
+  SessionEditor,
+  type SessionFormResult,
+  emptySession,
+} from "./components/sessions/SessionEditor";
 import { type OpenState, SessionList } from "./components/sessions/SessionList";
 import { TerminalTabs, statusText } from "./components/terminal/TerminalTabs";
 import { TerminalView } from "./components/terminal/TerminalView";
@@ -13,17 +19,15 @@ import {
   type SecretRequest,
   type Secrets,
   deleteSession,
-  findSavedTarget,
-  fromTarget,
   listSessions,
   saveSession,
   secretRequests,
-  sessionGroups,
   targetSecret,
   toTarget,
   touchSession,
 } from "./lib/sessions";
-import type { ConnectParams, Target } from "./lib/ssh";
+import { type KeyInfo, deployKey, listKeys, undeployKey } from "./lib/keys";
+import type { ConnectParams } from "./lib/ssh";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import {
   type VaultStatus,
@@ -47,12 +51,26 @@ interface Tab {
   usedSavedSecret: boolean;
 }
 
-interface PendingConnect {
-  session: SavedSession;
-  jump: SavedSession | null;
-  /** 저장소에서 꺼낸 값. 여기 없는 것만 `requests`로 묻는다. */
-  known: Secrets;
+/** 비밀번호 입력 창에서 받은 값과 저장할 항목. */
+interface SecretAnswer {
+  values: Record<SecretRequest["role"], string>;
+  remember: SecretRequest["role"][];
+}
+
+interface PendingSecrets {
+  title: string;
   requests: SecretRequest[];
+  /** "저장" 옵션을 보여 줄 항목 (저장된 세션인 것만). */
+  rememberable: SecretRequest["role"][];
+  resolve: (answer: SecretAnswer | null) => void;
+}
+
+/** 저장된 세션에 접속할 준비가 끝난 정보. */
+interface PreparedConnect {
+  params: ConnectParams;
+  /** 접속에 성공하면 저장할 비밀 정보. */
+  toStore: SecretsToStore;
+  usedSavedSecret: boolean;
 }
 
 interface VaultPrompt {
@@ -77,9 +95,11 @@ function App() {
   const activeTab = tabs.find((t) => t.id === activeId) ?? null;
 
   const [sessions, setSessions] = useState<SavedSession[]>([]);
-  const [editing, setEditing] = useState<SavedSession | null>(null);
-  const [pending, setPending] = useState<PendingConnect | null>(null);
-  const [quickConnect, setQuickConnect] = useState(false);
+  /** 열려 있는 세션 입력 창 (새 세션·편집·빠른 접속). */
+  const [form, setForm] = useState<{ mode: "edit" | "quick"; initial: SavedSession } | null>(null);
+  const [pending, setPending] = useState<PendingSecrets | null>(null);
+  const [keys, setKeys] = useState<KeyInfo[]>([]);
+  const [keyManager, setKeyManager] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [vaultPrompt, setVaultPrompt] = useState<VaultPrompt | null>(null);
@@ -97,6 +117,13 @@ function App() {
       .catch((e) => setError(String(e)));
   }, []);
   useEffect(reloadVault, [reloadVault]);
+
+  const reloadKeys = useCallback(() => {
+    listKeys()
+      .then(setKeys)
+      .catch((e) => setError(String(e)));
+  }, []);
+  useEffect(reloadKeys, [reloadKeys]);
 
   // 저장된 세션별로 열린 탭 상태를 요약한다.
   const openStates = new Map<string, OpenState>();
@@ -181,11 +208,18 @@ function App() {
     tab.session.connect();
   }
 
-  /** 접속에 성공한 뒤 입력했던 비밀 정보를 저장한다. */
-  function storeSecrets(list: SecretsToStore) {
-    Promise.all(list.map(([id, secret]) => setSessionSecret(id, secret)))
-      .catch((e) => setError(`비밀번호 저장 실패: ${e}`))
-      .finally(reload);
+  /**
+   * 접속에 성공한 뒤 입력했던 비밀 정보를 저장한다.
+   * 이어서 세션 설정(인증 방식)을 바꿀 때는 저장이 끝난 뒤에 바꾸도록 기다려야 한다.
+   * 그렇지 않으면 바뀐 인증 방식에 이전 비밀번호가 저장될 수 있다.
+   */
+  async function storeSecrets(list: SecretsToStore) {
+    try {
+      await Promise.all(list.map(([id, secret]) => setSessionSecret(id, secret)));
+    } catch (e) {
+      setError(`비밀번호 저장 실패: ${e}`);
+    }
+    reload();
   }
 
   /** 저장할 비밀 정보가 있으면 잠금을 풀고 저장할 목록을 돌려준다. 취소하면 빈 목록. */
@@ -234,96 +268,136 @@ function App() {
     if (next) setActiveId(next.id);
   }
 
-  async function connectSaved(session: SavedSession) {
-    setError(null);
+  /** 비밀번호·패스프레이즈 입력 창을 띄운다. 취소하면 `null`. */
+  function promptSecrets(title: string, requests: SecretRequest[], rememberable: SecretRequest["role"][]) {
+    return new Promise<SecretAnswer | null>((resolve) => setPending({ title, requests, rememberable, resolve }));
+  }
+
+  function closeSecretPrompt(answer: SecretAnswer | null) {
+    pending?.resolve(answer);
+    setPending(null);
+  }
+
+  /**
+   * 저장된 세션에 접속할 정보를 준비한다. 저장된 비밀번호를 꺼내고, 모자란 것은 입력받는다.
+   * 입력 창에서 취소하면 `null`. 다단계 점프처럼 접속할 수 없는 설정이면 예외.
+   */
+  async function prepareConnect(
+    session: SavedSession,
+    title: string,
+    /** 입력 창에서 방금 입력한 대상 서버 비밀번호·패스프레이즈. 있으면 저장된 값 대신 쓴다. */
+    entered = "",
+  ): Promise<PreparedConnect | null> {
     const jump = session.jumpId ? (sessions.find((s) => s.id === session.jumpId) ?? null) : null;
     if (jump?.jumpId) {
-      setError(`점프 서버 "${jump.name}"에도 점프 서버가 설정되어 있습니다. 다단계 점프는 아직 지원하지 않습니다.`);
-      return;
+      throw `점프 서버 "${jump.name}"에도 점프 서버가 설정되어 있습니다. 다단계 점프는 아직 지원하지 않습니다.`;
     }
+    const known = (await loadSavedSecrets(
+      entered ? { ...session, hasSecret: false } : session,
+      jump,
+      "저장된 비밀번호로 접속하려면 잠금을 해제하세요. 취소하면 직접 입력합니다.",
+    )) ?? { target: null, jump: null };
+    if (entered) known.target = entered;
+    const requests = await secretRequests(session, jump, known);
+    const ids = { target: session.id, jump: jump?.id ?? "" };
+    let answer: SecretAnswer = { values: { target: "", jump: "" }, remember: [] };
+    if (requests.length > 0) {
+      // 저장되지 않은 세션(빠른 접속)에는 저장할 곳이 없으므로 저장 옵션을 보이지 않는다.
+      const rememberable = requests.map((r) => r.role).filter((role) => ids[role] !== "");
+      const answered = await promptSecrets(title, requests, rememberable);
+      if (!answered) return null;
+      answer = answered;
+    }
+    const toStore = await prepareSecretsToStore(
+      answer.remember.filter((role) => ids[role] !== "").map((role) => [ids[role], answer.values[role]]),
+    );
+    return {
+      params: {
+        target: toTarget(session, known.target ?? answer.values.target),
+        jump: jump && toTarget(jump, known.jump ?? answer.values.jump),
+      },
+      toStore,
+      usedSavedSecret: known.target !== null || known.jump !== null,
+    };
+  }
+
+  /**
+   * 세션으로 접속해 탭을 연다. `session.id`가 비어 있으면 저장하지 않은 빠른 접속이다.
+   * `entered`는 입력 창에서 방금 입력한 비밀번호·패스프레이즈.
+   */
+  async function connectTo(session: SavedSession, entered = "") {
+    setError(null);
+    const title = session.name || `${session.username}@${session.host}`;
     try {
-      const known = (await loadSavedSecrets(
-        session,
-        jump,
-        "저장된 비밀번호로 접속하려면 잠금을 해제하세요. 취소하면 직접 입력합니다.",
-      )) ?? { target: null, jump: null };
-      const requests = await secretRequests(session, jump, known);
-      if (requests.length > 0) setPending({ session, jump, known, requests });
-      else finishConnect(session, jump, known, { target: "", jump: "" }, []);
+      const prepared = await prepareConnect(session, `${title} 접속`, entered);
+      if (!prepared) return;
+      const { params, toStore, usedSavedSecret } = prepared;
+      const savedId = session.id || null;
+      openTab(params, title, savedId, {
+        usedSavedSecret,
+        onConnected: toStore.length > 0 ? () => storeSecrets(toStore) : undefined,
+      });
+      if (savedId) touchSession(savedId).then(reload, () => {});
     } catch (e) {
       setError(String(e));
     }
   }
 
-  async function finishConnect(
-    session: SavedSession,
-    jump: SavedSession | null,
-    known: Secrets,
-    entered: Record<SecretRequest["role"], string>,
-    remember: SecretRequest["role"][],
-  ) {
-    setPending(null);
-    const ids = { target: session.id, jump: jump?.id ?? "" };
-    const toStore = await prepareSecretsToStore(remember.map((role) => [ids[role], entered[role]]));
-    const params = {
-      target: toTarget(session, known.target ?? entered.target),
-      jump: jump && toTarget(jump, known.jump ?? entered.jump),
-    };
-    openTab(params, session.name, session.id, {
-      usedSavedSecret: known.target !== null || known.jump !== null,
-      onConnected: toStore.length > 0 ? () => storeSecrets(toStore) : undefined,
-    });
-    touchSession(session.id).then(reload, () => {});
+  /** 키 관리 화면에서: 공개키를 저장된 세션의 서버에 배포한다. */
+  async function deployKeyTo(key: KeyInfo, session: SavedSession) {
+    const prepared = await prepareConnect(session, `${session.name}에 키 배포`);
+    if (!prepared) return null;
+    const { params, toStore } = prepared;
+    const result = await deployKey({ keyId: key.id, target: params.target, jump: params.jump, sessionId: session.id });
+    // 접속에 성공했으니 입력한 비밀번호도 저장한다. 다음 단계에서 인증 방식을 바꿀 수 있으므로 끝까지 기다린다.
+    if (toStore.length > 0) await storeSecrets(toStore);
+    return result;
   }
 
-  async function quickConnectTo(params: ConnectParams, save: QuickSaveOptions | null) {
-    setQuickConnect(false);
-    let saved: { targetId: string; jumpId: string | null } | null = null;
-    if (save) {
-      try {
-        saved = await saveQuickConnect(params, save.name, save.group);
-        reload();
-      } catch (e) {
-        setError(`세션 저장 실패: ${e}`);
-      }
-    }
-    let toStore: SecretsToStore = [];
-    if (saved && save?.saveSecrets) {
-      const candidates: [string | null, string | null][] = [
-        [saved.targetId, targetSecret(params.target)],
-        [saved.jumpId, params.jump && targetSecret(params.jump)],
-      ];
-      toStore = await prepareSecretsToStore(
-        candidates.filter((c): c is [string, string] => c[0] !== null && c[1] !== null),
-      );
-    }
-    const title = save?.name || `${params.target.username}@${params.target.host}`;
-    openTab(params, title, saved?.targetId ?? null, {
-      onConnected: toStore.length > 0 ? () => storeSecrets(toStore) : undefined,
-    });
-    if (saved) touchSession(saved.targetId).then(reload, () => {});
+  /** 키 관리 화면에서: 서버의 authorized_keys에서 공개키를 지운다. */
+  async function undeployKeyFrom(key: KeyInfo, session: SavedSession) {
+    const prepared = await prepareConnect(session, `${session.name}에서 키 제거`);
+    if (!prepared) return null;
+    const { params, toStore } = prepared;
+    const result = await undeployKey({ keyId: key.id, target: params.target, jump: params.jump, sessionId: session.id });
+    if (toStore.length > 0) await storeSecrets(toStore);
+    return result;
   }
 
-  /**
-   * 빠른 접속 정보를 세션으로 저장한다. 점프 서버는 같은 세션이 이미 있으면 그것을 쓰고,
-   * 없으면 대상 서버와 같은 그룹에 새로 저장한다.
-   */
-  async function saveQuickConnect({ target, jump }: ConnectParams, name: string, group: string | null) {
-    const saveTarget = async (t: Target, sessionName: string) => saveSession({ ...fromTarget(t, sessionName), group });
-    const jumpId = jump ? (findSavedTarget(sessions, jump) ?? (await saveTarget(jump, ""))).id : null;
-    const saved = await saveSession({ ...fromTarget(target, name), group, jumpId });
-    return { targetId: saved.id, jumpId };
+  /** 배포한 키로 세션 인증 방식을 바꾼다. 저장된 비밀번호는 인증 방식이 바뀌면서 지워진다. */
+  async function switchSessionToKey(session: SavedSession, key: KeyInfo) {
+    await saveSession({ ...session, authType: "key", keyPath: key.path });
+    reload();
   }
 
-  async function save(session: SavedSession, secret: SecretChange) {
+  /** 서버에서 키를 지운 뒤, 그 키로 접속하던 세션을 비밀번호 접속으로 되돌린다. */
+  async function switchSessionToPassword(session: SavedSession) {
+    await saveSession({ ...session, authType: "password", keyPath: null });
+    reload();
+  }
+
+  /** 세션을 저장한다. 비밀번호를 저장하려면 저장소 잠금을 풀어야 한다. */
+  async function persistSession(session: SavedSession, secret: SecretChange) {
     if (secret.kind === "set" && !(await requestUnlock("비밀번호를 저장하려면 비밀번호 저장소 잠금을 해제하세요."))) {
       throw "비밀번호 저장소 잠금을 해제해야 비밀번호를 저장할 수 있습니다.";
     }
     const saved = await saveSession(session);
     if (secret.kind === "set") await setSessionSecret(saved.id, secret.value);
     else if (secret.kind === "clear" && saved.hasSecret) await setSessionSecret(saved.id, null);
-    setEditing(null);
+    return saved;
+  }
+
+  /** 새 세션·세션 편집·빠른 접속 입력 창에서 누른 동작. */
+  async function submitSessionForm({ session, action, secret, entered }: SessionFormResult) {
+    if (action === "connect") {
+      setForm(null);
+      await connectTo({ ...session, id: "", hasSecret: false }, entered);
+      return;
+    }
+    const saved = await persistSession(session, secret);
+    setForm(null);
     reload();
+    if (action === "saveAndConnect") await connectTo(saved, entered);
   }
 
   async function remove(session: SavedSession) {
@@ -347,9 +421,14 @@ function App() {
           onChangePassword={() => openVaultDialog("change")}
           onSetRemember={setRemember}
         />
-        <button type="button" className="quick-connect-button" onClick={() => setQuickConnect(true)}>
+        <button type="button" className="quick-connect-button" onClick={() => setForm({ mode: "quick", initial: emptySession })}>
           빠른 접속
           <span className="hint">주소를 입력해 바로 접속</span>
+        </button>
+        <button type="button" className="sidebar-tool-button" onClick={() => setKeyManager(true)}>
+          <KeyIcon />
+          SSH 키 관리
+          {keys.length > 0 && <span className="session-group-count">{keys.length}</span>}
         </button>
         {error && (
           <p className="error" onClick={() => setError(null)} title="클릭해서 닫기">
@@ -359,12 +438,15 @@ function App() {
         <SessionList
           sessions={sessions}
           open={openStates}
-          onConnect={connectSaved}
+          onConnect={(s) => connectTo(s)}
           onShowTab={showTab}
-          onNew={() => setEditing(emptySession)}
-          onEdit={setEditing}
+          onNew={() => setForm({ mode: "edit", initial: emptySession })}
+          onEdit={(s) => setForm({ mode: "edit", initial: s })}
           onDuplicate={(s) =>
-            setEditing({ ...s, id: "", name: `${s.name} (복사본)`, lastConnectedAt: null, hasSecret: false })
+            setForm({
+              mode: "edit",
+              initial: { ...s, id: "", name: `${s.name} (복사본)`, lastConnectedAt: null, hasSecret: false },
+            })
           }
           onDelete={remove}
         />
@@ -403,20 +485,39 @@ function App() {
         )}
       </main>
 
-      {quickConnect && (
-        <QuickConnectDialog
-          groups={sessionGroups(sessions)}
-          onConnect={quickConnectTo}
-          onClose={() => setQuickConnect(false)}
+      {keyManager && (
+        <KeyManager
+          keys={keys}
+          sessions={sessions}
+          onChanged={() => {
+            reloadKeys();
+            reload();
+          }}
+          onDeploy={deployKeyTo}
+          onUndeploy={undeployKeyFrom}
+          onSwitchSessionToKey={switchSessionToKey}
+          onSwitchSessionToPassword={switchSessionToPassword}
+          onClose={() => setKeyManager(false)}
         />
       )}
-      {editing && <SessionEditor initial={editing} sessions={sessions} onSave={save} onClose={() => setEditing(null)} />}
+      {form && (
+        <SessionEditor
+          mode={form.mode}
+          initial={form.initial}
+          sessions={sessions}
+          keys={keys}
+          onSubmit={submitSessionForm}
+          onClose={() => setForm(null)}
+        />
+      )}
+      {/* 비밀번호 입력과 저장소 잠금 해제는 다른 창 위에 뜰 수 있어 맨 뒤에 둔다. */}
       {pending && (
         <SecretPrompt
-          title={`${pending.session.name} 접속`}
+          title={pending.title}
           requests={pending.requests}
-          onSubmit={(values, remember) => finishConnect(pending.session, pending.jump, pending.known, values, remember)}
-          onCancel={() => setPending(null)}
+          rememberable={pending.rememberable}
+          onSubmit={(values, remember) => closeSecretPrompt({ values, remember })}
+          onCancel={() => closeSecretPrompt(null)}
         />
       )}
       {vaultPrompt && (

@@ -1,4 +1,5 @@
 mod commands;
+mod keys;
 mod ssh;
 mod storage;
 
@@ -19,6 +20,7 @@ pub fn run() {
             let store = storage::Store::open(&data_dir.join("sessions.db"))?;
             store.vault_auto_unlock()?;
             app.manage(store);
+            app.manage(commands::KeysDir(data_dir.join("keys")));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -40,6 +42,14 @@ pub fn run() {
             commands::vault_set_remember,
             commands::vault_change_password,
             commands::vault_reset,
+            commands::keys_list,
+            commands::key_create,
+            commands::key_import,
+            commands::key_rename,
+            commands::key_remove,
+            commands::key_change_passphrase,
+            commands::key_deploy,
+            commands::key_undeploy,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

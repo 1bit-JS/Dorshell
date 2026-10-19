@@ -18,8 +18,8 @@ export function VaultBar({ status, onUnlock, onLock, onChangePassword, onSetReme
   return (
     <div className="vault-bar">
       <div className="vault-bar-row">
-        <span title="저장한 비밀번호·패스프레이즈는 마스터 비밀번호로 암호화됩니다">
-          비밀번호 저장소 ·{" "}
+        <span title="비밀번호 저장소: 저장한 비밀번호·패스프레이즈는 마스터 비밀번호로 암호화됩니다">
+          암호 저장소 ·{" "}
           <span className={status.unlocked ? "vault-unlocked" : "vault-locked"}>{status.unlocked ? "열림" : "잠김"}</span>
         </span>
         <span className="vault-bar-actions">

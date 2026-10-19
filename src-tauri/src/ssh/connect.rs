@@ -167,6 +167,10 @@ async fn authenticate(session: &mut Session, target: &Target) -> anyhow::Result<
                 keys::Error::KeyIsEncrypted => {
                     anyhow!("암호가 걸린 키입니다. 패스프레이즈를 입력하세요.")
                 }
+                // 패스프레이즈가 틀리면 복호화 단계에서 일반 암호 오류로 나온다.
+                _ if passphrase.is_some() && Path::new(key_path).is_file() => anyhow!(
+                    "키 패스프레이즈가 올바르지 않습니다. 저장해 둔 값이라면 세션 편집에서 다시 입력하세요."
+                ),
                 e => anyhow!("키 파일을 읽을 수 없습니다 ({key_path}): {e}"),
             })?;
             let hash_alg = if key.algorithm().is_rsa() {

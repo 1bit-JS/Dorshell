@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from "react";
 
+import type { KeyInfo } from "../../lib/keys";
 import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
 import { Combobox } from "../common/Combobox";
+import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
@@ -23,22 +25,46 @@ export const emptySession: SavedSession = {
 /** 저장할 때 비밀번호·패스프레이즈를 어떻게 할지. */
 export type SecretChange = { kind: "keep" } | { kind: "clear" } | { kind: "set"; value: string };
 
+/** 입력 창에서 누른 동작과 입력값. */
+export interface SessionFormResult {
+  session: SavedSession;
+  /**
+   * save: 저장만, saveAndConnect: 저장하고 접속,
+   * connect: 빠른 접속 (세션으로 저장하지 않고 접속).
+   */
+  action: "save" | "saveAndConnect" | "connect";
+  /** 저장할 때 비밀번호·패스프레이즈 처리. */
+  secret: SecretChange;
+  /** 지금 입력한 비밀번호·패스프레이즈 (접속에 바로 쓴다). 비어 있으면 저장된 값을 쓰거나 묻는다. */
+  entered: string;
+}
+
 interface Props {
-  /** 편집할 세션. `id`가 비어 있으면 새 세션. */
+  /**
+   * edit: 새 세션 또는 세션 편집 (`initial.id`가 비어 있으면 새 세션).
+   * quick: 빠른 접속. 같은 입력 칸을 쓰고, 원하면 세션으로 저장하면서 접속한다.
+   */
+  mode: "edit" | "quick";
   initial: SavedSession;
   sessions: SavedSession[];
-  onSave: (session: SavedSession, secret: SecretChange) => Promise<void>;
+  /** 키 관리에 등록된 키 (개인키 목록). */
+  keys: KeyInfo[];
+  onSubmit: (result: SessionFormResult) => Promise<void>;
   onClose: () => void;
 }
 
-export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
+/** 새 세션·세션 편집·빠른 접속이 함께 쓰는 접속 정보 입력 창. */
+export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose }: Props) {
+  const quick = mode === "quick";
   const [draft, setDraft] = useState(initial);
   const [port, setPort] = useState(String(initial.port));
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const set = (patch: Partial<SavedSession>) => setDraft((d) => ({ ...d, ...patch }));
   const [storeSecret, setStoreSecret] = useState(true);
   const [secret, setSecret] = useState("");
+  // 빠른 접속에서 세션으로도 저장할지. 새 세션·편집은 항상 저장한다.
+  const [saveAsSession, setSaveAsSession] = useState(!quick);
 
   // 인증 방식이나 키가 바뀌면 저장된 값은 지워진다 (저장소에서도 지운다).
   const hasExistingSecret =
@@ -48,6 +74,8 @@ export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
     draft.authType === initial.authType &&
     (draft.keyPath ?? null) === (initial.keyPath ?? null);
   const secretLabel = draft.authType === "password" ? "비밀번호" : "패스프레이즈";
+  // 빠른 접속에서는 저장하지 않더라도 접속에 써야 하므로 입력란을 막지 않는다.
+  const secretEditable = quick || storeSecret;
 
   const groups = sessionGroups(sessions);
   const jumpCandidates = sessions.filter((s) => s.id !== draft.id);
@@ -66,83 +94,104 @@ export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
     return hasExistingSecret ? { kind: "keep" } : { kind: "clear" };
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!valid || saving) return;
-    setSaving(true);
+  async function submit(action: SessionFormResult["action"]) {
+    if (!valid || busy) return;
+    setBusy(true);
     setError(null);
     try {
-      await onSave({ ...draft, port: portNumber }, secretChange());
+      await onSubmit({ session: { ...draft, port: portNumber }, action, secret: secretChange(), entered: secret });
     } catch (err) {
       setError(String(err));
-      setSaving(false);
+      setBusy(false);
     }
   }
 
+  function onFormSubmit(e: FormEvent) {
+    e.preventDefault();
+    // Enter: 빠른 접속은 접속, 새 세션·편집은 저장.
+    submit(quick ? (saveAsSession ? "saveAndConnect" : "connect") : "save");
+  }
+
+  const title = quick ? "빠른 접속" : initial.id ? "세션 편집" : "새 세션";
+
   return (
-    <Modal title={initial.id ? "세션 편집" : "새 세션"} onClose={onClose}>
-      <form className="connect-form" onSubmit={submit}>
-        <label className="field">
-          이름
-          <input
-            value={draft.name}
-            onChange={(e) => set({ name: e.target.value })}
-            placeholder={draft.host ? sessionAddress({ ...draft, port: portNumber || 22 }) : "비워 두면 사용자@호스트"}
-            autoFocus
-          />
-        </label>
-        <label className="field">
-          그룹
-          <Combobox
-            value={draft.group ?? ""}
-            onChange={(group) => set({ group })}
-            options={groups}
-            placeholder="그룹 없음"
-            emptyLabel="그룹 없음"
-            newLabel={(g) => `새 그룹 "${g}"`}
-          />
-        </label>
+    <Modal title={title} onClose={onClose}>
+      <form className="connect-form" onSubmit={onFormSubmit}>
+        {quick && (
+          <div className="save-as-session">
+            <label className="checkbox">
+              <input type="checkbox" checked={saveAsSession} onChange={(e) => setSaveAsSession(e.target.checked)} />
+              세션으로 저장 (저장된 세션 목록에 추가)
+            </label>
+          </div>
+        )}
+        {saveAsSession && (
+          <>
+            <Field label="이름">
+              <input
+                value={draft.name}
+                onChange={(e) => set({ name: e.target.value })}
+                placeholder={draft.host ? sessionAddress({ ...draft, port: portNumber || 22 }) : "비워 두면 사용자@호스트"}
+                autoFocus={!quick}
+              />
+            </Field>
+            <Field label="그룹">
+              <Combobox
+                value={draft.group ?? ""}
+                onChange={(group) => set({ group })}
+                options={groups}
+                placeholder="그룹 없음"
+                emptyLabel="그룹 없음"
+                newLabel={(g) => `새 그룹 "${g}"`}
+              />
+            </Field>
+          </>
+        )}
         <div className="field-row">
-          <label className="field grow">
-            호스트
-            <input value={draft.host} onChange={(e) => set({ host: e.target.value })} placeholder="example.com" />
-          </label>
-          <label className="field port">
-            포트
+          <Field label="호스트" className="grow">
+            <input
+              value={draft.host}
+              onChange={(e) => set({ host: e.target.value })}
+              placeholder="example.com"
+              autoFocus={quick}
+            />
+          </Field>
+          <Field label="포트" className="port">
             <input value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
-          </label>
+          </Field>
         </div>
-        <label className="field">
-          사용자
+        <Field label="사용자">
           <input value={draft.username} onChange={(e) => set({ username: e.target.value })} placeholder="ec2-user" />
-        </label>
+        </Field>
 
         <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} />
-        {draft.authType === "key" && <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} />}
-        <label className="field">
-          {draft.authType === "password" ? "비밀번호" : "패스프레이즈 (있는 경우)"}
+        {draft.authType === "key" && (
+          <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} keys={keys} />
+        )}
+        <Field label={draft.authType === "password" ? "비밀번호" : "패스프레이즈 (있는 경우)"}>
           <input
             type="password"
-            value={storeSecret ? secret : ""}
+            value={secretEditable ? secret : ""}
             onChange={(e) => setSecret(e.target.value)}
-            disabled={!storeSecret}
+            disabled={!secretEditable}
             placeholder={
-              !storeSecret
+              !secretEditable
                 ? "접속할 때마다 묻습니다"
                 : hasExistingSecret
                   ? "저장됨 · 바꾸려면 새로 입력"
                   : "비워 두면 접속할 때 묻습니다"
             }
           />
-        </label>
-        <label className="checkbox">
-          <input type="checkbox" checked={storeSecret} onChange={(e) => setStoreSecret(e.target.checked)} />
-          {secretLabel} 저장 (마스터 비밀번호로 암호화)
-        </label>
+        </Field>
+        {saveAsSession && (
+          <label className="checkbox">
+            <input type="checkbox" checked={storeSecret} onChange={(e) => setStoreSecret(e.target.checked)} />
+            {secretLabel} 저장 (마스터 비밀번호로 암호화)
+          </label>
+        )}
         {!storeSecret && hasExistingSecret && <p className="hint">저장된 {secretLabel}는 삭제됩니다.</p>}
 
-        <label className="field">
-          점프 서버
+        <Field label="점프 서버">
           <select value={draft.jumpId ?? ""} onChange={(e) => set({ jumpId: e.target.value || null })}>
             <option value="">사용 안 함</option>
             {jumpCandidates.map((s) => (
@@ -151,16 +200,28 @@ export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
               </option>
             ))}
           </select>
-        </label>
+          {jumpCandidates.length === 0 && <span className="hint">점프 서버는 저장된 세션 중에서 고릅니다.</span>}
+        </Field>
 
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
             취소
           </button>
-          <button type="submit" disabled={!valid || saving}>
-            저장
-          </button>
+          {quick ? (
+            <button type="submit" disabled={!valid || busy}>
+              {saveAsSession ? "저장 후 접속" : "접속"}
+            </button>
+          ) : (
+            <>
+              <button type="submit" className="secondary" disabled={!valid || busy}>
+                저장
+              </button>
+              <button type="button" disabled={!valid || busy} onClick={() => submit("saveAndConnect")}>
+                저장 후 접속
+              </button>
+            </>
+          )}
         </div>
       </form>
     </Modal>

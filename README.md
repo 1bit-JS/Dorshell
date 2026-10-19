@@ -95,6 +95,7 @@ SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다
 `%APPDATA%\com.sshproject.app\`
 - `sessions.db` — 저장된 세션 (SQLite). 비밀번호·패스프레이즈는 사용자가 저장을 선택한 경우에만 마스터 비밀번호로 암호화해 함께 저장 (Argon2id → AES-256-GCM). 키는 잠금을 푼 동안 메모리에만 있다. "앱을 켤 때 자동으로 잠금 해제"를 켜면 키를 Windows DPAPI(현재 사용자 계정)로 감싸 함께 저장한다. 마스터 비밀번호를 잊으면 저장된 값만 초기화할 수 있다
 - `known_hosts` — 앱에서 새로 신뢰한 호스트 키
+- `keys\` — 앱에서 만든 SSH 키와 PuTTY(.ppk)에서 변환한 키 (OpenSSH 형식, `.pub` 포함). 가져온 OpenSSH·PEM 키는 원래 위치에 둔 채 목록(sessions.db)에만 등록
 
 개발·테스트 중에 실제 데이터와 섞이지 않게 하려면 환경 변수 `SSH_PROJECT_DATA_DIR`로 다른 폴더를 지정한다.
 설치된 앱과 개발 빌드를 동시에 띄울 때는 `WEBVIEW2_USER_DATA_FOLDER`도 다른 폴더로 지정해야 WebView2 충돌이 나지 않는다.
