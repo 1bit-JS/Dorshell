@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
-import { type SavedSession, sessionAddress } from "../../lib/sessions";
+import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
+import { Combobox } from "../common/Combobox";
 import { Modal } from "../common/Modal";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
@@ -16,13 +17,17 @@ export const emptySession: SavedSession = {
   keyPath: null,
   jumpId: null,
   lastConnectedAt: null,
+  hasSecret: false,
 };
+
+/** 저장할 때 비밀번호·패스프레이즈를 어떻게 할지. */
+export type SecretChange = { kind: "keep" } | { kind: "clear" } | { kind: "set"; value: string };
 
 interface Props {
   /** 편집할 세션. `id`가 비어 있으면 새 세션. */
   initial: SavedSession;
   sessions: SavedSession[];
-  onSave: (session: SavedSession) => Promise<void>;
+  onSave: (session: SavedSession, secret: SecretChange) => Promise<void>;
   onClose: () => void;
 }
 
@@ -32,8 +37,19 @@ export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<SavedSession>) => setDraft((d) => ({ ...d, ...patch }));
+  const [storeSecret, setStoreSecret] = useState(true);
+  const [secret, setSecret] = useState("");
 
-  const groups = [...new Set(sessions.map((s) => s.group).filter((g): g is string => !!g))];
+  // 인증 방식이나 키가 바뀌면 저장된 값은 지워진다 (저장소에서도 지운다).
+  const hasExistingSecret =
+    initial.id !== "" &&
+    initial.hasSecret &&
+    draft.id === initial.id &&
+    draft.authType === initial.authType &&
+    (draft.keyPath ?? null) === (initial.keyPath ?? null);
+  const secretLabel = draft.authType === "password" ? "비밀번호" : "패스프레이즈";
+
+  const groups = sessionGroups(sessions);
   const jumpCandidates = sessions.filter((s) => s.id !== draft.id);
   const portNumber = Number(port);
   const valid =
@@ -44,13 +60,19 @@ export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
     portNumber < 65536 &&
     (draft.authType === "password" || !!draft.keyPath);
 
+  function secretChange(): SecretChange {
+    if (!storeSecret) return { kind: "clear" };
+    if (secret !== "") return { kind: "set", value: secret };
+    return hasExistingSecret ? { kind: "keep" } : { kind: "clear" };
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!valid || saving) return;
     setSaving(true);
     setError(null);
     try {
-      await onSave({ ...draft, port: portNumber });
+      await onSave({ ...draft, port: portNumber }, secretChange());
     } catch (err) {
       setError(String(err));
       setSaving(false);
@@ -71,12 +93,14 @@ export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
         </label>
         <label className="field">
           그룹
-          <input value={draft.group ?? ""} onChange={(e) => set({ group: e.target.value })} list="session-groups" placeholder="(없음)" />
-          <datalist id="session-groups">
-            {groups.map((g) => (
-              <option key={g} value={g} />
-            ))}
-          </datalist>
+          <Combobox
+            value={draft.group ?? ""}
+            onChange={(group) => set({ group })}
+            options={groups}
+            placeholder="그룹 없음"
+            emptyLabel="그룹 없음"
+            newLabel={(g) => `새 그룹 "${g}"`}
+          />
         </label>
         <div className="field-row">
           <label className="field grow">
@@ -94,14 +118,28 @@ export function SessionEditor({ initial, sessions, onSave, onClose }: Props) {
         </label>
 
         <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} />
-        {draft.authType === "password" ? (
-          <p className="hint">비밀번호는 저장하지 않고 접속할 때마다 묻습니다.</p>
-        ) : (
-          <>
-            <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} />
-            <p className="hint">키에 패스프레이즈가 있으면 접속할 때 묻습니다.</p>
-          </>
-        )}
+        {draft.authType === "key" && <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} />}
+        <label className="field">
+          {draft.authType === "password" ? "비밀번호" : "패스프레이즈 (있는 경우)"}
+          <input
+            type="password"
+            value={storeSecret ? secret : ""}
+            onChange={(e) => setSecret(e.target.value)}
+            disabled={!storeSecret}
+            placeholder={
+              !storeSecret
+                ? "접속할 때마다 묻습니다"
+                : hasExistingSecret
+                  ? "저장됨 · 바꾸려면 새로 입력"
+                  : "비워 두면 접속할 때 묻습니다"
+            }
+          />
+        </label>
+        <label className="checkbox">
+          <input type="checkbox" checked={storeSecret} onChange={(e) => setStoreSecret(e.target.checked)} />
+          {secretLabel} 저장 (마스터 비밀번호로 암호화)
+        </label>
+        {!storeSecret && hasExistingSecret && <p className="hint">저장된 {secretLabel}는 삭제됩니다.</p>}
 
         <label className="field">
           점프 서버

@@ -49,10 +49,14 @@ pub struct SavedSession {
     /// 유닉스 시간(ms). 저장할 때 보낸 값은 무시한다.
     #[serde(default)]
     pub last_connected_at: Option<i64>,
+    /// 암호화된 비밀번호·패스프레이즈가 저장되어 있는지. 저장할 때 보낸 값은 무시한다.
+    #[serde(default)]
+    pub has_secret: bool,
 }
 
 const COLUMNS: &str =
-    "id, name, group_name, host, port, username, auth_type, key_path, jump_id, last_connected_at";
+    "id, name, group_name, host, port, username, auth_type, key_path, jump_id, last_connected_at,
+     EXISTS(SELECT 1 FROM session_secrets WHERE session_id = sessions.id)";
 
 fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
     Ok(SavedSession {
@@ -66,6 +70,7 @@ fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
         key_path: row.get(7)?,
         jump_id: row.get(8)?,
         last_connected_at: row.get(9)?,
+        has_secret: row.get(10)?,
     })
 }
 
@@ -135,9 +140,10 @@ impl Store {
             bail!("자기 자신을 점프 서버로 지정할 수 없습니다");
         }
 
-        let conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
         if let Some(jump_id) = &s.jump_id {
-            let exists: bool = conn.query_row(
+            let exists: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
                 [jump_id],
                 |r| r.get(0),
@@ -146,7 +152,13 @@ impl Store {
                 bail!("점프 서버로 지정한 세션이 없습니다");
             }
         }
-        conn.execute(
+        // 인증 방식이나 키가 바뀌면 저장된 비밀번호·패스프레이즈는 더 이상 맞지 않는다.
+        tx.execute(
+            "DELETE FROM session_secrets WHERE session_id = ?1 AND EXISTS(
+                SELECT 1 FROM sessions WHERE id = ?1 AND (auth_type <> ?2 OR key_path IS NOT ?3))",
+            params![s.id, s.auth_type.as_str(), s.key_path],
+        )?;
+        tx.execute(
             "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET
@@ -166,12 +178,13 @@ impl Store {
                 now_ms(),
             ],
         )?;
-        s.last_connected_at = conn.query_row(
-            "SELECT last_connected_at FROM sessions WHERE id = ?1",
+        let saved = tx.query_row(
+            &format!("SELECT {COLUMNS} FROM sessions WHERE id = ?1"),
             [&s.id],
-            |r| r.get(0),
+            from_row,
         )?;
-        Ok(s)
+        tx.commit()?;
+        Ok(saved)
     }
 
     /// 세션을 지운다. 이 세션을 점프 서버로 쓰던 세션은 점프 설정이 해제된다.
@@ -207,6 +220,7 @@ mod tests {
             key_path: None,
             jump_id: None,
             last_connected_at: None,
+            has_secret: false,
         }
     }
 

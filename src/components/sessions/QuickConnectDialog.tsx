@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import type { ConnectParams, Target } from "../../lib/ssh";
+import { Combobox } from "../common/Combobox";
 import { Modal } from "../common/Modal";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
@@ -43,18 +44,30 @@ function toTarget(d: TargetDraft): Target | null {
   };
 }
 
+/** 접속하면서 세션으로 저장할 때의 설정. */
+export interface QuickSaveOptions {
+  name: string;
+  group: string | null;
+  /** 비밀번호·패스프레이즈도 (접속에 성공하면) 저장할지. */
+  saveSecrets: boolean;
+}
+
 interface Props {
-  onConnect: (params: ConnectParams, saveAs: string | null) => void;
+  /** 이미 있는 그룹 이름 (그룹 선택 목록). */
+  groups: string[];
+  onConnect: (params: ConnectParams, save: QuickSaveOptions | null) => void;
   onClose: () => void;
 }
 
 /** 저장하지 않고 바로 접속한다. 원하면 접속하면서 세션으로 저장할 수 있다. */
-export function QuickConnectDialog({ onConnect, onClose }: Props) {
+export function QuickConnectDialog({ groups, onConnect, onClose }: Props) {
   const [target, setTarget] = useState(emptyDraft);
   const [useJump, setUseJump] = useState(false);
   const [jump, setJump] = useState(emptyDraft);
   const [save, setSave] = useState(false);
   const [name, setName] = useState("");
+  const [group, setGroup] = useState("");
+  const [saveSecrets, setSaveSecrets] = useState(true);
 
   const targetValue = toTarget(target);
   const jumpValue = useJump ? toTarget(jump) : null;
@@ -63,7 +76,10 @@ export function QuickConnectDialog({ onConnect, onClose }: Props) {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!valid) return;
-    onConnect({ target: targetValue!, jump: jumpValue }, save ? name.trim() : null);
+    onConnect(
+      { target: targetValue!, jump: jumpValue },
+      save ? { name: name.trim(), group: group.trim() || null, saveSecrets } : null,
+    );
   }
 
   return (
@@ -92,9 +108,22 @@ export function QuickConnectDialog({ onConnect, onClose }: Props) {
               세션 이름
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="비워 두면 사용자@호스트" />
             </label>
-            <p className="hint">
-              비밀번호·패스프레이즈는 저장하지 않습니다.{useJump && " 점프 서버도 세션으로 함께 저장됩니다."}
-            </p>
+            <label className="field">
+              그룹
+              <Combobox
+                value={group}
+                onChange={setGroup}
+                options={groups}
+                placeholder="그룹 없음"
+                emptyLabel="그룹 없음"
+                newLabel={(g) => `새 그룹 "${g}"`}
+              />
+            </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={saveSecrets} onChange={(e) => setSaveSecrets(e.target.checked)} />
+              비밀번호·패스프레이즈도 저장 (접속에 성공하면, 암호화)
+            </label>
+            {useJump && <p className="hint">점프 서버도 같은 그룹에 세션으로 함께 저장됩니다 (이미 저장된 서버면 그 세션을 씁니다).</p>}
           </>
         )}
 

@@ -9,6 +9,7 @@
   --warn: #e0a84c;
   --err: #e5534b;
 
+  color-scheme: dark;
   font-family: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   font-size: 13px;
   color: var(--text);
@@ -244,14 +245,68 @@ button.danger {
 }
 
 .session-group {
-  margin-bottom: 8px;
+  margin-bottom: 4px;
+}
+
+/* 그룹(폴더) 머리: 클릭해서 접고 편다. */
+.session-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 5px 6px;
+  color: var(--text);
+  background: transparent;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.session-group-header:hover {
+  background: var(--border);
+}
+
+.session-group-header .chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 0.12s ease;
+}
+
+.session-group-header .chevron.open {
+  transform: rotate(90deg);
+}
+
+.session-group-header .folder-icon {
+  flex-shrink: 0;
+  color: var(--warn);
 }
 
 .session-group-name {
-  padding: 4px 6px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-group-count {
+  min-width: 18px;
+  padding: 0 6px;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  background: var(--bg);
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: normal;
+  text-align: center;
+}
+
+/* 그룹 안의 세션은 들여 쓰고 왼쪽에 안내선을 그린다. */
+.session-group.named .session-group-items {
+  margin: 2px 0 6px 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
 }
 
 .session-item {
@@ -338,10 +393,36 @@ button.danger {
   box-shadow: 0 8px 30px rgb(0 0 0 / 40%);
 }
 
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -4px -6px 14px 0;
+}
+
 .modal h2 {
-  margin: 0 0 14px;
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
+}
+
+.modal-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-radius: 4px;
+}
+
+.modal-close:hover {
+  color: var(--text);
+  background: var(--border);
 }
 
 .modal-buttons {
@@ -402,6 +483,54 @@ button.danger {
   font-weight: 600;
 }
 
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 2px 4px 2px 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.section-toggle:hover {
+  color: var(--text);
+}
+
+.section-toggle .chevron {
+  transition: transform 0.12s ease;
+}
+
+.section-toggle .chevron.open {
+  transform: rotate(90deg);
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-radius: 4px;
+}
+
+.icon-button:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
 .link-button {
   margin: 0;
   padding: 2px 6px;
@@ -426,6 +555,17 @@ button.danger {
 
 .session-name .status-dot {
   flex-shrink: 0;
+}
+
+.session-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-secret-icon {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 
 .tab-count {
@@ -516,4 +656,160 @@ button.danger {
   margin: 0;
   padding: 3px 12px;
   flex-shrink: 0;
+}
+
+/* 비밀번호 저장소 상태 */
+.vault-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  color: var(--muted);
+  background: var(--bg);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.vault-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.vault-bar .vault-unlocked {
+  color: var(--ok);
+}
+
+.vault-bar .vault-locked {
+  color: var(--warn);
+}
+
+.vault-remember {
+  font-size: 12px;
+}
+
+.vault-remember:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.vault-bar-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.link-button.align-start {
+  align-self: flex-start;
+}
+
+.vault-reset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-reset-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.vault-reset-buttons button {
+  margin: 0;
+  padding: 5px 10px;
+}
+
+.secret-request {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 직접 입력도 되는 드롭다운 (그룹 선택 등) */
+.combobox {
+  position: relative;
+}
+
+.combobox input {
+  padding-right: 30px;
+}
+
+.combobox-toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-radius: 0 4px 4px 0;
+}
+
+.combobox-toggle svg {
+  transition: transform 0.12s ease;
+}
+
+.combobox.open .combobox-toggle svg {
+  transform: rotate(180deg);
+}
+
+.combobox-toggle:hover {
+  color: var(--text);
+}
+
+.combobox-list {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 200px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.combobox-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  color: var(--text);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.combobox-item.active {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.combobox-item.empty,
+.combobox-item.new {
+  color: var(--muted);
+}
+
+.combobox-item.new {
+  font-style: italic;
+}
+
+.combobox-check {
+  flex-shrink: 0;
+  width: 12px;
+  color: var(--accent);
+  font-size: 12px;
 }

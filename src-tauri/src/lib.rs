@@ -16,7 +16,9 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             app.manage(ssh::SshManager::new(data_dir.join("known_hosts")));
-            app.manage(storage::Store::open(&data_dir.join("sessions.db"))?);
+            let store = storage::Store::open(&data_dir.join("sessions.db"))?;
+            store.vault_auto_unlock()?;
+            app.manage(store);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -29,6 +31,15 @@ pub fn run() {
             commands::session_save,
             commands::session_delete,
             commands::session_touch,
+            commands::session_secret_get,
+            commands::session_secret_set,
+            commands::vault_status,
+            commands::vault_setup,
+            commands::vault_unlock,
+            commands::vault_lock,
+            commands::vault_set_remember,
+            commands::vault_change_password,
+            commands::vault_reset,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

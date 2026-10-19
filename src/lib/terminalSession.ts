@@ -19,7 +19,8 @@ export class TerminalSession {
   private disposed = false;
 
   constructor(
-    readonly params: ConnectParams,
+    /** 다시 연결하기 전에 바꿀 수 있다 (저장된 비밀번호를 다시 꺼낸 경우 등). */
+    public params: ConnectParams,
     private readonly onStatus: (status: SessionStatus) => void,
   ) {
     this.term = new Terminal({

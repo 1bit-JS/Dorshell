@@ -1,16 +1,20 @@
 //! SQLite에 저장하는 앱 데이터.
 //!
-//! 비밀번호·패스프레이즈 같은 비밀 정보는 저장하지 않는다 (암호화 저장은 v0.2).
+//! 비밀번호·패스프레이즈는 사용자가 원할 때만 마스터 비밀번호로 암호화해 저장한다 ([`vault`]).
 
+mod os_protect;
 mod sessions;
+mod vault;
 
 use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::Context;
 use rusqlite::Connection;
+use zeroize::Zeroizing;
 
 pub use sessions::SavedSession;
+pub use vault::VaultStatus;
 
 /// 스키마 버전별 마이그레이션. 순서대로 한 번씩만 실행된다 (`PRAGMA user_version`).
 const MIGRATIONS: &[&str] = &[
@@ -28,10 +32,29 @@ const MIGRATIONS: &[&str] = &[
         created_at        INTEGER NOT NULL,
         last_connected_at INTEGER
     );",
+    // 2: 비밀 정보 저장소
+    "CREATE TABLE vault (
+        id               INTEGER PRIMARY KEY CHECK (id = 1),
+        kdf_salt         BLOB NOT NULL,
+        kdf_m_cost       INTEGER NOT NULL,
+        kdf_t_cost       INTEGER NOT NULL,
+        kdf_p_cost       INTEGER NOT NULL,
+        check_nonce      BLOB NOT NULL,
+        check_ciphertext BLOB NOT NULL
+    );
+    CREATE TABLE session_secrets (
+        session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+        nonce      BLOB NOT NULL,
+        ciphertext BLOB NOT NULL
+    );",
+    // 3: 자동 잠금 해제
+    "ALTER TABLE vault ADD COLUMN os_wrapped_key BLOB;",
 ];
 
 pub struct Store {
     conn: Mutex<Connection>,
+    /// 잠금을 푼 동안의 저장소 키.
+    vault_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
 }
 
 impl Store {
@@ -64,6 +87,7 @@ impl Store {
         tx.commit()?;
         Ok(Self {
             conn: Mutex::new(conn),
+            vault_key: Mutex::new(None),
         })
     }
 }
