@@ -2146,3 +2146,181 @@ code {
   font-family: inherit;
   font-size: 11px;
 }
+
+/* ---- 편집기 ---- */
+.modal.large {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, calc(100% - 40px));
+  height: calc(100% - 40px);
+  overflow: hidden;
+}
+
+.modal-header .editor-where {
+  margin-left: auto;
+  padding: 1px 8px;
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.editor-dialog {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.editor-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 260px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.editor-name input {
+  flex: 1;
+  min-width: 120px;
+  border: none;
+  background: transparent;
+}
+
+.editor-dir {
+  max-width: 50%;
+  overflow: hidden;
+  padding-left: 8px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.editor-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-path strong {
+  color: var(--text);
+}
+
+.editor-options {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.editor-options select {
+  padding: 3px 6px;
+}
+
+.editor-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.code-editor {
+  height: 100%;
+}
+
+.editor-message {
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.editor-message.error {
+  color: var(--err);
+}
+
+.editor-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 4px;
+}
+
+.editor-confirm span {
+  flex: 1;
+}
+
+.editor-confirm button {
+  margin: 0;
+  padding: 4px 12px;
+}
+
+.editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.editor-footer .modal-buttons {
+  margin: 0;
+}
+
+.error-text {
+  color: var(--err);
+}
+
+/* 파일 목록 위 안내 줄 (셸 연동 등) */
+.file-notice {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 6px 4px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.file-notice span {
+  flex: 1 1 200px;
+}
+
+.file-notice button {
+  margin: 0;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.editor-options label.checkbox,
+.editor-options .hint {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.editor-options select {
+  width: auto;
+}

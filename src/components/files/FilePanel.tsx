@@ -1,8 +1,10 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { readText as readClipboard } from "@tauri-apps/plugin-clipboard-manager";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type FileEntry,
+  type IntegrationStatus,
   type Listing,
   type Side,
   type TransferInfo,
@@ -10,6 +12,8 @@ import {
   clearTransfers,
   dirName,
   downloadFiles,
+  installIntegration,
+  integrationStatus,
   joinPath,
   listTransfers,
   localHome,
@@ -24,10 +28,13 @@ import {
   remoteMkdir,
   remoteRemove,
   remoteRename,
+  removeIntegration,
   resolveTransfer,
   retryTransfer,
   uploadFiles,
 } from "../../lib/files";
+import { FollowIcon } from "../common/icons";
+import { EditorDialog, type EditorTarget } from "../editor/EditorDialog";
 import { type BrowserRequest, FileBrowser } from "./FileBrowser";
 import { ConflictDialog, DeleteDialog, NameDialog, PermissionsDialog } from "./FileDialogs";
 import { TransferList } from "./TransferList";
@@ -38,6 +45,8 @@ export interface FilePaneInfo {
   title: string;
   /** 연결되어 있지 않으면 `null`. */
   connId: string | null;
+  /** 셸 연동으로 알게 된 터미널의 현재 폴더. 모르면 `null`. */
+  cwd: string | null;
 }
 
 interface Props {
@@ -48,6 +57,8 @@ interface Props {
   height: number;
   onResize: (height: number) => void;
   onClose: () => void;
+  /** 그 창의 터미널에 입력을 보낸다 (셸 연동을 지금 창에 바로 적용할 때). */
+  onRunInTerminal: (paneId: string, command: string) => void;
 }
 
 interface SideState {
@@ -58,12 +69,22 @@ interface SideState {
 
 const emptySide: SideState = { listing: null, loading: false, error: null };
 const HIDDEN_KEY = "files.showHidden";
+const FOLLOW_KEY = "files.follow";
 
-function loadShowHidden() {
+function loadFlag(key: string, fallback: boolean) {
   try {
-    return localStorage.getItem(HIDDEN_KEY) === "1";
+    const value = localStorage.getItem(key);
+    return value === null ? fallback : value === "1";
   } catch {
-    return false;
+    return fallback;
+  }
+}
+
+function saveFlag(key: string, value: boolean) {
+  try {
+    localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    // 저장하지 못해도 이번 실행 동안은 유지된다.
   }
 }
 
@@ -88,11 +109,18 @@ function dropTarget(x: number, y: number): { side: Side; dir: string | null } | 
   };
 }
 
-export function FilePanel({ pane, paneInfo, height, onResize, onClose }: Props) {
+export function FilePanel({ pane, paneInfo, height, onResize, onClose, onRunInTerminal }: Props) {
   const [local, setLocal] = useState<SideState>(emptySide);
   const [remote, setRemote] = useState<SideState>(emptySide);
   const [home, setHome] = useState("");
-  const [showHidden, setShowHidden] = useState(loadShowHidden);
+  const [showHidden, setShowHidden] = useState(() => loadFlag(HIDDEN_KEY, false));
+  /** 터미널에서 cd 하면 서버 목록도 그 폴더로 따라간다 (셸 연동이 있는 서버). */
+  const [follow, setFollow] = useState(() => loadFlag(FOLLOW_KEY, true));
+  /** 연결별 셸 연동 설치 상태. */
+  const [integration, setIntegration] = useState<Record<string, IntegrationStatus | "loading" | "error">>({});
+  const [integrationBusy, setIntegrationBusy] = useState(false);
+  /** "지금 창에 적용"을 보낸 창 ID. 시간 안에 응답이 없으면 `창ID:timeout`. */
+  const [applyWaiting, setApplyWaiting] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<TransferInfo[]>([]);
   const transfersRef = useRef(transfers);
   transfersRef.current = transfers;
@@ -149,8 +177,92 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose }: Props) 
       return;
     }
     setRemote(emptySide);
-    loadRemote(paneId, connId, remotePaths.current.get(paneId) ?? "~");
+    const cwd = state.current.pane?.cwd;
+    loadRemote(paneId, connId, (followRef.current && cwd) || remotePaths.current.get(paneId) || "~");
   }, [paneId, connId, loadRemote]);
+
+  // 터미널에서 cd 하면 따라간다.
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  const cwd = pane?.cwd ?? null;
+  useEffect(() => {
+    if (!follow || !paneId || !connId || !cwd) return;
+    if (state.current.remote.listing?.path === cwd) return;
+    loadRemote(paneId, connId, cwd);
+  }, [follow, paneId, connId, cwd, loadRemote]);
+
+  // 따라가기를 켰는데 터미널 위치를 모르면, 이 서버에 셸 연동이 있는지 알아본다.
+  useEffect(() => {
+    if (!follow || !connId || cwd || integration[connId]) return;
+    setIntegration((m) => ({ ...m, [connId]: "loading" }));
+    integrationStatus(connId).then(
+      (status) => setIntegration((m) => ({ ...m, [connId]: status })),
+      () => setIntegration((m) => ({ ...m, [connId]: "error" })),
+    );
+  }, [follow, connId, cwd, integration]);
+
+  function toggleFollow() {
+    const next = !follow;
+    setFollow(next);
+    saveFlag(FOLLOW_KEY, next);
+  }
+
+  async function changeIntegration(install: boolean) {
+    if (!connId || !pane) return;
+    setIntegrationBusy(true);
+    try {
+      const status = await (install ? installIntegration(connId) : removeIntegration(connId));
+      setIntegration((m) => ({ ...m, [connId]: status }));
+      if (install) applyIntegration(status);
+    } catch (e) {
+      setError("remote", String(e));
+    } finally {
+      setIntegrationBusy(false);
+    }
+  }
+
+  /** 설치한 스크립트를 지금 창의 셸에서 읽게 한다. 앞의 공백은 셸 기록에 남지 않게 한다 (HISTCONTROL=ignorespace). */
+  function applyIntegration(status: IntegrationStatus) {
+    if (!pane) return;
+    onRunInTerminal(pane.id, ` ${status.applyCommand}\r`);
+    // 몇 초 안에 셸이 위치를 알려 오지 않으면 안내를 바꾼다.
+    const paneId = pane.id;
+    setApplyWaiting(paneId);
+    setTimeout(() => setApplyWaiting((w) => (w === paneId ? `${paneId}:timeout` : w)), 4000);
+  }
+
+  const status = connId ? integration[connId] : undefined;
+  const followNotice =
+    follow && connId && !cwd && status && status !== "loading" ? (
+      status === "error" ? null : status.installedIn.length === 0 ? (
+        <>
+          <span>터미널 cd를 따라가려면 서버에 셸 연동이 필요합니다.</span>
+          <button type="button" onClick={() => changeIntegration(true)} disabled={integrationBusy}>
+            셸 연동 켜기
+          </button>
+          <button type="button" className="secondary" onClick={toggleFollow}>
+            따라가지 않기
+          </button>
+        </>
+      ) : (
+        <>
+          <span>
+            {applyWaiting === `${pane?.id}:timeout`
+              ? "적용 명령을 보냈지만 셸에서 위치 신호가 오지 않았습니다. 셸 프롬프트가 떠 있을 때 다시 누르거나 창을 다시 연결해 보세요. (bash·zsh만 지원)"
+              : applyWaiting === pane?.id
+                ? "셸에 적용하는 중..."
+                : `셸 연동은 설치되어 있지만(${status.installedIn.join(", ")}) 이 창의 셸에는 아직 적용되지 않았습니다.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => applyIntegration(status)}
+            title={`터미널에 "${status.applyCommand}"을(를) 입력합니다. 셸 프롬프트가 떠 있을 때 누르세요.`}
+          >
+            지금 창에 적용
+          </button>
+        </>
+      )
+    ) : null;
 
   // 전송 목록: 처음 한 번 읽고, 이후에는 바뀔 때마다 알림을 받는다.
   useEffect(() => {
@@ -189,11 +301,7 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose }: Props) 
 
   function toggleHidden() {
     setShowHidden((v) => {
-      try {
-        localStorage.setItem(HIDDEN_KEY, v ? "0" : "1");
-      } catch {
-        // 저장하지 못해도 이번 실행 동안은 유지된다.
-      }
+      saveFlag(HIDDEN_KEY, !v);
       return !v;
     });
   }
@@ -292,6 +400,27 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose }: Props) 
   }, []);
 
   // ---- 대화상자 ----
+
+  const [editor, setEditor] = useState<EditorTarget | null>(null);
+
+  async function request(side: Side, req: BrowserRequest) {
+    if (req.kind === "edit") return setEditor({ kind: "open", path: req.entry.path });
+    if (req.kind === "newFile") {
+      const dir = remote.listing?.path;
+      if (!dir) return;
+      let content = "";
+      if (req.clipboard) {
+        try {
+          // WebView의 navigator.clipboard는 읽을 때마다 권한 창을 띄워서 Tauri 플러그인으로 읽는다.
+          content = await readClipboard();
+        } catch {
+          setError("remote", "클립보드를 읽을 수 없습니다. 편집기에서 Ctrl+V로 붙여 넣으세요.");
+        }
+      }
+      return setEditor({ kind: "new", dir, content });
+    }
+    setDialog({ side, request: req });
+  }
 
   async function runAndReload(side: Side, action: () => Promise<unknown>) {
     await action();
@@ -446,7 +575,7 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose }: Props) 
             onNavigate={loadLocal}
             onRefresh={() => refresh("local")}
             onSend={(entries) => send("local", entries)}
-            onRequest={(request) => setDialog({ side: "local", request })}
+            onRequest={(req) => request("local", req)}
             onDragStart={(entries, x, y) => startDrag("local", entries, x, y)}
             dropActive={dropSide === "local"}
             homePath={home}
@@ -465,9 +594,35 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose }: Props) 
             onNavigate={(path) => pane && connId && loadRemote(pane.id, connId, path)}
             onRefresh={() => refresh("remote")}
             onSend={(entries) => send("remote", entries)}
-            onRequest={(request) => setDialog({ side: "remote", request })}
+            onRequest={(req) => request("remote", req)}
             onDragStart={(entries, x, y) => startDrag("remote", entries, x, y)}
             dropActive={dropSide === "remote"}
+            notice={followNotice}
+            extraTools={
+              <button
+                type="button"
+                className={`file-tool ${follow ? "on" : ""}`}
+                aria-pressed={follow}
+                onClick={toggleFollow}
+                title={
+                  follow
+                    ? `터미널 따라가기 켜짐${cwd ? ` · 터미널 위치: ${cwd}` : " · 터미널 위치를 아직 모릅니다"}`
+                    : "터미널 따라가기 (터미널에서 cd 하면 이 목록도 이동)"
+                }
+              >
+                <FollowIcon />
+              </button>
+            }
+            extraMenu={
+              connId
+                ? [
+                    ...(cwd ? [{ label: "터미널 위치로 이동", onSelect: () => pane && loadRemote(pane.id, connId, cwd) }] : []),
+                    status && status !== "loading" && status !== "error" && status.installedIn.length > 0
+                      ? { label: "셸 연동 제거", onSelect: () => changeIntegration(false) }
+                      : { label: "셸 연동 켜기 (cd 따라가기)", onSelect: () => changeIntegration(true) },
+                  ]
+                : undefined
+            }
             listDir={(path) => (connId ? remoteList(connId, path).then((l) => l.entries) : Promise.resolve([]))}
           />
         </div>
@@ -491,6 +646,18 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose }: Props) 
         </div>
       )}
       {renderDialog()}
+      {editor && connId && (
+        <EditorDialog
+          connId={connId}
+          serverTitle={pane?.title ?? "서버"}
+          target={editor}
+          onClose={() => setEditor(null)}
+          onSaved={(path) => {
+            const dir = dirName("remote", path);
+            if (pane && remote.listing?.path === dir) loadRemote(pane.id, connId, dir);
+          }}
+        />
+      )}
       {conflict && (
         <ConflictDialog
           key={`${conflict.id}:${conflict.conflict!.path}`}

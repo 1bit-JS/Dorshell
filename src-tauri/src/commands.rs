@@ -11,6 +11,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use crate::keys::manage::{self, ImportResult, KeyInfo};
 use crate::keys::{self, KeyType};
 
+use crate::sftp::text::{self, IntegrationStatus, SaveOptions, SaveResult, TextFile};
 use crate::sftp::transfer::{Resolution, TransferInfo, TransferManager};
 use crate::sftp::{Listing, local, remote};
 use crate::ssh::known_hosts::{self, KnownHost};
@@ -551,4 +552,67 @@ pub fn transfer_resolve(
 #[tauri::command]
 pub fn transfer_clear(transfers: State<'_, TransferManager>, ids: Option<Vec<String>>) {
     transfers.clear(ids);
+}
+
+// ---- 편집기 ----
+
+#[tauri::command]
+pub async fn sftp_read_text(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+    path: String,
+) -> CmdResult<TextFile> {
+    let read = async { text::read(&*ssh.sftp(&conn_id).await?, &path).await };
+    read.await.map_err(to_message)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn sftp_write_text(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+    path: String,
+    content: String,
+    crlf: bool,
+    bom: bool,
+    expected_modified: Option<u64>,
+    create_new: bool,
+    mode: Option<u32>,
+) -> CmdResult<SaveResult> {
+    let opts = SaveOptions {
+        crlf,
+        bom,
+        expected_modified,
+        create_new,
+        mode,
+    };
+    let write = async { text::write(&*ssh.sftp(&conn_id).await?, &path, &content, opts).await };
+    write.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn shell_integration_status(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+) -> CmdResult<IntegrationStatus> {
+    let status = async { text::integration_status(&*ssh.sftp(&conn_id).await?).await };
+    status.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn shell_integration_install(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+) -> CmdResult<IntegrationStatus> {
+    let install = async { text::install_integration(&*ssh.sftp(&conn_id).await?).await };
+    install.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn shell_integration_remove(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+) -> CmdResult<IntegrationStatus> {
+    let remove = async { text::remove_integration(&*ssh.sftp(&conn_id).await?).await };
+    remove.await.map_err(to_message)
 }

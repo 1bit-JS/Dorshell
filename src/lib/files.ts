@@ -142,3 +142,40 @@ export function formatMode(mode: number | null) {
   const chars = "rwxrwxrwx";
   return [...chars].map((c, i) => (mode & (1 << (8 - i)) ? c : "-")).join("");
 }
+
+// ---- 편집기 ----
+
+/** Rust `sftp::text::TextFile`. 줄바꿈은 `\n`으로 맞춰서 온다. */
+export interface TextFile {
+  content: string;
+  crlf: boolean;
+  bom: boolean;
+  modified: number | null;
+  size: number;
+  permissions: number | null;
+}
+
+export type SaveResult =
+  | { type: "saved"; modified: number | null; size: number }
+  | { type: "exists" }
+  | { type: "changed"; modified: number | null };
+
+export const readText = (connId: string, path: string) => invoke<TextFile>("sftp_read_text", { connId, path });
+
+export const writeText = (
+  connId: string,
+  path: string,
+  content: string,
+  opts: { crlf: boolean; bom: boolean; expectedModified: number | null; createNew: boolean; mode: number | null },
+) => invoke<SaveResult>("sftp_write_text", { connId, path, content, ...opts });
+
+// ---- 셸 연동 (터미널 cd 따라가기) ----
+
+export interface IntegrationStatus {
+  installedIn: string[];
+  applyCommand: string;
+}
+
+export const integrationStatus = (connId: string) => invoke<IntegrationStatus>("shell_integration_status", { connId });
+export const installIntegration = (connId: string) => invoke<IntegrationStatus>("shell_integration_install", { connId });
+export const removeIntegration = (connId: string) => invoke<IntegrationStatus>("shell_integration_remove", { connId });

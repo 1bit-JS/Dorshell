@@ -11,6 +11,7 @@ use tauri::{Emitter, Manager};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -86,6 +87,11 @@ pub fn run() {
             commands::transfer_retry,
             commands::transfer_resolve,
             commands::transfer_clear,
+            commands::sftp_read_text,
+            commands::sftp_write_text,
+            commands::shell_integration_status,
+            commands::shell_integration_install,
+            commands::shell_integration_remove,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

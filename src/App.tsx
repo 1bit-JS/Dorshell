@@ -69,6 +69,8 @@ interface Pane {
   usedSavedSecret: boolean;
   /** 이 창을 연 접속 정보. 빠른 접속 창의 연결 정보를 고칠 때 입력 창에 채운다. */
   source: SavedSession;
+  /** 셸 연동으로 알게 된 터미널의 현재 폴더. 파일 패널이 따라간다. */
+  cwd: string | null;
 }
 
 /** 탭 하나 = 분할 창 배치 하나. */
@@ -351,17 +353,20 @@ function App() {
   ) {
     const id = crypto.randomUUID();
     if (onConnected) connectedHooks.current.set(id, onConnected);
-    const session = new TerminalSession(params, (status) => {
+    const session: TerminalSession = new TerminalSession(params, (status) => {
       if (status.state === "connected") {
         const hook = connectedHooks.current.get(id);
         connectedHooks.current.delete(id);
         hook?.();
       }
-      setPanes((ps) => (ps[id] ? { ...ps, [id]: { ...ps[id], status } } : ps));
+      // 다시 접속하면 셸이 다시 알려 줄 때까지 현재 폴더를 모른다.
+      setPanes((ps) =>
+        ps[id] ? { ...ps, [id]: { ...ps[id], status, ...(status.state === "connecting" ? { cwd: null } : {}) } } : ps,
+      );
     });
     setPanes((ps) => ({
       ...ps,
-      [id]: { id, savedId, title, session, status: { state: "connecting" }, usedSavedSecret, source },
+      [id]: { id, savedId, title, session, status: { state: "connecting" }, usedSavedSecret, source, cwd: null },
     }));
 
     const target = placement && tabsRef.current.find((t) => t.id === placement.tabId);
@@ -379,6 +384,7 @@ function App() {
       setTabs((ts) => [...ts, { id: tabId, layout: paneLayout(id), activePaneId: id, broadcast: false, broadcastExcluded: [] }]);
       setActiveId(tabId);
     }
+    session.onCwd = (cwd) => setPanes((ps) => (ps[id] ? { ...ps, [id]: { ...ps[id], cwd } } : ps));
     // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다.
     requestAnimationFrame(() => session.connect());
   }
@@ -483,7 +489,9 @@ function App() {
   /** 파일 패널에 넘길 창 정보. 연결이 없으면 `connId`가 `null`. */
   function filePaneInfo(paneId: string): FilePaneInfo | null {
     const p = panesRef.current[paneId];
-    return p ? { id: p.id, title: p.title, connId: p.status.state === "connected" ? p.session.connectionId : null } : null;
+    if (!p) return null;
+    const connected = p.status.state === "connected";
+    return { id: p.id, title: p.title, connId: connected ? p.session.connectionId : null, cwd: connected ? p.cwd : null };
   }
 
   function toggleBroadcast(tabId: string) {
@@ -949,6 +957,12 @@ function App() {
             height={filePanelHeight}
             onResize={resizeFilePanel}
             onClose={() => toggleFilePanel(false)}
+            onRunInTerminal={(paneId, command) => {
+              const p = panesRef.current[paneId];
+              if (!p) return;
+              p.session.send(command);
+              p.session.focus();
+            }}
           />
         )}
       </main>

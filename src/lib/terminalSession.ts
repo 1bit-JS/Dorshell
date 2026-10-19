@@ -22,6 +22,9 @@ export class TerminalSession {
   private generation = 0;
   /** 키보드 입력을 가로챈다 (동기 입력). 없으면 이 세션에만 보낸다. */
   onInput: ((data: string) => void) | null = null;
+  /** 셸이 알려 준 현재 폴더 (OSC 7). 셸 연동이 없는 서버는 `null`. */
+  cwd: string | null = null;
+  onCwd: ((cwd: string) => void) | null = null;
 
   constructor(
     /** 다시 연결하기 전에 바꿀 수 있다 (저장된 비밀번호를 다시 꺼낸 경우 등). */
@@ -36,6 +39,24 @@ export class TerminalSession {
       theme: { background: "#1e1f22" },
     });
     this.term.loadAddon(this.fitAddon);
+    // 셸 연동: 프롬프트마다 `ESC ] 7 ; file://호스트/경로 ESC \`로 현재 폴더를 알려 온다.
+    this.term.parser.registerOscHandler(7, (data) => {
+      const match = /^file:\/\/[^/]*(\/.*)$/.exec(data);
+      if (match) {
+        let path = match[1];
+        try {
+          // 다른 셸 연동(VS Code 등)은 경로를 %로 인코딩해서 보낸다.
+          path = decodeURIComponent(path);
+        } catch {
+          // 인코딩하지 않은 `%`가 들어 있으면 그대로 쓴다.
+        }
+        if (path !== this.cwd) {
+          this.cwd = path;
+          this.onCwd?.(path);
+        }
+      }
+      return true;
+    });
     this.term.onData((data) => (this.onInput ? this.onInput(data) : this.send(data)));
     this.term.onResize(({ cols, rows }) => {
       if (this.id) sshResize(this.id, cols, rows).catch(() => {});
@@ -73,6 +94,7 @@ export class TerminalSession {
    */
   async connect() {
     const generation = ++this.generation;
+    this.cwd = null;
     const current = () => !this.disposed && generation === this.generation;
     if (this.id) {
       sshDisconnect(this.id).catch(() => {});

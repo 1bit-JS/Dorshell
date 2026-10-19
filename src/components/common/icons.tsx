@@ -175,3 +175,22 @@ export function FilesIcon() {
     </Line>
   );
 }
+
+export function NewFileIcon() {
+  return (
+    <Line>
+      <path d="M4 1.75h5l3 3v9.5H4z" />
+      <path d="M8 7.5v4M6 9.5h4" />
+    </Line>
+  );
+}
+
+/** 터미널 따라가기: 터미널 프롬프트 모양. */
+export function FollowIcon() {
+  return (
+    <Line>
+      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" />
+      <path d="M4.5 6.5 6.5 8l-2 1.5M8 10h3" />
+    </Line>
+  );
+}

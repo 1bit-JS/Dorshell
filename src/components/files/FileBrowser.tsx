@@ -1,16 +1,30 @@
-import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { type FileEntry, type Listing, type Side, formatMode, formatSize, formatTime } from "../../lib/files";
 import { ContextMenu, type MenuEntry } from "../common/ContextMenu";
 import { PathInput } from "./PathInput";
-import { DriveIcon, EyeIcon, FileIcon, FolderIcon, HomeIcon, NewFolderIcon, RefreshIcon, UpIcon } from "../common/icons";
+import {
+  DriveIcon,
+  EyeIcon,
+  FileIcon,
+  FolderIcon,
+  HomeIcon,
+  NewFileIcon,
+  NewFolderIcon,
+  RefreshIcon,
+  UpIcon,
+} from "../common/icons";
 
 /** 파일 브라우저에서 사용자에게 무언가 물어봐야 하는 작업. 대화상자는 FilePanel이 띄운다. */
 export type BrowserRequest =
   | { kind: "mkdir" }
   | { kind: "rename"; entry: FileEntry }
   | { kind: "delete"; entries: FileEntry[] }
-  | { kind: "chmod"; entries: FileEntry[] };
+  | { kind: "chmod"; entries: FileEntry[] }
+  /** 서버 파일을 편집기로 연다. */
+  | { kind: "edit"; entry: FileEntry }
+  /** 새 파일을 편집기로 만든다. `clipboard`면 클립보드 내용으로 시작. */
+  | { kind: "newFile"; clipboard: boolean };
 
 interface Props {
   side: Side;
@@ -34,6 +48,12 @@ interface Props {
   dropActive: boolean;
   /** 로컬: 홈 폴더로 가기. */
   homePath?: string;
+  /** 도구 막대 끝에 더할 버튼 (터미널 따라가기 등). */
+  extraTools?: ReactNode;
+  /** 목록 위에 보여 줄 안내 줄. */
+  notice?: ReactNode;
+  /** 빈 곳 우클릭 메뉴 끝에 더할 항목. */
+  extraMenu?: MenuEntry[];
   onReveal?: (entry: FileEntry) => void;
   /** 경로 자동 완성용 폴더 내용. */
   listDir: (path: string) => Promise<FileEntry[]>;
@@ -168,6 +188,9 @@ export function FileBrowser(props: Props) {
     } else if (e.key === "Delete" && selectedEntries.length > 0 && listing?.path) {
       e.preventDefault();
       props.onRequest({ kind: "delete", entries: selectedEntries });
+    } else if (e.key === "F4" && remote && single?.kind === "file") {
+      e.preventDefault();
+      props.onRequest({ kind: "edit", entry: single });
     } else if (e.key === "F2" && single && listing?.path) {
       e.preventDefault();
       props.onRequest({ kind: "rename", entry: single });
@@ -188,6 +211,9 @@ export function FileBrowser(props: Props) {
     const sendable = targets.filter((t) => t.kind !== "other");
     const items: MenuEntry[] = [];
     if (one?.kind === "dir") items.push({ label: "열기", onSelect: () => props.onNavigate(one.path) });
+    if (remote && one?.kind === "file") {
+      items.push({ label: "편집", shortcut: "F4", onSelect: () => props.onRequest({ kind: "edit", entry: one }) });
+    }
     if (sendable.length > 0) {
       items.push({
         label: `${remote ? "다운로드" : "업로드"}${sendable.length > 1 ? ` (${sendable.length}개)` : ""}`,
@@ -206,8 +232,13 @@ export function FileBrowser(props: Props) {
       if (props.onReveal) items.push({ label: "탐색기에서 보기", onSelect: () => props.onReveal!(one) });
     }
     if (items.length > 0) items.push(null);
+    if (editable && remote) {
+      items.push({ label: "새 파일...", onSelect: () => props.onRequest({ kind: "newFile", clipboard: false }) });
+      items.push({ label: "클립보드로 새 파일...", onSelect: () => props.onRequest({ kind: "newFile", clipboard: true }) });
+    }
     if (editable) items.push({ label: "새 폴더", onSelect: () => props.onRequest({ kind: "mkdir" }) });
     items.push({ label: "새로 고침", shortcut: "F5", onSelect: props.onRefresh });
+    if (!entry && props.extraMenu?.length) items.push(null, ...props.extraMenu);
     return items.filter((item, i, all) => item !== null || (i > 0 && all[i - 1] !== null && i < all.length - 1));
   }
 
@@ -275,6 +306,17 @@ export function FileBrowser(props: Props) {
         <button type="button" className="file-tool" title="새로 고침 (F5)" onClick={props.onRefresh} disabled={!!props.placeholder}>
           <RefreshIcon />
         </button>
+        {remote && (
+          <button
+            type="button"
+            className="file-tool"
+            title="새 파일 (편집기에 붙여 넣고 저장)"
+            onClick={() => props.onRequest({ kind: "newFile", clipboard: false })}
+            disabled={!listing?.path || !!props.placeholder}
+          >
+            <NewFileIcon />
+          </button>
+        )}
         <button
           type="button"
           className="file-tool"
@@ -293,8 +335,10 @@ export function FileBrowser(props: Props) {
         >
           <EyeIcon off={!showHidden} />
         </button>
+        {props.extraTools}
       </div>
 
+      {props.notice && !props.placeholder && <div className="file-notice">{props.notice}</div>}
       {props.placeholder ? (
         <div className="file-placeholder">{props.placeholder}</div>
       ) : (

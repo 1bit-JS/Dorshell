@@ -4,6 +4,7 @@
 
 pub mod local;
 pub mod remote;
+pub mod text;
 pub mod transfer;
 
 #[cfg(test)]

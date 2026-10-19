@@ -354,3 +354,122 @@ async fn cancelled_download_resumes_on_retry() {
     }
     assert_eq!(std::fs::read(&local).unwrap(), data);
 }
+
+#[tokio::test]
+async fn edit_text_files_and_install_shell_integration() {
+    use super::text::{self, SaveOptions, SaveResult};
+    let f = connect().await;
+    let sftp = f.manager.sftp(&f.id).await.unwrap();
+    let opts = |create_new, expected_modified, mode| SaveOptions {
+        crlf: false,
+        bom: false,
+        expected_modified,
+        create_new,
+        mode,
+    };
+
+    // 붙여 넣은 내용(CRLF 섞임)으로 새 스크립트를 만들고 실행 권한을 준다.
+    let path = "/home/tester/deploy.sh";
+    let pasted = "#!/bin/sh\r\necho \"$HOME\" `date`\r\n\tindented\n";
+    let saved = text::write(&sftp, path, pasted, opts(true, None, Some(0o755)))
+        .await
+        .unwrap();
+    assert!(matches!(saved, SaveResult::Saved { .. }), "{saved:?}");
+    let on_disk = std::fs::read(server_path(&f.root, path)).unwrap();
+    assert_eq!(on_disk, b"#!/bin/sh\necho \"$HOME\" `date`\n\tindented\n");
+    // 같은 이름으로 다시 새로 만들려고 하면 묻는다.
+    let again = text::write(&sftp, path, "x", opts(true, None, None))
+        .await
+        .unwrap();
+    assert_eq!(again, SaveResult::Exists);
+
+    let opened = text::read(&sftp, path).await.unwrap();
+    assert_eq!(
+        opened.content,
+        "#!/bin/sh\necho \"$HOME\" `date`\n\tindented\n"
+    );
+    assert!(!opened.crlf);
+    assert_eq!(opened.permissions, Some(0o755));
+
+    // CRLF·BOM 파일은 그 형식 그대로 저장한다.
+    std::fs::write(
+        server_path(&f.root, "/home/tester/win.txt"),
+        "\u{feff}a\r\nb\r\n",
+    )
+    .unwrap();
+    let win = text::read(&sftp, "/home/tester/win.txt").await.unwrap();
+    assert_eq!(
+        (win.content.as_str(), win.crlf, win.bom),
+        ("a\nb\n", true, true)
+    );
+    let opts_win = SaveOptions {
+        crlf: true,
+        bom: true,
+        expected_modified: win.modified,
+        create_new: false,
+        mode: None,
+    };
+    text::write(&sftp, "/home/tester/win.txt", "a\nb\nc\n", opts_win)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(server_path(&f.root, "/home/tester/win.txt")).unwrap(),
+        "\u{feff}a\r\nb\r\nc\r\n".as_bytes()
+    );
+
+    // 연 뒤에 다른 곳에서 바뀌었으면 덮어쓰지 않는다.
+    let stale = text::write(&sftp, path, "new", opts(false, Some(1), None))
+        .await
+        .unwrap();
+    assert!(matches!(stale, SaveResult::Changed { .. }), "{stale:?}");
+
+    // 바이너리는 열지 않는다.
+    std::fs::write(server_path(&f.root, "/home/tester/bin.dat"), [0u8, 1, 2]).unwrap();
+    assert!(text::read(&sftp, "/home/tester/bin.dat").await.is_err());
+
+    // 셸 연동: .bashrc가 없으면 만들고, 두 번 설치해도 한 줄만 들어간다. 지우면 원래대로.
+    std::fs::write(
+        server_path(&f.root, "/home/tester/.bashrc"),
+        "alias ll='ls -l'",
+    )
+    .unwrap();
+    assert!(
+        text::integration_status(&sftp)
+            .await
+            .unwrap()
+            .installed_in
+            .is_empty()
+    );
+    // 로그인 설정이 .bash_profile뿐이고 .bashrc를 불러오지 않는 서버: 둘 다에 넣는다.
+    std::fs::write(
+        server_path(&f.root, "/home/tester/.bash_profile"),
+        "export PATH=$HOME/bin:$PATH\n",
+    )
+    .unwrap();
+    text::install_integration(&sftp).await.unwrap();
+    let status = text::install_integration(&sftp).await.unwrap();
+    assert_eq!(status.installed_in, [".bashrc", ".bash_profile"]);
+    let profile =
+        std::fs::read_to_string(server_path(&f.root, "/home/tester/.bash_profile")).unwrap();
+    assert_eq!(
+        profile.matches("ssh-project shell integration").count(),
+        1,
+        "{profile}"
+    );
+    // 로그인 설정이 있으니 .profile은 만들지 않는다.
+    assert!(!server_path(&f.root, "/home/tester/.profile").exists());
+    let rc = std::fs::read_to_string(server_path(&f.root, "/home/tester/.bashrc")).unwrap();
+    assert_eq!(
+        rc.matches("ssh-project shell integration").count(),
+        1,
+        "{rc}"
+    );
+    assert!(rc.starts_with("alias ll='ls -l'\n"), "{rc}");
+    assert!(server_path(&f.root, "/home/tester/.ssh-project/shell-integration.sh").exists());
+    let status = text::remove_integration(&sftp).await.unwrap();
+    assert!(status.installed_in.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(server_path(&f.root, "/home/tester/.bashrc")).unwrap(),
+        "alias ll='ls -l'\n"
+    );
+}

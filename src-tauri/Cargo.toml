@@ -34,6 +34,7 @@ argon2 = "0.6.0"
 getrandom = { version = "0.4.3", features = ["sys_rng"] }
 zeroize = "1.9.1"
 russh-sftp = "3.0.1"
+tauri-plugin-clipboard-manager = "2"
 
 
 # 마스터 비밀번호 KDF(Argon2id)는 디버그 빌드에서 몇 초씩 걸리므로 개발 중에도 최적화한다.
