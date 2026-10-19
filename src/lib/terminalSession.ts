@@ -18,6 +18,8 @@ export class TerminalSession {
   private readonly fitAddon = new FitAddon();
   private id: string | null = null;
   private disposed = false;
+  /** 접속을 시작할 때마다 늘어난다. 이전 접속의 늦은 알림을 걸러 낸다. */
+  private generation = 0;
   /** 키보드 입력을 가로챈다 (동기 입력). 없으면 이 세션에만 보낸다. */
   onInput: ((data: string) => void) | null = null;
 
@@ -60,7 +62,19 @@ export class TerminalSession {
     if (this.term.element?.isConnected) this.fitAddon.fit();
   }
 
+  /**
+   * 접속한다. 이미 연결되어 있으면 그 연결을 끊고 지금 `params`로 다시 접속한다.
+   * 이전 연결에서 늦게 도착한 출력·종료 알림은 무시한다.
+   */
   async connect() {
+    const generation = ++this.generation;
+    const current = () => !this.disposed && generation === this.generation;
+    if (this.id) {
+      sshDisconnect(this.id).catch(() => {});
+      this.id = null;
+      this.term.writeln("");
+    }
+
     const { target, jump } = this.params;
     const via = jump ? ` (점프 서버 ${jump.username}@${jump.host}:${jump.port} 경유)` : "";
     this.onStatus({ state: "connecting" });
@@ -72,21 +86,19 @@ export class TerminalSession {
         sshConnect(
           { ...this.params, cols: this.term.cols, rows: this.term.rows },
           (data) => {
-            if (!this.disposed) this.term.write(data);
+            if (current()) this.term.write(data);
           },
           (event) => {
-            if (this.disposed) return;
+            if (!current()) return;
             this.id = null;
             const reason = event.error ?? (event.exitStatus != null ? `종료 코드 ${event.exitStatus}` : "");
-            this.term.writeln(`
-
-[90m[연결 종료${reason ? `: ${reason}` : ""}][0m`);
+            this.term.writeln(`\r\n\x1b[90m[연결 종료${reason ? `: ${reason}` : ""}]\x1b[0m`);
             this.onStatus({ state: "closed", exitStatus: event.exitStatus, error: event.error });
           },
         ),
       );
-      // 접속하는 동안 세션이 닫혔다면 방금 연 연결을 바로 끊는다.
-      if (this.disposed) {
+      // 접속하는 동안 창이 닫혔거나 다른 접속을 시작했다면 방금 연 연결을 바로 끊는다.
+      if (!current()) {
         sshDisconnect(id).catch(() => {});
         return;
       }
@@ -95,7 +107,7 @@ export class TerminalSession {
       // 접속하는 동안 창 크기가 바뀌었을 수 있으니 한 번 맞춰 준다.
       sshResize(this.id, this.term.cols, this.term.rows).catch(() => {});
     } catch (e) {
-      if (this.disposed) return;
+      if (!current()) return;
       const error = String(e);
       this.term.writeln(`\x1b[31m${error}\x1b[0m`);
       this.onStatus({ state: "closed", exitStatus: null, error });

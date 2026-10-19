@@ -51,10 +51,14 @@ interface Props {
   keys: KeyInfo[];
   onSubmit: (result: SessionFormResult) => Promise<void>;
   onClose: () => void;
+  /** 열려 있는 창의 연결 정보를 고쳐 그 창에서 다시 접속한다. 버튼과 제목이 달라진다. */
+  reconnect?: boolean;
+  /** 비밀번호 칸에 미리 넣어 둘 값 (빠른 접속 창을 고칠 때, 방금 쓴 값). */
+  initialSecret?: string;
 }
 
 /** 새 세션·세션 편집·빠른 접속이 함께 쓰는 접속 정보 입력 창. */
-export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose }: Props) {
+export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose, reconnect, initialSecret }: Props) {
   const quick = mode === "quick";
   const [draft, setDraft] = useState(initial);
   const [port, setPort] = useState(String(initial.port));
@@ -62,7 +66,7 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<SavedSession>) => setDraft((d) => ({ ...d, ...patch }));
   const [storeSecret, setStoreSecret] = useState(true);
-  const [secret, setSecret] = useState("");
+  const [secret, setSecret] = useState(initialSecret ?? "");
   // 빠른 접속에서 세션으로도 저장할지. 새 세션·편집은 항상 저장한다.
   const [saveAsSession, setSaveAsSession] = useState(!quick);
 
@@ -108,11 +112,11 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
 
   function onFormSubmit(e: FormEvent) {
     e.preventDefault();
-    // Enter: 빠른 접속은 접속, 새 세션·편집은 저장.
-    submit(quick ? (saveAsSession ? "saveAndConnect" : "connect") : "save");
+    // Enter: 빠른 접속은 접속, 새 세션·편집은 저장. 열린 창을 고칠 때는 다시 연결한다.
+    submit(quick ? (saveAsSession ? "saveAndConnect" : "connect") : reconnect ? "saveAndConnect" : "save");
   }
 
-  const title = quick ? "빠른 접속" : initial.id ? "세션 편집" : "새 세션";
+  const title = reconnect ? "연결 정보 수정" : quick ? "빠른 접속" : initial.id ? "세션 편집" : "새 세션";
 
   return (
     <Modal title={title} onClose={onClose}>
@@ -210,15 +214,15 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
           </button>
           {quick ? (
             <button type="submit" disabled={!valid || busy}>
-              {saveAsSession ? "저장 후 접속" : "접속"}
+              {reconnect ? (saveAsSession ? "저장 후 다시 연결" : "다시 연결") : saveAsSession ? "저장 후 접속" : "접속"}
             </button>
           ) : (
             <>
-              <button type="submit" className="secondary" disabled={!valid || busy}>
+              <button type="button" className="secondary" disabled={!valid || busy} onClick={() => submit("save")}>
                 저장
               </button>
               <button type="button" disabled={!valid || busy} onClick={() => submit("saveAndConnect")}>
-                저장 후 접속
+                {reconnect ? "저장 후 다시 연결" : "저장 후 접속"}
               </button>
             </>
           )}

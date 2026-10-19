@@ -27,6 +27,9 @@ interface Props {
   onClosePane: (id: string) => void;
   onReconnect: (id: string) => void;
   onToggleBroadcast: (id: string) => void;
+  onEditConnection: (id: string) => void;
+  /** 창 머리줄을 우클릭했을 때. */
+  onPaneMenu: (id: string, x: number, y: number) => void;
   onResize: (path: LayoutPath, ratio: number) => void;
 }
 
@@ -101,7 +104,17 @@ interface PaneProps extends Props {
   single: boolean;
 }
 
-function Pane({ pane, active, single, onFocusPane, onClosePane, onReconnect, onToggleBroadcast }: PaneProps) {
+function Pane({
+  pane,
+  active,
+  single,
+  onFocusPane,
+  onClosePane,
+  onReconnect,
+  onToggleBroadcast,
+  onEditConnection,
+  onPaneMenu,
+}: PaneProps) {
   const { status, broadcast } = pane;
   return (
     <div
@@ -111,7 +124,14 @@ function Pane({ pane, active, single, onFocusPane, onClosePane, onReconnect, onT
       onMouseDown={() => !active && onFocusPane(pane.id)}
     >
       {!single && (
-        <div className="pane-header" title={`${pane.tooltip} · ${statusText(status)}`}>
+        <div
+          className="pane-header"
+          title={`${pane.tooltip} · ${statusText(status)}`}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onPaneMenu(pane.id, e.clientX, e.clientY);
+          }}
+        >
           <span className={`status-dot ${statusClass(status)}`} />
           <span className="pane-title">{pane.title}</span>
           {broadcast !== undefined && (
@@ -148,9 +168,14 @@ function Pane({ pane, active, single, onFocusPane, onClosePane, onReconnect, onT
             {status.error && `: ${status.error}`}
             {status.error && pane.errorHint && <span className="hint"> {pane.errorHint}</span>}
           </span>
-          <button type="button" onClick={() => onReconnect(pane.id)}>
-            다시 연결
-          </button>
+          <span className="session-notice-actions">
+            <button type="button" className="secondary" onClick={() => onEditConnection(pane.id)}>
+              연결 정보 수정
+            </button>
+            <button type="button" onClick={() => onReconnect(pane.id)}>
+              다시 연결
+            </button>
+          </span>
         </div>
       )}
       <TerminalView session={pane.session} focused={active} />

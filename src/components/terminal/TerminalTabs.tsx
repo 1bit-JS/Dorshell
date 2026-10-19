@@ -36,9 +36,11 @@ interface Props {
   onClose: (id: string) => void;
   /** 탭 줄 오른쪽 끝에 둘 버튼 (분할 등). */
   actions?: ReactNode;
+  /** 탭을 우클릭했을 때. 좌표는 화면 기준. */
+  onContextMenu?: (id: string, x: number, y: number) => void;
 }
 
-export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions }: Props) {
+export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onContextMenu }: Props) {
   return (
     <div className="terminal-tabs" role="tablist">
       {tabs.map((tab) => (
@@ -50,6 +52,11 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions }: Pro
           title={`${tab.tooltip} · ${statusText(tab.status)}`}
           onClick={() => onSelect(tab.id)}
           onAuxClick={(e) => e.button === 1 && onClose(tab.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onSelect(tab.id);
+            onContextMenu?.(tab.id, e.clientX, e.clientY);
+          }}
         >
           <span className={`status-dot ${statusClass(tab.status)}`} />
           <span className="terminal-tab-title">{tab.title}</span>
