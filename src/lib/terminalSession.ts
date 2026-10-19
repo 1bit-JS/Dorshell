@@ -39,11 +39,14 @@ export class TerminalSession {
     });
   }
 
-  /** DOM 요소에 터미널을 붙인다. 다시 호출하면 요소만 옮긴다. */
+  /** DOM 요소에 터미널을 붙인다. 다시 호출하면 요소만 옮긴다. 포커스는 `focus()`로 따로 준다. */
   attach(container: HTMLElement) {
     if (this.term.element) container.appendChild(this.term.element);
     else this.term.open(container);
     this.fit();
+  }
+
+  focus() {
     this.term.focus();
   }
 

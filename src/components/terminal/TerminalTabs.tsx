@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { SessionStatus } from "../../lib/terminalSession";
 
 export interface TabInfo {
@@ -29,9 +31,11 @@ interface Props {
   activeId: string | null;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  /** 탭 줄 오른쪽 끝에 둘 버튼 (분할 등). */
+  actions?: ReactNode;
 }
 
-export function TerminalTabs({ tabs, activeId, onSelect, onClose }: Props) {
+export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions }: Props) {
   return (
     <div className="terminal-tabs" role="tablist">
       {tabs.map((tab) => (
@@ -59,6 +63,7 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose }: Props) {
           </button>
         </div>
       ))}
+      {actions && <div className="terminal-tab-actions">{actions}</div>}
     </div>
   );
 }

@@ -1,0 +1,141 @@
+import { type PointerEvent, type ReactNode, useRef } from "react";
+
+import type { Layout, LayoutPath } from "../../lib/paneLayout";
+import type { SessionStatus, TerminalSession } from "../../lib/terminalSession";
+import { statusClass, statusText } from "./TerminalTabs";
+import { TerminalView } from "./TerminalView";
+
+/** 창 하나를 그리는 데 필요한 정보. */
+export interface PaneInfo {
+  id: string;
+  title: string;
+  tooltip: string;
+  session: TerminalSession;
+  status: SessionStatus;
+  /** 오류로 끊겼을 때 보여 줄 추가 안내. */
+  errorHint?: string;
+}
+
+interface Props {
+  layout: Layout;
+  panes: Map<string, PaneInfo>;
+  activePaneId: string;
+  onFocusPane: (id: string) => void;
+  onClosePane: (id: string) => void;
+  onReconnect: (id: string) => void;
+  onResize: (path: LayoutPath, ratio: number) => void;
+}
+
+/** 탭 하나의 분할 창들. 창이 하나뿐이면 머리줄 없이 터미널만 보여 준다. */
+export function PaneLayoutView(props: Props) {
+  const single = props.layout.kind === "pane";
+  return <div className="pane-root">{renderLayout(props.layout, [], props, single)}</div>;
+}
+
+function renderLayout(layout: Layout, path: LayoutPath, props: Props, single: boolean): ReactNode {
+  if (layout.kind === "pane") {
+    const pane = props.panes.get(layout.id);
+    if (!pane) return null;
+    return <Pane key={pane.id} pane={pane} active={pane.id === props.activePaneId} single={single} {...props} />;
+  }
+  return (
+    <Split
+      key={path.join("") || "root"}
+      layout={layout}
+      onResize={(ratio) => props.onResize(path, ratio)}
+      first={renderLayout(layout.a, [...path, "a"], props, single)}
+      second={renderLayout(layout.b, [...path, "b"], props, single)}
+    />
+  );
+}
+
+interface SplitProps {
+  layout: Extract<Layout, { kind: "split" }>;
+  first: ReactNode;
+  second: ReactNode;
+  onResize: (ratio: number) => void;
+}
+
+function Split({ layout, first, second, onResize }: SplitProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const row = layout.dir === "row";
+
+  function drag(e: PointerEvent<HTMLDivElement>) {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const rect = ref.current!.getBoundingClientRect();
+    const ratio = row ? (e.clientX - rect.left) / rect.width : (e.clientY - rect.top) / rect.height;
+    onResize(ratio);
+  }
+
+  return (
+    <div ref={ref} className={`split ${layout.dir}`}>
+      <div className="split-cell" style={{ flexBasis: `${layout.ratio * 100}%` }}>
+        {first}
+      </div>
+      <div
+        className="split-divider"
+        role="separator"
+        aria-orientation={row ? "vertical" : "horizontal"}
+        title="끌어서 크기 조절"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={drag}
+        onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
+      />
+      <div className="split-cell" style={{ flexBasis: `${(1 - layout.ratio) * 100}%` }}>
+        {second}
+      </div>
+    </div>
+  );
+}
+
+interface PaneProps extends Props {
+  pane: PaneInfo;
+  active: boolean;
+  single: boolean;
+}
+
+function Pane({ pane, active, single, onFocusPane, onClosePane, onReconnect }: PaneProps) {
+  const { status } = pane;
+  return (
+    <div
+      className={`pane ${active && !single ? "active" : ""}`}
+      // 터미널을 누르거나 키보드로 포커스가 들어오면 이 창이 활성 창이 된다.
+      onFocusCapture={() => !active && onFocusPane(pane.id)}
+      onMouseDown={() => !active && onFocusPane(pane.id)}
+    >
+      {!single && (
+        <div className="pane-header" title={`${pane.tooltip} · ${statusText(status)}`}>
+          <span className={`status-dot ${statusClass(status)}`} />
+          <span className="pane-title">{pane.title}</span>
+          <button
+            type="button"
+            className="pane-close"
+            title="창 닫기 (Ctrl+Shift+W)"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClosePane(pane.id);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {status.state === "closed" && (
+        <div className={`session-notice ${status.error ? "error" : ""}`}>
+          <span>
+            {statusText(status)}
+            {status.error && `: ${status.error}`}
+            {status.error && pane.errorHint && <span className="hint"> {pane.errorHint}</span>}
+          </span>
+          <button type="button" onClick={() => onReconnect(pane.id)}>
+            다시 연결
+          </button>
+        </div>
+      )}
+      <TerminalView session={pane.session} focused={active} />
+    </div>
+  );
+}

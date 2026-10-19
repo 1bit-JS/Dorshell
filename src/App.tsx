@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { KeyIcon } from "./components/common/icons";
 import { KeyManager } from "./components/keys/KeyManager";
@@ -10,8 +10,9 @@ import {
   emptySession,
 } from "./components/sessions/SessionEditor";
 import { type OpenState, SessionList } from "./components/sessions/SessionList";
-import { TerminalTabs, statusText } from "./components/terminal/TerminalTabs";
-import { TerminalView } from "./components/terminal/TerminalView";
+import { SplitIcon } from "./components/common/icons";
+import { PaneLayoutView } from "./components/terminal/PaneLayoutView";
+import { TerminalTabs } from "./components/terminal/TerminalTabs";
 import { VaultBar } from "./components/vault/VaultBar";
 import { VaultDialog, type VaultDialogMode } from "./components/vault/VaultDialog";
 import {
@@ -27,6 +28,18 @@ import {
   touchSession,
 } from "./lib/sessions";
 import { type KeyInfo, deployKey, listKeys, undeployKey } from "./lib/keys";
+import {
+  type Direction,
+  type Layout,
+  type LayoutPath,
+  type SplitDirection,
+  neighborPane,
+  paneIds,
+  paneLayout,
+  removePane,
+  setRatio,
+  splitPane,
+} from "./lib/paneLayout";
 import type { ConnectParams } from "./lib/ssh";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import {
@@ -39,16 +52,31 @@ import {
 } from "./lib/vault";
 import "./App.css";
 
-/** 터미널 탭 하나. 접속 정보(비밀번호 포함)는 탭이 열려 있는 동안 메모리에만 있다. */
-interface Tab {
+/** 터미널 창 하나 = SSH 세션 하나. 접속 정보(비밀번호 포함)는 창이 열려 있는 동안 메모리에만 있다. */
+interface Pane {
   id: string;
-  /** 저장된 세션에서 연 탭이면 그 세션 ID. */
+  /** 저장된 세션으로 연 창이면 그 세션 ID. */
   savedId: string | null;
   title: string;
   session: TerminalSession;
   status: SessionStatus;
   /** 저장소에 저장된 비밀번호로 접속했는지. 실패했을 때 안내에 쓴다. */
   usedSavedSecret: boolean;
+}
+
+/** 탭 하나 = 분할 창 배치 하나. */
+interface Tab {
+  id: string;
+  layout: Layout;
+  /** 키보드 입력을 받는 창. */
+  activePaneId: string;
+}
+
+/** 새 창을 기존 창 옆에 열 때의 위치. */
+interface SplitPlacement {
+  tabId: string;
+  paneId: string;
+  dir: SplitDirection;
 }
 
 /** 비밀번호 입력 창에서 받은 값과 저장할 항목. */
@@ -91,8 +119,15 @@ function address({ target, jump }: ConnectParams) {
 
 function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
+  const [panes, setPanes] = useState<Record<string, Pane>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeTab = tabs.find((t) => t.id === activeId) ?? null;
+  const activePane = activeTab ? (panes[activeTab.activePaneId] ?? null) : null;
+  // 비밀번호 입력처럼 기다린 뒤에 창을 열 때는 그사이 바뀐 최신 상태를 봐야 한다.
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const panesRef = useRef(panes);
+  panesRef.current = panes;
 
   const [sessions, setSessions] = useState<SavedSession[]>([]);
   /** 열려 있는 세션 입력 창 (새 세션·편집·빠른 접속). */
@@ -125,17 +160,20 @@ function App() {
   }, []);
   useEffect(reloadKeys, [reloadKeys]);
 
-  // 저장된 세션별로 열린 탭 상태를 요약한다.
+  // 저장된 세션별로 열린 창 상태를 요약한다.
   const openStates = new Map<string, OpenState>();
   for (const tab of tabs) {
-    if (!tab.savedId) continue;
-    const prev = openStates.get(tab.savedId);
-    const better = !prev || STATUS_RANK[tab.status.state] > STATUS_RANK[prev.status.state];
-    openStates.set(tab.savedId, {
-      status: better ? tab.status : prev.status,
-      tabCount: (prev?.tabCount ?? 0) + 1,
-      active: (prev?.active ?? false) || tab.id === activeId,
-    });
+    for (const paneId of paneIds(tab.layout)) {
+      const pane = panes[paneId];
+      if (!pane?.savedId) continue;
+      const prev = openStates.get(pane.savedId);
+      const better = !prev || STATUS_RANK[pane.status.state] > STATUS_RANK[prev.status.state];
+      openStates.set(pane.savedId, {
+        status: better ? pane.status : prev.status,
+        tabCount: (prev?.tabCount ?? 0) + 1,
+        active: (prev?.active ?? false) || tab.id === activeId,
+      });
+    }
   }
 
   function openVaultDialog(mode: VaultDialogMode, reason?: string) {
@@ -181,31 +219,36 @@ function App() {
   }
 
   /**
-   * 닫힌 탭을 다시 연결한다. 저장된 비밀번호로 연 탭이면 저장소에서 다시 꺼내므로,
-   * 저장소를 잠근 뒤에는 잠금을 풀어야 하고 그사이 바뀐 비밀번호도 반영된다.
+   * 창의 접속 정보를 다시 연결하거나 같은 서버로 창을 하나 더 열 때 쓸 접속 정보.
+   * 저장된 비밀번호로 연 창이면 저장소에서 다시 꺼내므로, 저장소를 잠근 뒤에는 잠금을 풀어야 하고
+   * 그사이 바뀐 비밀번호도 반영된다. 잠금 해제를 취소하면 `null`.
    */
-  async function reconnect(tab: Tab) {
-    const session = tab.usedSavedSecret ? sessions.find((s) => s.id === tab.savedId) : undefined;
-    if (session) {
-      const jump = session.jumpId ? (sessions.find((s) => s.id === session.jumpId) ?? null) : null;
-      try {
-        const known = await loadSavedSecrets(
-          session,
-          jump,
-          "저장된 비밀번호로 다시 연결하려면 잠금을 해제하세요.",
-        );
-        if (!known) return;
-        const { target, jump: oldJump } = tab.session.params;
-        tab.session.params = {
-          target: toTarget(session, known.target ?? targetSecret(target) ?? ""),
-          jump: jump && toTarget(jump, known.jump ?? (oldJump && targetSecret(oldJump)) ?? ""),
-        };
-      } catch (e) {
-        setError(String(e));
-        return;
-      }
+  async function freshParams(pane: Pane, reason: string): Promise<ConnectParams | null> {
+    const session = pane.usedSavedSecret ? sessions.find((s) => s.id === pane.savedId) : undefined;
+    if (!session) return pane.session.params;
+    const jump = session.jumpId ? (sessions.find((s) => s.id === session.jumpId) ?? null) : null;
+    const known = await loadSavedSecrets(session, jump, reason);
+    if (!known) return null;
+    const { target, jump: oldJump } = pane.session.params;
+    return {
+      target: toTarget(session, known.target ?? targetSecret(target) ?? ""),
+      jump: jump && toTarget(jump, known.jump ?? (oldJump && targetSecret(oldJump)) ?? ""),
+    };
+  }
+
+  /** 끊긴 창을 다시 연결한다. */
+  async function reconnect(paneId: string) {
+    const pane = panes[paneId];
+    if (!pane) return;
+    try {
+      const params = await freshParams(pane, "저장된 비밀번호로 다시 연결하려면 잠금을 해제하세요.");
+      if (!params) return;
+      pane.session.params = params;
+    } catch (e) {
+      setError(String(e));
+      return;
     }
-    tab.session.connect();
+    pane.session.connect();
   }
 
   /**
@@ -231,11 +274,16 @@ function App() {
     return ok ? list : [];
   }
 
-  function openTab(
+  /**
+   * 새 창을 열고 접속한다. `placement`가 있으면 그 창 옆에 분할해서, 없으면 새 탭으로 연다.
+   * 분할할 탭이 그사이 닫혔으면 새 탭으로 연다.
+   */
+  function openPane(
     params: ConnectParams,
     title: string,
     savedId: string | null,
     { usedSavedSecret = false, onConnected }: { usedSavedSecret?: boolean; onConnected?: () => void } = {},
+    placement: SplitPlacement | null = null,
   ) {
     const id = crypto.randomUUID();
     let notifyConnected = onConnected;
@@ -244,29 +292,132 @@ function App() {
         notifyConnected();
         notifyConnected = undefined;
       }
-      setTabs((ts) => ts.map((t) => (t.id === id ? { ...t, status } : t)));
+      setPanes((ps) => (ps[id] ? { ...ps, [id]: { ...ps[id], status } } : ps));
     });
-    setTabs((ts) => [...ts, { id, savedId, title, session, status: { state: "connecting" }, usedSavedSecret }]);
-    setActiveId(id);
+    setPanes((ps) => ({ ...ps, [id]: { id, savedId, title, session, status: { state: "connecting" }, usedSavedSecret } }));
+
+    const target = placement && tabsRef.current.find((t) => t.id === placement.tabId);
+    if (placement && target && paneIds(target.layout).includes(placement.paneId)) {
+      setTabs((ts) =>
+        ts.map((t) =>
+          t.id === placement.tabId
+            ? { ...t, layout: splitPane(t.layout, placement.paneId, id, placement.dir), activePaneId: id }
+            : t,
+        ),
+      );
+      setActiveId(placement.tabId);
+    } else {
+      const tabId = crypto.randomUUID();
+      setTabs((ts) => [...ts, { id: tabId, layout: paneLayout(id), activePaneId: id }]);
+      setActiveId(tabId);
+    }
     // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다.
     requestAnimationFrame(() => session.connect());
+  }
+
+  /** 지금 창 옆에 같은 서버로 창을 하나 더 연다 (같은 접속 정보, 새 SSH 연결). */
+  async function splitActive(dir: SplitDirection) {
+    if (!activeTab || !activePane) return;
+    const placement = { tabId: activeTab.id, paneId: activePane.id, dir };
+    try {
+      const params = await freshParams(activePane, "저장된 비밀번호로 창을 하나 더 열려면 잠금을 해제하세요.");
+      if (!params) return;
+      openPane(params, activePane.title, activePane.savedId, { usedSavedSecret: activePane.usedSavedSecret }, placement);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  function disposePanes(ids: string[]) {
+    for (const id of ids) panesRef.current[id]?.session.dispose();
+    setPanes((ps) => {
+      const next = { ...ps };
+      for (const id of ids) delete next[id];
+      return next;
+    });
   }
 
   function closeTab(id: string) {
     const index = tabs.findIndex((t) => t.id === id);
     if (index < 0) return;
-    tabs[index].session.dispose();
+    disposePanes(paneIds(tabs[index].layout));
     const rest = tabs.filter((t) => t.id !== id);
     setTabs(rest);
     if (id === activeId) setActiveId((rest[index] ?? rest[index - 1])?.id ?? null);
   }
 
-  function showTab(session: SavedSession) {
-    // 같은 세션의 탭이 여러 개면 지금 탭 다음 것으로 돌아가며 이동한다.
-    const own = tabs.filter((t) => t.savedId === session.id);
-    const next = own[(own.findIndex((t) => t.id === activeId) + 1) % own.length];
-    if (next) setActiveId(next.id);
+  /** 창 하나를 닫는다. 탭의 마지막 창이면 탭도 닫는다. */
+  function closePane(paneId: string) {
+    const tab = tabs.find((t) => paneIds(t.layout).includes(paneId));
+    if (!tab) return;
+    const layout = removePane(tab.layout, paneId);
+    if (!layout) return closeTab(tab.id);
+    disposePanes([paneId]);
+    // 닫힌 창이 활성 창이었으면 같은 자리에 들어온 창을 활성으로 한다.
+    const order = paneIds(tab.layout);
+    const remaining = paneIds(layout);
+    const activePaneId =
+      tab.activePaneId === paneId ? remaining[Math.min(order.indexOf(paneId), remaining.length - 1)] : tab.activePaneId;
+    setTabs((ts) => ts.map((t) => (t.id === tab.id ? { ...t, layout, activePaneId } : t)));
   }
+
+  function focusPane(tabId: string, paneId: string) {
+    setTabs((ts) => ts.map((t) => (t.id === tabId && t.activePaneId !== paneId ? { ...t, activePaneId: paneId } : t)));
+  }
+
+  function moveFocus(dir: Direction) {
+    if (!activeTab) return;
+    const next = neighborPane(activeTab.layout, activeTab.activePaneId, dir);
+    if (next) focusPane(activeTab.id, next);
+  }
+
+  function resizeSplit(tabId: string, path: LayoutPath, ratio: number) {
+    setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, layout: setRatio(t.layout, path, ratio) } : t)));
+  }
+
+  function showTab(session: SavedSession) {
+    // 같은 세션의 창이 여러 개면 지금 창 다음 것으로 돌아가며 이동한다.
+    const own = tabs.flatMap((t) =>
+      paneIds(t.layout)
+        .filter((id) => panes[id]?.savedId === session.id)
+        .map((paneId) => ({ tabId: t.id, paneId })),
+    );
+    const current = own.findIndex((o) => o.tabId === activeId && o.paneId === activeTab?.activePaneId);
+    const next = own[(current + 1) % own.length];
+    if (!next) return;
+    setActiveId(next.tabId);
+    focusPane(next.tabId, next.paneId);
+  }
+
+  // 분할 창 단축키 (Windows Terminal과 같다). 터미널보다 먼저 받도록 캡처 단계에서 듣는다.
+  const shortcutRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  shortcutRef.current = (e) => {
+    // 대화상자가 떠 있으면 무시한다.
+    if (document.querySelector(".modal")) return false;
+    const only = (alt: boolean, shift: boolean, ctrl: boolean) =>
+      e.altKey === alt && e.shiftKey === shift && e.ctrlKey === ctrl && !e.metaKey;
+    const arrows: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+    if (only(true, true, false) && (e.code === "Equal" || e.code === "Minus")) {
+      splitActive(e.code === "Equal" ? "row" : "column");
+    } else if (only(false, true, true) && e.code === "KeyW" && activePane) {
+      closePane(activePane.id);
+    } else if (only(true, false, false) && arrows[e.key] && activeTab) {
+      moveFocus(arrows[e.key]);
+    } else {
+      return false;
+    }
+    return true;
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (shortcutRef.current(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   /** 비밀번호·패스프레이즈 입력 창을 띄운다. 취소하면 `null`. */
   function promptSecrets(title: string, requests: SecretRequest[], rememberable: SecretRequest["role"][]) {
@@ -325,18 +476,24 @@ function App() {
    * 세션으로 접속해 탭을 연다. `session.id`가 비어 있으면 저장하지 않은 빠른 접속이다.
    * `entered`는 입력 창에서 방금 입력한 비밀번호·패스프레이즈.
    */
-  async function connectTo(session: SavedSession, entered = "") {
+  async function connectTo(session: SavedSession, entered = "", split = false) {
     setError(null);
+    // 분할로 열 때는 누른 시점의 활성 창 옆에 연다.
+    const placement: SplitPlacement | null =
+      split && activeTab ? { tabId: activeTab.id, paneId: activeTab.activePaneId, dir: "row" } : null;
     const title = session.name || `${session.username}@${session.host}`;
     try {
       const prepared = await prepareConnect(session, `${title} 접속`, entered);
       if (!prepared) return;
       const { params, toStore, usedSavedSecret } = prepared;
       const savedId = session.id || null;
-      openTab(params, title, savedId, {
-        usedSavedSecret,
-        onConnected: toStore.length > 0 ? () => storeSecrets(toStore) : undefined,
-      });
+      openPane(
+        params,
+        title,
+        savedId,
+        { usedSavedSecret, onConnected: toStore.length > 0 ? () => storeSecrets(toStore) : undefined },
+        placement,
+      );
       if (savedId) touchSession(savedId).then(reload, () => {});
     } catch (e) {
       setError(String(e));
@@ -406,8 +563,12 @@ function App() {
     } catch (e) {
       setError(String(e));
     }
-    // 열린 탭은 그대로 두되, 더 이상 저장된 세션과 연결되지 않는다.
-    setTabs((ts) => ts.map((t) => (t.savedId === session.id ? { ...t, savedId: null } : t)));
+    // 열린 창은 그대로 두되, 더 이상 저장된 세션과 연결되지 않는다.
+    setPanes((ps) =>
+      Object.fromEntries(
+        Object.entries(ps).map(([id, p]) => [id, p.savedId === session.id ? { ...p, savedId: null } : p]),
+      ),
+    );
     reload();
   }
 
@@ -439,6 +600,7 @@ function App() {
           sessions={sessions}
           open={openStates}
           onConnect={(s) => connectTo(s)}
+          onSplit={activeTab ? (s) => connectTo(s, "", true) : undefined}
           onShowTab={showTab}
           onNew={() => setForm({ mode: "edit", initial: emptySession })}
           onEdit={(s) => setForm({ mode: "edit", initial: s })}
@@ -453,29 +615,74 @@ function App() {
       </aside>
 
       <main className="workspace">
-        {activeTab ? (
+        {activeTab && activePane ? (
           <>
             <TerminalTabs
-              tabs={tabs.map((t) => ({ id: t.id, title: t.title, tooltip: address(t.session.params), status: t.status }))}
+              tabs={tabs.map((t) => {
+                const pane = panes[t.activePaneId];
+                const count = paneIds(t.layout).length;
+                return {
+                  id: t.id,
+                  title: count > 1 ? `${pane?.title ?? ""} +${count - 1}` : (pane?.title ?? ""),
+                  tooltip: pane ? address(pane.session.params) : "",
+                  status: pane?.status ?? { state: "closed", exitStatus: null, error: null },
+                };
+              })}
               activeId={activeId}
               onSelect={setActiveId}
               onClose={closeTab}
+              actions={
+                <>
+                  <button
+                    type="button"
+                    className="tab-action"
+                    onClick={() => splitActive("row")}
+                    title="오른쪽으로 분할 (Alt+Shift+=) · 같은 서버에 하나 더 접속"
+                  >
+                    <SplitIcon dir="row" />
+                  </button>
+                  <button
+                    type="button"
+                    className="tab-action"
+                    onClick={() => splitActive("column")}
+                    title="아래로 분할 (Alt+Shift+-) · 같은 서버에 하나 더 접속"
+                  >
+                    <SplitIcon dir="column" />
+                  </button>
+                </>
+              }
             />
-            {activeTab.status.state === "closed" && (
-              <div className={`session-notice ${activeTab.status.error ? "error" : ""}`}>
-                <span>
-                  {statusText(activeTab.status)}
-                  {activeTab.status.error && `: ${activeTab.status.error}`}
-                  {activeTab.status.error && activeTab.usedSavedSecret && (
-                    <span className="hint"> 저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요.</span>
-                  )}
-                </span>
-                <button type="button" onClick={() => reconnect(activeTab)}>
-                  다시 연결
-                </button>
-              </div>
-            )}
-            <TerminalView key={activeTab.id} session={activeTab.session} />
+            <PaneLayoutView
+              key={activeTab.id}
+              layout={activeTab.layout}
+              panes={
+                new Map(
+                  paneIds(activeTab.layout)
+                    .filter((id) => panes[id])
+                    .map((id) => {
+                      const p = panes[id];
+                      return [
+                        id,
+                        {
+                          id,
+                          title: p.title,
+                          tooltip: address(p.session.params),
+                          session: p.session,
+                          status: p.status,
+                          errorHint: p.usedSavedSecret
+                            ? "저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요."
+                            : undefined,
+                        },
+                      ];
+                    }),
+                )
+              }
+              activePaneId={activeTab.activePaneId}
+              onFocusPane={(id) => focusPane(activeTab.id, id)}
+              onClosePane={closePane}
+              onReconnect={reconnect}
+              onResize={(path, ratio) => resizeSplit(activeTab.id, path, ratio)}
+            />
           </>
         ) : (
           <div className="empty">

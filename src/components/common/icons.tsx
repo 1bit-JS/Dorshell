@@ -16,3 +16,17 @@ export function KeyIcon({ size = 12, title }: { size?: number; title?: string })
     </svg>
   );
 }
+
+/** 분할 아이콘. row: 좌우로 나눔, column: 위아래로 나눔. */
+export function SplitIcon({ dir, size = 14 }: { dir: "row" | "column"; size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      {dir === "row" ? (
+        <path d="M8 2.5v11" stroke="currentColor" strokeWidth="1.3" />
+      ) : (
+        <path d="M2 8h12" stroke="currentColor" strokeWidth="1.3" />
+      )}
+    </svg>
+  );
+}

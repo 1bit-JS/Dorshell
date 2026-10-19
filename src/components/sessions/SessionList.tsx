@@ -18,6 +18,8 @@ interface Props {
   sessions: SavedSession[];
   open: Map<string, OpenState>;
   onConnect: (session: SavedSession) => void;
+  /** 지금 보고 있는 창 옆에 분할해서 연다. 열린 창이 없으면 없다. */
+  onSplit?: (session: SavedSession) => void;
   /** 이미 열린 세션을 클릭했을 때 그 탭으로 이동한다. */
   onShowTab: (session: SavedSession) => void;
   onNew: () => void;
@@ -102,7 +104,7 @@ function loadSectionCollapsed() {
   }
 }
 
-export function SessionList({ sessions, open, onConnect, onShowTab, onNew, onEdit, onDuplicate, onDelete }: Props) {
+export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onNew, onEdit, onDuplicate, onDelete }: Props) {
   const [query, setQuery] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
@@ -188,6 +190,11 @@ export function SessionList({ sessions, open, onConnect, onShowTab, onNew, onEdi
               <button type="button" onClick={() => onConnect(s)}>
                 접속
               </button>
+              {onSplit && (
+                <button type="button" onClick={() => onSplit(s)} title="지금 보고 있는 창 옆에 분할해서 열기">
+                  분할
+                </button>
+              )}
               <button type="button" onClick={() => onEdit(s)}>
                 편집
               </button>
