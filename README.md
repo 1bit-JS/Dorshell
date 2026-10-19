@@ -50,13 +50,22 @@ SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다
 
 ## 3. 단계별 로드맵
 
-| 단계 | 내용 |
-|------|------|
-| **MVP** | 세션 저장/접속, 비밀번호·공개키(PEM/OpenSSH/PPK) 인증, 점프 서버(ProxyJump) 1단계, 단일 탭 터미널, known_hosts 검증 |
-| **v0.2** | 탭·분할 창, 키 생성/가져오기/배포, 자격증명 암호화 저장 |
-| **v0.3** | SFTP 브라우저, 전송 큐 |
-| **v0.4** | 포트 포워딩, 다단계 점프 호스트, `~/.ssh/config` 연동 |
-| **이후** | 동기 입력, 세션 로그, 자동 완성, 테마, Serial/Telnet 등 추가 프로토콜 |
+| 단계 | 내용 | 상태 |
+|------|------|------|
+| **MVP** | 세션 저장/접속, 비밀번호·공개키(PEM/OpenSSH/PPK) 인증, 점프 서버(ProxyJump) 1단계, 단일 탭 터미널, known_hosts 검증 | 완료 |
+| **v0.2** | 탭·분할 창, 키 생성/가져오기/배포, 자격증명 암호화 저장 (+ 동기 입력, 호스트 키 확인·관리, 열린 창의 연결 정보 수정) | 완료 (SSH Agent 연동은 보류) |
+| **v0.3** | SFTP 브라우저, 전송 큐 | 진행 중 |
+| **v0.4** | 포트 포워딩, 다단계 점프 호스트, `~/.ssh/config` 연동 | |
+| **이후** | SSH Agent 연동, 세션 로그, 자동 완성, 테마, Serial/Telnet 등 추가 프로토콜 | |
+
+### v0.3 파일 브라우저 설계 (확정)
+
+- **위치**: 터미널 아래에 붙는 파일 패널 (탭 줄의 파일 버튼, `Alt+Shift+F`). 지금 보고 있는 창의 서버를 따라간다. 창마다 마지막으로 본 서버 폴더를 기억한다.
+- **화면**: 왼쪽 내 PC, 가운데 서버, 오른쪽 전송 목록. 반대쪽 목록으로 끌어다 놓거나 파일을 더블클릭하면 전송하고, 탐색기에서 서버 목록으로 끌어다 놓아도 올린다.
+- **연결**: 터미널 창이 쓰는 SSH 연결에서 SFTP 채널을 연다 (다시 로그인하지 않음). 창을 닫거나 연결이 끊기면 그 연결의 파일 목록과 진행 중인 전송도 끊긴다.
+- **전송 큐**: 동시에 3개. 받는 쪽에 같은 이름이 있으면 덮어쓰기·이어 받기(받는 쪽이 더 작을 때)·이름 바꿔 저장·건너뛰기 중 고르고, "남은 충돌에도 적용"을 고를 수 있다. 실패·취소한 전송은 다시 시도하면 받은 만큼 이어서 보낸다.
+- **파일 작업**: 새 폴더, 이름 바꾸기(F2), 삭제(Del, 폴더는 내용까지), 서버 파일 권한 변경.
+- **뒤로 미룸**: 원격 파일 바로 편집 후 자동 업로드, 폴더 동기화, 터미널 `cd`를 따라가는 폴더 이동, SCP.
 
 ## 4. 기술 스택 (확정)
 
@@ -74,7 +83,7 @@ SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다
 | 저장소 | SQLite (`rusqlite`) | 세션·그룹·known_hosts |
 | 암호화 | `argon2` + `aes-gcm` | 마스터 비밀번호 기반 |
 | OS 자격증명 | `keyring` (Windows Credential Manager) | 옵션 |
-| SSH Agent | Windows OpenSSH Agent(named pipe `\\.\pipe\openssh-ssh-agent`), Pageant 연동 | v0.2 |
+| SSH Agent | Windows OpenSSH Agent(named pipe `\\.\pipe\openssh-ssh-agent`), Pageant 연동 | 보류 |
 
 프런트엔드 ↔ Rust 통신
 - 명령(접속, 키 생성, 파일 목록 등): Tauri `invoke` 명령
@@ -89,7 +98,7 @@ SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다
 ### 개발 명령
 - `pnpm tauri dev` — 개발 모드 실행
 - `cd src-tauri && cargo test` — 접속·인증·점프 서버, 세션 저장소 테스트 (프로세스 안에 테스트 SSH 서버를 띄워 검증)
-- `cd src-tauri && cargo test dev_server -- --ignored --nocapture` — 앱을 직접 확인할 때 쓰는 개발용 SSH 서버 (`127.0.0.1:2222`, 사용자 `tester` / 비밀번호 `pw`, 또는 `src-tauri/tests/fixtures`의 키)
+- `cd src-tauri && cargo test dev_server -- --ignored --nocapture` — 앱을 직접 확인할 때 쓰는 개발용 SSH 서버 (`127.0.0.1:2222`, 사용자 `tester` / 비밀번호 `pw`, 또는 `src-tauri/tests/fixtures`의 키). SFTP도 되며, `%TEMP%` 아래 `ssh-project-dev-sftp` 폴더를 서버의 `/`로 보여 준다 (처음 실행할 때 예제 파일을 만든다. `DEV_SFTP_ROOT`로 바꿀 수 있다)
 
 ### 앱 데이터 위치 (Windows)
 `%APPDATA%\com.sshproject.app\`

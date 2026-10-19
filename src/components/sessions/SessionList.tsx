@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
 import type { SessionStatus } from "../../lib/terminalSession";
-import { Chevron, KeyIcon } from "../common/icons";
+import { Chevron, FolderIcon, KeyIcon } from "../common/icons";
 import { statusClass, statusText } from "../terminal/TerminalTabs";
 
 /** 저장된 세션 하나에 대해 열려 있는 탭 요약. */
@@ -62,18 +62,6 @@ function saveCollapsed(groups: Set<string>) {
   } catch {
     // 저장하지 못해도 이번 실행 동안은 유지된다.
   }
-}
-
-function FolderIcon() {
-  return (
-    <svg className="folder-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path
-        d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3.1l1.4 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"
-        fill="currentColor"
-        opacity="0.85"
-      />
-    </svg>
-  );
 }
 
 /** 그룹 전체 접기(위쪽 화살표 두 개) / 펼치기(아래쪽 화살표 두 개). */

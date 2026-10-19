@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 /** 여러 화면에서 쓰는 작은 SVG 아이콘. 색은 `currentColor`를 따른다. */
 
 export function KeyIcon({ size = 12, title }: { size?: number; title?: string }) {
@@ -69,5 +71,107 @@ export function BroadcastIcon({ size = 14 }: { size?: number }) {
         strokeLinecap="round"
       />
     </svg>
+  );
+}
+
+/** 파일 브라우저 아이콘들. 16×16 기준, 선 굵기 1.4. */
+function Line({ size = 14, children }: { size?: number; children: ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function FolderIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg className="folder-icon" viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3.1l1.4 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"
+        fill="currentColor"
+        opacity="0.85"
+      />
+    </svg>
+  );
+}
+
+export function FileIcon({ size = 14 }: { size?: number }) {
+  return (
+    <Line size={size}>
+      <path d="M4 1.75h5l3 3v9.5H4z" />
+      <path d="M9 1.75v3h3" />
+    </Line>
+  );
+}
+
+export function UpIcon() {
+  return (
+    <Line>
+      <path d="M8 13V3.5M4 7l4-4 4 4" />
+    </Line>
+  );
+}
+
+export function RefreshIcon() {
+  return (
+    <Line>
+      <path d="M13 8a5 5 0 1 1-1.5-3.55M13 2.5v3h-3" />
+    </Line>
+  );
+}
+
+export function HomeIcon() {
+  return (
+    <Line>
+      <path d="M2.5 7.5 8 2.75l5.5 4.75M4 6.5v7h8v-7" />
+    </Line>
+  );
+}
+
+export function DriveIcon() {
+  return (
+    <Line>
+      <rect x="1.75" y="5" width="12.5" height="6" rx="1.2" />
+      <path d="M11 8h.5" />
+    </Line>
+  );
+}
+
+export function NewFolderIcon() {
+  return (
+    <Line>
+      <path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3.1l1.4 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z" />
+      <path d="M8 6.75v4M6 8.75h4" />
+    </Line>
+  );
+}
+
+export function EyeIcon({ off }: { off?: boolean }) {
+  return (
+    <Line>
+      <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z" />
+      <circle cx="8" cy="8" r="1.8" />
+      {off && <path d="M2.5 13.5l11-11" />}
+    </Line>
+  );
+}
+
+/** 탭 줄의 파일 브라우저 버튼. */
+export function FilesIcon() {
+  return (
+    <Line>
+      <path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3.1l1.4 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z" />
+      <path d="M5.5 9.5h5" />
+    </Line>
   );
 }

@@ -1,9 +1,12 @@
 mod commands;
 mod keys;
+mod sftp;
 mod ssh;
 mod storage;
 
-use tauri::Manager;
+use std::sync::Arc;
+
+use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -11,6 +14,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                fit_to_screen(&window);
+                let _ = window.show();
+            }
             // 개발·테스트 때 실제 사용 중인 데이터와 섞이지 않도록 위치를 바꿀 수 있다.
             let data_dir = match std::env::var_os("SSH_PROJECT_DATA_DIR") {
                 Some(dir) => dir.into(),
@@ -23,6 +30,12 @@ pub fn run() {
             store.vault_auto_unlock()?;
             app.manage(store);
             app.manage(commands::KeysDir(data_dir.join("keys")));
+            let handle = app.handle().clone();
+            app.manage(sftp::transfer::TransferManager::new(Arc::new(
+                move |info| {
+                    let _ = handle.emit("transfer", info);
+                },
+            )));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -55,7 +68,49 @@ pub fn run() {
             commands::known_hosts_list,
             commands::known_hosts_trust,
             commands::known_hosts_remove,
+            commands::sftp_list,
+            commands::sftp_mkdir,
+            commands::sftp_rename,
+            commands::sftp_remove,
+            commands::sftp_chmod,
+            commands::local_list,
+            commands::local_home,
+            commands::local_mkdir,
+            commands::local_rename,
+            commands::local_remove,
+            commands::local_reveal,
+            commands::transfer_upload,
+            commands::transfer_download,
+            commands::transfer_list,
+            commands::transfer_cancel,
+            commands::transfer_retry,
+            commands::transfer_resolve,
+            commands::transfer_clear,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// 기본 창 크기(설정 파일의 1280×800)가 화면 작업 영역(작업 표시줄 제외)보다 크면 줄이고 가운데에 둔다.
+/// 배율 125%인 1080p 화면에서는 800px 높이가 1000px이 되어 아래가 가려진다.
+/// 창은 숨긴 채로 만들어졌다가 크기를 맞춘 뒤 보인다.
+fn fit_to_screen(window: &tauri::WebviewWindow) {
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let area = monitor.work_area().size;
+    let (Ok(outer), Ok(inner)) = (window.outer_size(), window.inner_size()) else {
+        return;
+    };
+    // 제목 표시줄·테두리 몫. 창 크기를 정할 때는 안쪽 크기 기준이다.
+    let frame_w = outer.width.saturating_sub(inner.width);
+    let frame_h = outer.height.saturating_sub(inner.height);
+    if outer.width <= area.width && outer.height <= area.height {
+        return;
+    }
+    // 작업 영역의 95%까지만 쓴다.
+    let width = (outer.width.min(area.width * 95 / 100)).saturating_sub(frame_w);
+    let height = (outer.height.min(area.height * 95 / 100)).saturating_sub(frame_h);
+    let _ = window.set_size(tauri::PhysicalSize::new(width, height));
+    let _ = window.center();
 }

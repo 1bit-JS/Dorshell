@@ -1,0 +1,356 @@
+//! 테스트 SSH 서버에 셸 세션을 열고, 같은 연결로 SFTP 파일 작업과 전송 큐를 확인한다.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use tauri::ipc::Channel;
+
+use super::transfer::{Resolution, TransferInfo, TransferManager, TransferState};
+use super::{EntryKind, local, remote};
+use crate::ssh::connect_tests::{PASSWORD, password, spawn_sftp_server, target, trusted};
+use crate::ssh::{ConnectParams, SshManager};
+
+struct Fixture {
+    manager: SshManager,
+    id: String,
+    /// 서버의 `/`에 해당하는 로컬 폴더.
+    root: PathBuf,
+    /// 이 테스트가 쓰는 내 PC 쪽 폴더.
+    local: PathBuf,
+}
+
+async fn connect() -> Fixture {
+    let (port, root) = spawn_sftp_server().await;
+    let manager = SshManager::new(trusted(&[port]));
+    let params = ConnectParams {
+        target: target(port, password(PASSWORD)),
+        jump: None,
+        cols: 80,
+        rows: 24,
+    };
+    let id = manager
+        .connect(params, Channel::new(|_| Ok(())), Channel::new(|_| Ok(())))
+        .await
+        .unwrap();
+    let local = std::env::temp_dir().join(format!("ssh-project-local-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&local).unwrap();
+    Fixture {
+        manager,
+        id,
+        root,
+        local,
+    }
+}
+
+fn server_path(root: &Path, path: &str) -> PathBuf {
+    path.trim_start_matches('/')
+        .split('/')
+        .fold(root.to_path_buf(), |p, part| p.join(part))
+}
+
+#[tokio::test]
+async fn browse_and_edit_remote_files() {
+    let f = connect().await;
+    let sftp = f.manager.sftp(&f.id).await.unwrap();
+    // 같은 셸 세션이면 SFTP 세션도 하나를 같이 쓴다.
+    assert!(Arc::ptr_eq(&sftp, &f.manager.sftp(&f.id).await.unwrap()));
+
+    let home = remote::list(&sftp, "~").await.unwrap();
+    assert_eq!(home.path, "/home/tester");
+    assert_eq!(home.parent.as_deref(), Some("/home"));
+    assert!(home.entries.is_empty());
+
+    remote::mkdir(&sftp, "/home/tester/work").await.unwrap();
+    std::fs::write(server_path(&f.root, "/home/tester/work/a.txt"), b"hello").unwrap();
+    std::fs::write(server_path(&f.root, "/home/tester/.hidden"), b"").unwrap();
+    remote::chmod(&sftp, "/home/tester/work/a.txt", 0o600)
+        .await
+        .unwrap();
+    remote::rename(&sftp, "/home/tester/work/a.txt", "/home/tester/work/b.txt")
+        .await
+        .unwrap();
+
+    let home = remote::list(&sftp, "/home/tester").await.unwrap();
+    let names: Vec<_> = home
+        .entries
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.hidden))
+        .collect();
+    // 폴더가 먼저 온다.
+    assert_eq!(
+        names,
+        [
+            ("work", EntryKind::Dir, false),
+            (".hidden", EntryKind::File, true)
+        ]
+    );
+    let work = remote::list(&sftp, "~/work").await.unwrap();
+    assert_eq!(work.entries[0].name, "b.txt");
+    assert_eq!(work.entries[0].size, 5);
+    assert_eq!(work.entries[0].permissions, Some(0o600 & 0o7777));
+
+    // 이름이 겹치면 바꾸지 않는다.
+    remote::mkdir(&sftp, "/home/tester/work/c").await.unwrap();
+    let err = remote::rename(&sftp, "/home/tester/work/b.txt", "/home/tester/work/c")
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("이미 있습니다"), "{err:#}");
+
+    // 폴더는 안의 내용까지 지운다.
+    remote::remove(&sftp, "/home/tester/work").await.unwrap();
+    assert!(!server_path(&f.root, "/home/tester/work").exists());
+
+    // 셸 세션을 끊으면 SFTP도 더 쓸 수 없다.
+    f.manager.disconnect(&f.id).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(f.manager.sftp(&f.id).await.is_err());
+}
+
+#[test]
+fn local_listing_and_names() {
+    let dir = std::env::temp_dir().join(format!("ssh-project-locallist-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("b.txt"), b"12345").unwrap();
+    let listing = local::list(&dir.display().to_string()).unwrap();
+    let names: Vec<_> = listing
+        .entries
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.size))
+        .collect();
+    assert_eq!(
+        names,
+        [("sub", EntryKind::Dir, 0), ("b.txt", EntryKind::File, 5)]
+    );
+    assert_eq!(
+        listing.parent,
+        dir.parent().map(|p| p.display().to_string())
+    );
+    local::rename(
+        &dir.join("b.txt").display().to_string(),
+        &dir.join("c.txt").display().to_string(),
+    )
+    .unwrap();
+    local::remove(&dir.display().to_string()).unwrap();
+    assert!(!dir.exists());
+
+    assert_eq!(local::safe_file_name("a:b?.txt"), "a_b_.txt");
+    assert_eq!(local::safe_file_name("trailing. "), "trailing");
+    assert_eq!(super::numbered_name("a.tar.gz", 1), "a.tar (1).gz");
+    assert_eq!(super::numbered_name(".bashrc", 2), ".bashrc (2)");
+    #[cfg(windows)]
+    {
+        let drives = local::list("").unwrap();
+        assert!(
+            drives.entries.iter().any(|e| e.path == "C:\\"),
+            "{:?}",
+            drives.entries
+        );
+        assert_eq!(local::parent(Path::new("C:\\")), Some(String::new()));
+    }
+}
+
+fn manager() -> (TransferManager, Arc<Mutex<Vec<TransferInfo>>>) {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    (
+        TransferManager::new(Arc::new(move |i: &TransferInfo| {
+            sink.lock().unwrap().push(i.clone())
+        })),
+        events,
+    )
+}
+
+#[tokio::test]
+async fn upload_and_download_folders() {
+    let f = connect().await;
+    let sftp = f.manager.sftp(&f.id).await.unwrap();
+    let (transfers, events) = manager();
+
+    // 올릴 폴더: project/{a.txt, src/main.rs, empty/}
+    let project = f.local.join("project");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::create_dir_all(project.join("empty")).unwrap();
+    std::fs::write(project.join("a.txt"), b"alpha").unwrap();
+    std::fs::write(project.join("src").join("main.rs"), vec![1u8; 600 * 1024]).unwrap();
+
+    let id = transfers.upload(
+        "pane",
+        sftp.clone(),
+        &project.display().to_string(),
+        "/home/tester",
+    );
+    let done = transfers.wait_finished(&id).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.error);
+    assert!(done.is_dir);
+    assert_eq!((done.files_done, done.files_total), (2, 2));
+    assert_eq!(done.total_bytes, 5 + 600 * 1024);
+    assert_eq!(done.done_bytes, done.total_bytes);
+    let uploaded = server_path(&f.root, "/home/tester/project");
+    assert_eq!(std::fs::read(uploaded.join("a.txt")).unwrap(), b"alpha");
+    assert_eq!(
+        std::fs::read(uploaded.join("src").join("main.rs"))
+            .unwrap()
+            .len(),
+        600 * 1024
+    );
+    assert!(uploaded.join("empty").is_dir());
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e.state == TransferState::Running)
+    );
+
+    // 내려받기: 다른 폴더로
+    let down = f.local.join("down");
+    std::fs::create_dir_all(&down).unwrap();
+    let id = transfers.download(
+        "pane",
+        sftp.clone(),
+        "/home/tester/project",
+        &down.display().to_string(),
+    );
+    let done = transfers.wait_finished(&id).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.error);
+    assert_eq!(
+        std::fs::read(down.join("project").join("a.txt")).unwrap(),
+        b"alpha"
+    );
+    assert!(down.join("project").join("empty").is_dir());
+
+    // 끝난 항목 지우기
+    transfers.clear(None);
+    assert!(transfers.list().is_empty());
+}
+
+#[tokio::test]
+async fn conflicts_are_asked_and_can_resume() {
+    let f = connect().await;
+    let sftp = f.manager.sftp(&f.id).await.unwrap();
+    let (transfers, _) = manager();
+    let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let file = f.local.join("data.bin");
+    std::fs::write(&file, &data).unwrap();
+    let target = server_path(&f.root, "/home/tester/data.bin");
+
+    // 받는 쪽에 앞부분만 있다 → 이어 보낼 수 있다.
+    std::fs::write(&target, &data[..100_000]).unwrap();
+    let id = transfers.upload(
+        "pane",
+        sftp.clone(),
+        &file.display().to_string(),
+        "/home/tester",
+    );
+    let asked = transfers.wait_state(&id, TransferState::Conflict).await;
+    let conflict = asked.conflict.unwrap();
+    assert_eq!(conflict.path, "/home/tester/data.bin");
+    assert_eq!(
+        (conflict.source_size, conflict.target_size),
+        (300_000, 100_000)
+    );
+    assert!(conflict.can_resume);
+    transfers.resolve(&id, Resolution::Resume, false).unwrap();
+    let done = transfers.wait_finished(&id).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.error);
+    assert_eq!(std::fs::read(&target).unwrap(), data);
+
+    // 이름 바꿔 저장: 원래 파일은 그대로, "data (1).bin"이 생긴다.
+    let id = transfers.upload(
+        "pane",
+        sftp.clone(),
+        &file.display().to_string(),
+        "/home/tester",
+    );
+    transfers.wait_state(&id, TransferState::Conflict).await;
+    transfers.resolve(&id, Resolution::Rename, false).unwrap();
+    assert_eq!(
+        transfers.wait_finished(&id).await.state,
+        TransferState::Done
+    );
+    assert_eq!(
+        std::fs::read(server_path(&f.root, "/home/tester/data (1).bin")).unwrap(),
+        data
+    );
+
+    // "모두 적용"으로 건너뛰기를 고르면 같은 큐의 다음 충돌은 묻지 않는다.
+    let id = transfers.upload(
+        "pane",
+        sftp.clone(),
+        &file.display().to_string(),
+        "/home/tester",
+    );
+    let second = transfers.upload(
+        "pane",
+        sftp.clone(),
+        &file.display().to_string(),
+        "/home/tester",
+    );
+    transfers.wait_state(&id, TransferState::Conflict).await;
+    transfers.resolve(&id, Resolution::Skip, true).unwrap();
+    // 두 번째가 이미 물어보는 중이었으면 같은 답을 준다.
+    if transfers
+        .list()
+        .iter()
+        .any(|t| t.id == second && t.state == TransferState::Conflict)
+    {
+        transfers.resolve(&second, Resolution::Skip, false).unwrap();
+    }
+    assert_eq!(
+        transfers.wait_finished(&id).await.state,
+        TransferState::Done
+    );
+    assert_eq!(
+        transfers.wait_finished(&second).await.state,
+        TransferState::Done
+    );
+
+    // 묻는 중에 취소하면 끝난다.
+    let id = transfers.upload(
+        "pane",
+        sftp.clone(),
+        &file.display().to_string(),
+        "/home/tester",
+    );
+    transfers.wait_state(&id, TransferState::Conflict).await;
+    transfers.cancel(&id).unwrap();
+    assert_eq!(
+        transfers.wait_finished(&id).await.state,
+        TransferState::Cancelled
+    );
+}
+
+#[tokio::test]
+async fn cancelled_download_resumes_on_retry() {
+    let f = connect().await;
+    let sftp = f.manager.sftp(&f.id).await.unwrap();
+    let (transfers, _) = manager();
+    let data: Vec<u8> = (0..6_000_000u32).map(|i| (i % 253) as u8).collect();
+    std::fs::write(server_path(&f.root, "/home/tester/big.bin"), &data).unwrap();
+
+    let id = transfers.download(
+        "pane",
+        sftp.clone(),
+        "/home/tester/big.bin",
+        &f.local.display().to_string(),
+    );
+    // 조금 받은 뒤 취소한다.
+    loop {
+        let info = transfers.list().into_iter().find(|t| t.id == id).unwrap();
+        if info.done_bytes > 0 || info.state == TransferState::Done {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    transfers.cancel(&id).unwrap();
+    let cancelled = transfers.wait_finished(&id).await;
+    let local = f.local.join("big.bin");
+    if cancelled.state == TransferState::Cancelled {
+        assert!(std::fs::metadata(&local).unwrap().len() < data.len() as u64);
+        // 다시 시도하면 받은 만큼은 이어 받는다.
+        transfers.retry(&id, sftp.clone()).unwrap();
+        let done = transfers.wait_finished(&id).await;
+        assert_eq!(done.state, TransferState::Done, "{:?}", done.error);
+    }
+    assert_eq!(std::fs::read(&local).unwrap(), data);
+}

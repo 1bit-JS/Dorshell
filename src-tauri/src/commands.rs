@@ -11,6 +11,8 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use crate::keys::manage::{self, ImportResult, KeyInfo};
 use crate::keys::{self, KeyType};
 
+use crate::sftp::transfer::{Resolution, TransferInfo, TransferManager};
+use crate::sftp::{Listing, local, remote};
 use crate::ssh::known_hosts::{self, KnownHost};
 use crate::ssh::{self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target};
 use crate::storage::{SavedSession, Store, VaultStatus};
@@ -375,4 +377,178 @@ pub fn known_hosts_remove(
     algorithm: String,
 ) -> CmdResult<bool> {
     known_hosts::remove(&ssh.known_hosts().app, &host, port, &algorithm).map_err(to_message)
+}
+
+// ---- 파일 브라우저 ----
+
+/// 내 PC 쪽 작업은 느린 드라이브(네트워크 등)에서 화면이 멈추지 않도록 따로 돌린다.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn sftp_list(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+    path: String,
+) -> CmdResult<Listing> {
+    let list = async {
+        let sftp = ssh.sftp(&conn_id).await?;
+        remote::list(&sftp, &path).await
+    };
+    list.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn sftp_mkdir(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+    path: String,
+) -> CmdResult<()> {
+    let mkdir = async { remote::mkdir(&*ssh.sftp(&conn_id).await?, &path).await };
+    mkdir.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn sftp_rename(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+    from: String,
+    to: String,
+) -> CmdResult<()> {
+    let rename = async { remote::rename(&*ssh.sftp(&conn_id).await?, &from, &to).await };
+    rename.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn sftp_remove(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+    paths: Vec<String>,
+) -> CmdResult<()> {
+    let remove = async {
+        let sftp = ssh.sftp(&conn_id).await?;
+        for path in &paths {
+            remote::remove(&sftp, path).await?;
+        }
+        anyhow::Ok(())
+    };
+    remove.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn sftp_chmod(
+    ssh: State<'_, SshManager>,
+    conn_id: String,
+    path: String,
+    mode: u32,
+) -> CmdResult<()> {
+    let chmod = async { remote::chmod(&*ssh.sftp(&conn_id).await?, &path, mode).await };
+    chmod.await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn local_list(path: String) -> CmdResult<Listing> {
+    blocking(move || local::list(&path)).await
+}
+
+#[tauri::command]
+pub fn local_home() -> String {
+    local::home()
+}
+
+#[tauri::command]
+pub async fn local_mkdir(path: String) -> CmdResult<()> {
+    blocking(move || local::mkdir(&path)).await
+}
+
+#[tauri::command]
+pub async fn local_rename(from: String, to: String) -> CmdResult<()> {
+    blocking(move || local::rename(&from, &to)).await
+}
+
+#[tauri::command]
+pub async fn local_remove(paths: Vec<String>) -> CmdResult<()> {
+    blocking(move || paths.iter().try_for_each(|p| local::remove(p))).await
+}
+
+#[tauri::command]
+pub fn local_reveal(path: String) -> CmdResult<()> {
+    local::reveal(&path).map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn transfer_upload(
+    ssh: State<'_, SshManager>,
+    transfers: State<'_, TransferManager>,
+    conn_id: String,
+    owner: String,
+    local_paths: Vec<String>,
+    remote_dir: String,
+) -> CmdResult<Vec<String>> {
+    let sftp = ssh.sftp(&conn_id).await.map_err(to_message)?;
+    Ok(local_paths
+        .iter()
+        .map(|p| transfers.upload(&owner, sftp.clone(), p, &remote_dir))
+        .collect())
+}
+
+#[tauri::command]
+pub async fn transfer_download(
+    ssh: State<'_, SshManager>,
+    transfers: State<'_, TransferManager>,
+    conn_id: String,
+    owner: String,
+    remote_paths: Vec<String>,
+    local_dir: String,
+) -> CmdResult<Vec<String>> {
+    let sftp = ssh.sftp(&conn_id).await.map_err(to_message)?;
+    Ok(remote_paths
+        .iter()
+        .map(|p| transfers.download(&owner, sftp.clone(), p, &local_dir))
+        .collect())
+}
+
+#[tauri::command]
+pub fn transfer_list(transfers: State<'_, TransferManager>) -> Vec<TransferInfo> {
+    transfers.list()
+}
+
+#[tauri::command]
+pub fn transfer_cancel(transfers: State<'_, TransferManager>, id: String) -> CmdResult<()> {
+    transfers.cancel(&id).map_err(to_message)
+}
+
+/// 실패·취소한 전송을 다시 시작한다. `conn_id`는 그 창의 지금 연결 (다시 연결했을 수 있다).
+#[tauri::command]
+pub async fn transfer_retry(
+    ssh: State<'_, SshManager>,
+    transfers: State<'_, TransferManager>,
+    id: String,
+    conn_id: String,
+) -> CmdResult<()> {
+    let sftp = ssh.sftp(&conn_id).await.map_err(to_message)?;
+    transfers.retry(&id, sftp).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn transfer_resolve(
+    transfers: State<'_, TransferManager>,
+    id: String,
+    resolution: Resolution,
+    apply_all: bool,
+) -> CmdResult<()> {
+    transfers
+        .resolve(&id, resolution, apply_all)
+        .map_err(to_message)
+}
+
+#[tauri::command]
+pub fn transfer_clear(transfers: State<'_, TransferManager>, ids: Option<Vec<String>>) {
+    transfers.clear(ids);
 }

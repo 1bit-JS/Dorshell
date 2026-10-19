@@ -5,13 +5,14 @@ mod host_key;
 pub mod known_hosts;
 
 #[cfg(test)]
-mod connect_tests;
+pub(crate) mod connect_tests;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use russh::{ChannelMsg, Disconnect};
+use russh_sftp::client::SftpSession;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::mpsc;
@@ -89,8 +90,17 @@ async fn run_on(session: &connect::Session, script: &str) -> anyhow::Result<Scri
         })
 }
 
+/// 열려 있는 셸 세션 하나.
+struct Entry {
+    tx: mpsc::UnboundedSender<Command>,
+    /// 같은 연결로 SFTP 채널을 열 때 쓴다.
+    handle: Arc<connect::Session>,
+    /// 처음 파일 목록을 볼 때 연다. 셸 세션이 끝나면 같이 사라진다.
+    sftp: tokio::sync::Mutex<Option<Arc<SftpSession>>>,
+}
+
 pub struct SshManager {
-    sessions: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Command>>>>,
+    sessions: Arc<Mutex<HashMap<String, Arc<Entry>>>>,
     known_hosts: KnownHostsFiles,
 }
 
@@ -125,7 +135,15 @@ impl SshManager {
 
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, mut rx) = mpsc::unbounded_channel();
-        self.sessions.lock().unwrap().insert(id.clone(), tx);
+        let session = Arc::new(session);
+        self.sessions.lock().unwrap().insert(
+            id.clone(),
+            Arc::new(Entry {
+                tx,
+                handle: session.clone(),
+                sftp: tokio::sync::Mutex::new(None),
+            }),
+        );
 
         let sessions = self.sessions.clone();
         let session_id = id.clone();
@@ -207,7 +225,37 @@ impl SshManager {
 
     fn send(&self, id: &str, cmd: Command) -> anyhow::Result<()> {
         let sessions = self.sessions.lock().unwrap();
-        let tx = sessions.get(id).context("세션이 존재하지 않습니다")?;
-        tx.send(cmd).ok().context("세션이 이미 종료되었습니다")
+        let entry = sessions.get(id).context("세션이 존재하지 않습니다")?;
+        entry
+            .tx
+            .send(cmd)
+            .ok()
+            .context("세션이 이미 종료되었습니다")
+    }
+
+    /// 이 셸 세션과 같은 연결로 연 SFTP 세션. 처음 부르면 연다.
+    pub async fn sftp(&self, id: &str) -> anyhow::Result<Arc<SftpSession>> {
+        let entry = self
+            .sessions
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .context("연결이 끊긴 창입니다. 다시 연결한 뒤 시도하세요.")?;
+        let mut sftp = entry.sftp.lock().await;
+        if let Some(sftp) = sftp.as_ref() {
+            return Ok(sftp.clone());
+        }
+        let channel = entry.handle.channel_open_session().await?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .context("SFTP를 열 수 없습니다")?;
+        let session = SftpSession::new(channel.into_stream())
+            .await
+            .context("서버가 SFTP를 지원하지 않습니다")?;
+        let session = Arc::new(session);
+        *sftp = Some(session.clone());
+        Ok(session)
     }
 }

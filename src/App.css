@@ -1494,3 +1494,655 @@ code {
   flex-shrink: 0;
   gap: 6px;
 }
+
+/* ---- 파일 패널 ---- */
+.tab-action.on.files {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.file-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 180px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+.file-panel-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px 2px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  cursor: ns-resize;
+  user-select: none;
+}
+
+.file-panel-bar .hint {
+  flex: 1;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-panel-title {
+  font-weight: 600;
+}
+
+.file-panel-bar .pane-close {
+  cursor: pointer;
+}
+
+.file-panel-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.file-browsers {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.file-browser {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--border);
+}
+
+.file-browser.drop-active {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+}
+
+.file-browser-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 2px;
+  min-width: 0;
+}
+
+.file-browser-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-side-badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.file-side-badge.local {
+  color: var(--muted);
+  background: var(--panel);
+}
+
+.file-side-badge.remote {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.file-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.file-tool {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-radius: 4px;
+}
+
+.file-tool:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--border);
+}
+
+.file-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.file-tool.on {
+  color: var(--accent);
+}
+
+.file-path {
+  flex: 1;
+  min-width: 60px;
+  margin: 0 4px;
+}
+
+.file-path input {
+  width: 100%;
+  padding: 3px 8px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+.file-header,
+.file-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 76px 128px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.file-header.remote,
+.file-row.remote {
+  grid-template-columns: minmax(120px, 1fr) 76px 128px 82px;
+}
+
+.file-header {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.file-header .file-col {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+  text-align: left;
+}
+
+.file-header .file-col.sorted {
+  color: var(--text);
+}
+
+.file-header .size,
+.file-row .size {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.sort-mark {
+  font-size: 8px;
+}
+
+.file-list {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  outline: none;
+  user-select: none;
+}
+
+.file-list:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.file-row {
+  height: 24px;
+  cursor: default;
+}
+
+.file-row:hover {
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.file-row.selected {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.file-list:focus .file-row.selected {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.file-row.hidden-file {
+  opacity: 0.6;
+}
+
+.file-row .file-col {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-row .name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.file-row .modified,
+.file-row .perms,
+.file-row .size {
+  color: var(--muted);
+}
+
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.file-icon.dir {
+  color: var(--warn);
+}
+
+.file-link {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.file-empty,
+.file-placeholder {
+  padding: 24px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.file-placeholder {
+  flex: 1;
+}
+
+.file-status {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.file-error {
+  overflow: hidden;
+  color: var(--err);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-loading {
+  flex-shrink: 0;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 60;
+  padding: 4px 10px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* 전송 목록 */
+.transfer-list {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 320px;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.transfer-list-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.transfer-list ul {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.transfer-empty {
+  margin: 0;
+  padding: 12px;
+  line-height: 1.5;
+}
+
+.transfer-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.transfer-dir {
+  flex-shrink: 0;
+  width: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.transfer-dir.upload {
+  color: var(--accent);
+}
+
+.transfer-dir.download {
+  color: var(--ok);
+}
+
+.transfer-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.transfer-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.transfer-line > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.transfer-owner {
+  flex-shrink: 0;
+  max-width: 90px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-state {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.transfer-state.running {
+  color: var(--accent);
+}
+
+.transfer-state.conflict {
+  color: var(--warn);
+}
+
+.transfer-state.done {
+  color: var(--ok);
+}
+
+.transfer-state.failed {
+  color: var(--err);
+}
+
+.transfer-state.cancelled,
+.transfer-state.queued {
+  color: var(--muted);
+}
+
+.transfer-progress {
+  height: 4px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.transfer-progress div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s;
+}
+
+.transfer-item.done .transfer-progress div {
+  background: var(--ok);
+}
+
+.transfer-item.failed .transfer-progress div {
+  background: var(--err);
+}
+
+.transfer-error {
+  color: var(--err);
+}
+
+.transfer-current {
+  color: var(--muted);
+}
+
+.transfer-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.transfer-actions button {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.transfer-actions .transfer-remove {
+  padding: 0 6px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 14px;
+}
+
+.transfer-actions .transfer-remove:hover {
+  color: var(--text);
+}
+
+/* 파일 대화상자 */
+.delete-summary {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.delete-list {
+  max-height: 160px;
+  margin: 0;
+  padding: 6px 10px 6px 24px;
+  overflow-y: auto;
+  background: var(--bg);
+  border-radius: 4px;
+}
+
+.perm-table {
+  border-collapse: collapse;
+}
+
+.perm-table th,
+.perm-table td {
+  padding: 4px 14px 4px 0;
+  font-weight: normal;
+  text-align: center;
+}
+
+.perm-table tbody th {
+  color: var(--muted);
+  text-align: left;
+}
+
+.perm-octal {
+  align-items: flex-end;
+}
+
+.perm-octal input {
+  width: 70px;
+}
+
+.perm-preview {
+  padding-bottom: 8px;
+  color: var(--muted);
+}
+
+.conflict-dialog p {
+  margin: 0;
+}
+
+.conflict-path {
+  overflow-wrap: anywhere;
+}
+
+.conflict-table {
+  border-collapse: collapse;
+}
+
+.conflict-table th,
+.conflict-table td {
+  padding: 3px 16px 3px 0;
+  font-weight: normal;
+  text-align: left;
+}
+
+.conflict-table th {
+  color: var(--muted);
+}
+
+.conflict-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.conflict-buttons button {
+  margin: 0;
+  padding: 6px 12px;
+}
+
+/* "전송 취소"는 다른 선택지와 떨어뜨려 왼쪽에 둔다. */
+.conflict-buttons button:last-child {
+  order: -1;
+  margin-right: auto;
+}
+
+/* 경로 자동 완성 */
+.file-path {
+  position: relative;
+}
+
+.file-path input.no-match {
+  border-color: var(--err);
+}
+
+.path-candidates {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 40;
+  min-width: 100%;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+  list-style: none;
+}
+
+.path-candidates li {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.path-candidates li.active {
+  color: #fff;
+  background: var(--accent);
+}
+
+.path-candidates li.more {
+  color: var(--muted);
+  font-family: inherit;
+}
+
+.path-message {
+  padding: 6px 10px;
+  color: var(--text);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.path-candidates li.path-actions {
+  display: flex;
+  font-family: inherit;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.path-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 3px 8px;
+  color: var(--text);
+  background: var(--border);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.path-actions kbd {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+}

@@ -13,9 +13,10 @@ use tokio::net::{TcpListener, TcpStream};
 use super::connect::{Auth, Session, Target, connect};
 use super::host_key::{HostKeyIssue, IssueKind};
 use super::known_hosts::{self, KnownHostsFiles, Source};
+use crate::sftp::test_server::{LocalSftp, make_root};
 
 const USER: &str = "tester";
-const PASSWORD: &str = "pw";
+pub(crate) const PASSWORD: &str = "pw";
 const GREETING: &[u8] = b"hello from test server\r\n";
 
 fn fixture(name: &str) -> PathBuf {
@@ -39,7 +40,7 @@ fn host_public_key() -> PublicKey {
 }
 
 /// 이 포트들의 테스트 서버 호스트 키를 미리 신뢰해 둔 known_hosts.
-fn trusted(ports: &[u16]) -> KnownHostsFiles {
+pub(crate) fn trusted(ports: &[u16]) -> KnownHostsFiles {
     let files = temp_known_hosts();
     for &port in ports {
         known_hosts::trust(&files.app, "127.0.0.1", port, &host_public_key()).unwrap();
@@ -57,14 +58,33 @@ fn host_key_issue<T>(result: anyhow::Result<T>) -> HostKeyIssue {
     }
 }
 
-#[derive(Clone)]
 struct TestServer {
+    /// 열린 세션 채널. SFTP 서브시스템을 요청하면 꺼내서 SFTP 서버에 넘긴다.
+    /// 셸·exec로 쓰기로 하면 버린다 (아무도 읽지 않는 채널에 메시지가 쌓이지 않도록).
+    channels: HashMap<ChannelId, Channel<Msg>>,
+    /// SFTP 서버가 `/`로 보여 줄 로컬 폴더.
+    sftp_root: PathBuf,
+    sftp_modes: Arc<Mutex<HashMap<String, u32>>>,
     /// 서버 전체가 공유한다. 키 배포 스크립트가 여기에 키를 추가한다.
     authorized_keys: Arc<Mutex<Vec<PublicKey>>>,
     /// 셸(session) 채널. 터널 채널 데이터까지 에코하면 안 되므로 구분한다.
     shell_channels: HashSet<ChannelId>,
     /// `sh -s`로 연 채널과 지금까지 받은 표준 입력.
     exec_channels: HashMap<ChannelId, Vec<u8>>,
+}
+
+/// 연결마다 새 핸들러를 만든다. 열린 채널은 연결별이라 복사하지 않는다.
+impl Clone for TestServer {
+    fn clone(&self) -> Self {
+        Self {
+            channels: HashMap::new(),
+            sftp_root: self.sftp_root.clone(),
+            sftp_modes: self.sftp_modes.clone(),
+            authorized_keys: self.authorized_keys.clone(),
+            shell_channels: self.shell_channels.clone(),
+            exec_channels: self.exec_channels.clone(),
+        }
+    }
 }
 
 /// 실제 sh 대신, 키 배포·제거 스크립트에서 공개키를 꺼내 처리한다.
@@ -145,6 +165,7 @@ impl server::Handler for TestServer {
         _session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         self.shell_channels.insert(channel.id());
+        self.channels.insert(channel.id(), channel);
         reply.accept().await;
         Ok(())
     }
@@ -154,7 +175,26 @@ impl server::Handler for TestServer {
         channel: ChannelId,
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        self.channels.remove(&channel);
         session.data(channel, GREETING.to_vec())
+    }
+
+    async fn subsystem_request(
+        &mut self,
+        channel_id: ChannelId,
+        name: &str,
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        match self.channels.remove(&channel_id) {
+            Some(channel) if name == "sftp" => {
+                self.shell_channels.remove(&channel_id);
+                session.channel_success(channel_id)?;
+                let handler = LocalSftp::new(self.sftp_root.clone(), self.sftp_modes.clone());
+                russh_sftp::server::run(channel.into_stream(), handler).await;
+            }
+            _ => session.channel_failure(channel_id)?,
+        }
+        Ok(())
     }
 
     /// 셸 채널로 받은 입력을 그대로 돌려준다.
@@ -178,6 +218,7 @@ impl server::Handler for TestServer {
         data: &[u8],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        self.channels.remove(&channel);
         if data == b"sh -s" {
             self.shell_channels.remove(&channel);
             self.exec_channels.insert(channel, Vec::new());
@@ -228,10 +269,21 @@ impl server::Handler for TestServer {
 
 /// 테스트 서버를 빈 포트에 띄우고 포트를 반환한다.
 async fn spawn_server() -> u16 {
-    spawn_server_on(0).await
+    spawn_server_on(0, temp_sftp_root()).await
 }
 
-async fn spawn_server_on(port: u16) -> u16 {
+fn temp_sftp_root() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ssh-project-sftp-{}", uuid::Uuid::new_v4()));
+    make_root(&dir, false)
+}
+
+/// SFTP까지 쓰는 테스트용. (포트, SFTP 루트 폴더)
+pub(crate) async fn spawn_sftp_server() -> (u16, PathBuf) {
+    let root = temp_sftp_root();
+    (spawn_server_on(0, root.clone()).await, root)
+}
+
+async fn spawn_server_on(port: u16, sftp_root: PathBuf) -> u16 {
     let host_key = load_secret_key(fixture("host_ed25519"), None).unwrap();
     let rsa = load_secret_key(fixture("client_rsa.pem"), None).unwrap();
     let ed = load_secret_key(fixture("client_ed25519_enc"), Some("secret")).unwrap();
@@ -242,6 +294,9 @@ async fn spawn_server_on(port: u16) -> u16 {
         ])),
         shell_channels: HashSet::new(),
         exec_channels: HashMap::new(),
+        channels: HashMap::new(),
+        sftp_root,
+        sftp_modes: Arc::default(),
     };
     let config = Arc::new(server::Config {
         keys: vec![host_key],
@@ -265,7 +320,7 @@ async fn spawn_server_on(port: u16) -> u16 {
     port
 }
 
-fn target(port: u16, auth: Auth) -> Target {
+pub(crate) fn target(port: u16, auth: Auth) -> Target {
     Target {
         host: "127.0.0.1".into(),
         port,
@@ -274,7 +329,7 @@ fn target(port: u16, auth: Auth) -> Target {
     }
 }
 
-fn password(pw: &str) -> Auth {
+pub(crate) fn password(pw: &str) -> Auth {
     Auth::Password {
         password: pw.into(),
     }
@@ -572,7 +627,12 @@ async fn deployed_key_can_log_in() {
 #[ignore]
 async fn dev_server() {
     let port = std::env::var("DEV_SSH_PORT").map_or(2222, |p| p.parse().unwrap());
-    spawn_server_on(port).await;
+    let root = std::env::var_os("DEV_SFTP_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("ssh-project-dev-sftp"));
+    let seed = !root.exists();
+    spawn_server_on(port, make_root(&root, seed)).await;
     println!("dev SSH server listening on 127.0.0.1:{port}");
+    println!("SFTP root: {}", root.display());
     tokio::time::sleep(Duration::from_secs(30 * 60)).await;
 }

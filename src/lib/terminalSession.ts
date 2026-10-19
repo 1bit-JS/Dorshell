@@ -49,6 +49,11 @@ export class TerminalSession {
     this.fit();
   }
 
+  /** 지금 연결의 ID (백엔드 셸 세션). 연결되어 있지 않으면 `null`. 같은 연결로 SFTP를 연다. */
+  get connectionId() {
+    return this.id;
+  }
+
   /** 서버로 입력을 보낸다. 연결되어 있지 않으면 버린다. */
   send(data: string) {
     if (this.id) sshWrite(this.id, data).catch(() => {});

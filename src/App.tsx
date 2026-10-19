@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
-import { BroadcastIcon, KeyIcon, ShieldIcon } from "./components/common/icons";
+import { BroadcastIcon, FilesIcon, KeyIcon, ShieldIcon } from "./components/common/icons";
+import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { HostKeyDialog } from "./components/hostkeys/HostKeyDialog";
 import { KnownHostsManager } from "./components/hostkeys/KnownHostsManager";
 import { KeyManager } from "./components/keys/KeyManager";
@@ -122,6 +123,22 @@ type SecretsToStore = [string, string][];
 
 const STATUS_RANK = { connected: 2, connecting: 1, closed: 0 } as const;
 
+function readSetting(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSetting(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 저장하지 못해도 이번 실행 동안은 유지된다.
+  }
+}
+
 function address({ target, jump }: ConnectParams) {
   const main = `${target.username}@${target.host}:${target.port}`;
   return jump ? `${main} ← ${jump.username}@${jump.host}:${jump.port}` : main;
@@ -159,6 +176,9 @@ function App() {
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [keyManager, setKeyManager] = useState(false);
   const [hostKeyManager, setHostKeyManager] = useState(false);
+  /** 터미널 아래의 파일 패널 (내 PC / 서버 파일). 열림 여부와 높이는 기억해 둔다. */
+  const [filePanel, setFilePanel] = useState(() => readSetting("files.open") === "1");
+  const [filePanelHeight, setFilePanelHeight] = useState(() => Number(readSetting("files.height")) || 320);
   /** 확인을 기다리는 호스트 키. 여러 서버가 동시에 물으면 차례로 보여 준다. */
   const [hostKeyPrompts, setHostKeyPrompts] = useState<{ issue: HostKeyIssue; answer: (trust: boolean) => void }[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -450,6 +470,22 @@ function App() {
     focusPane(next.tabId, next.paneId);
   }
 
+  function toggleFilePanel(open = !filePanel) {
+    setFilePanel(open);
+    writeSetting("files.open", open ? "1" : "0");
+  }
+
+  function resizeFilePanel(height: number) {
+    setFilePanelHeight(height);
+    writeSetting("files.height", String(Math.round(height)));
+  }
+
+  /** 파일 패널에 넘길 창 정보. 연결이 없으면 `connId`가 `null`. */
+  function filePaneInfo(paneId: string): FilePaneInfo | null {
+    const p = panesRef.current[paneId];
+    return p ? { id: p.id, title: p.title, connId: p.status.state === "connected" ? p.session.connectionId : null } : null;
+  }
+
   function toggleBroadcast(tabId: string) {
     setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, broadcast: !t.broadcast, broadcastExcluded: [] } : t)));
   }
@@ -498,6 +534,8 @@ function App() {
       moveFocus(arrows[e.key]);
     } else if (only(true, true, false) && e.code === "KeyI" && activeTab && paneIds(activeTab.layout).length > 1) {
       toggleBroadcast(activeTab.id);
+    } else if (only(true, true, false) && e.code === "KeyF") {
+      toggleFilePanel();
     } else {
       return false;
     }
@@ -658,6 +696,15 @@ function App() {
       null,
       ...(several ? [{ label: "창 닫기", shortcut: "Ctrl+Shift+W", onSelect: () => closePane(paneId) }] : []),
       { label: "탭 닫기", onSelect: () => closeTab(tabId) },
+      null,
+      {
+        label: filePanel ? "파일 패널 닫기" : "파일 패널 열기",
+        shortcut: "Alt+Shift+F",
+        onSelect: () => {
+          focusPane(tabId, paneId);
+          toggleFilePanel();
+        },
+      },
     ];
   }
 
@@ -819,6 +866,15 @@ function App() {
                   >
                     <BroadcastIcon />
                   </button>
+                  <button
+                    type="button"
+                    className={`tab-action ${filePanel ? "on files" : ""}`}
+                    onClick={() => toggleFilePanel()}
+                    aria-pressed={filePanel}
+                    title={`파일 패널 ${filePanel ? "닫기" : "열기"} (Alt+Shift+F) · 이 창의 서버와 내 PC 사이 파일 전송`}
+                  >
+                    <FilesIcon />
+                  </button>
                   <span className="tab-action-separator" />
                   <button
                     type="button"
@@ -885,6 +941,15 @@ function App() {
             <p>열린 세션이 없습니다.</p>
             <p className="hint">왼쪽 목록에서 세션을 더블클릭하거나 "빠른 접속"을 누르세요.</p>
           </div>
+        )}
+        {filePanel && (
+          <FilePanel
+            pane={activePane ? filePaneInfo(activePane.id) : null}
+            paneInfo={filePaneInfo}
+            height={filePanelHeight}
+            onResize={resizeFilePanel}
+            onClose={() => toggleFilePanel(false)}
+          />
         )}
       </main>
 
