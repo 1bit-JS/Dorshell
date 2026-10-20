@@ -58,6 +58,7 @@ pub fn run() {
             commands::vault_set_remember,
             commands::vault_change_password,
             commands::vault_reset,
+            commands::vault_reveal_secret,
             commands::keys_list,
             commands::key_create,
             commands::key_import,
@@ -89,9 +90,13 @@ pub fn run() {
             commands::transfer_clear,
             commands::sftp_read_text,
             commands::sftp_write_text,
-            commands::shell_integration_status,
-            commands::shell_integration_install,
-            commands::shell_integration_remove,
+            commands::shell_integration_cleanup,
+            commands::commands_list,
+            commands::command_record,
+            commands::command_add,
+            commands::command_pin,
+            commands::command_delete,
+            commands::commands_clear,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

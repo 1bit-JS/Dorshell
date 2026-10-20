@@ -11,12 +11,12 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use crate::keys::manage::{self, ImportResult, KeyInfo};
 use crate::keys::{self, KeyType};
 
-use crate::sftp::text::{self, IntegrationStatus, SaveOptions, SaveResult, TextFile};
+use crate::sftp::text::{self, SaveOptions, SaveResult, TextFile};
 use crate::sftp::transfer::{Resolution, TransferInfo, TransferManager};
 use crate::sftp::{Listing, local, remote};
 use crate::ssh::known_hosts::{self, KnownHost};
 use crate::ssh::{self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target};
-use crate::storage::{SavedSession, Store, VaultStatus};
+use crate::storage::{CommandStat, SavedSession, Store, VaultStatus};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -590,29 +590,63 @@ pub async fn sftp_write_text(
     write.await.map_err(to_message)
 }
 
+/// 예전 방식으로 서버에 설치한 셸 연동 파일이 있으면 지운다. 지운 것의 목록.
 #[tauri::command]
-pub async fn shell_integration_status(
+pub async fn shell_integration_cleanup(
     ssh: State<'_, SshManager>,
     conn_id: String,
-) -> CmdResult<IntegrationStatus> {
-    let status = async { text::integration_status(&*ssh.sftp(&conn_id).await?).await };
-    status.await.map_err(to_message)
+) -> CmdResult<Vec<String>> {
+    let cleanup = async { text::remove_legacy_integration(&*ssh.sftp(&conn_id).await?).await };
+    cleanup.await.map_err(to_message)
+}
+
+// ---- 자주 쓰는 명령어 ----
+
+#[tauri::command]
+pub fn commands_list(store: State<'_, Store>) -> CmdResult<Vec<CommandStat>> {
+    store.list_commands().map_err(to_message)
+}
+
+/// 셸 연동이 알려 온 성공한 명령. 기록했으면 `true`.
+#[tauri::command]
+pub fn command_record(
+    store: State<'_, Store>,
+    command: String,
+    host: Option<String>,
+) -> CmdResult<bool> {
+    store
+        .record_command(&command, host.as_deref())
+        .map_err(to_message)
 }
 
 #[tauri::command]
-pub async fn shell_integration_install(
-    ssh: State<'_, SshManager>,
-    conn_id: String,
-) -> CmdResult<IntegrationStatus> {
-    let install = async { text::install_integration(&*ssh.sftp(&conn_id).await?).await };
-    install.await.map_err(to_message)
+pub fn command_add(store: State<'_, Store>, command: String) -> CmdResult<()> {
+    store.add_command(&command).map_err(to_message)
 }
 
 #[tauri::command]
-pub async fn shell_integration_remove(
-    ssh: State<'_, SshManager>,
-    conn_id: String,
-) -> CmdResult<IntegrationStatus> {
-    let remove = async { text::remove_integration(&*ssh.sftp(&conn_id).await?).await };
-    remove.await.map_err(to_message)
+pub fn command_pin(store: State<'_, Store>, command: String, pinned: bool) -> CmdResult<()> {
+    store.pin_command(&command, pinned).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn command_delete(store: State<'_, Store>, command: String) -> CmdResult<()> {
+    store.delete_command(&command).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn commands_clear(store: State<'_, Store>) -> CmdResult<()> {
+    store.clear_commands().map_err(to_message)
+}
+
+/// 저장된 비밀번호·패스프레이즈를 보여 준다. 마스터 비밀번호를 다시 확인한다.
+#[tauri::command]
+pub fn vault_reveal_secret(
+    store: State<'_, Store>,
+    session_id: String,
+    password: String,
+) -> CmdResult<Option<String>> {
+    store
+        .reveal_session_secret(&session_id, &password)
+        .map_err(to_message)
 }

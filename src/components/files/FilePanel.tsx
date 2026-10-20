@@ -4,7 +4,6 @@ import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef,
 
 import {
   type FileEntry,
-  type IntegrationStatus,
   type Listing,
   type Side,
   type TransferInfo,
@@ -12,8 +11,6 @@ import {
   clearTransfers,
   dirName,
   downloadFiles,
-  installIntegration,
-  integrationStatus,
   joinPath,
   listTransfers,
   localHome,
@@ -28,7 +25,6 @@ import {
   remoteMkdir,
   remoteRemove,
   remoteRename,
-  removeIntegration,
   resolveTransfer,
   retryTransfer,
   uploadFiles,
@@ -57,8 +53,6 @@ interface Props {
   height: number;
   onResize: (height: number) => void;
   onClose: () => void;
-  /** 그 창의 터미널에 입력을 보낸다 (셸 연동을 지금 창에 바로 적용할 때). */
-  onRunInTerminal: (paneId: string, command: string) => void;
 }
 
 interface SideState {
@@ -109,18 +103,19 @@ function dropTarget(x: number, y: number): { side: Side; dir: string | null } | 
   };
 }
 
-export function FilePanel({ pane, paneInfo, height, onResize, onClose, onRunInTerminal }: Props) {
+export function FilePanel({
+  pane,
+  paneInfo,
+  height,
+  onResize,
+  onClose,
+}: Props) {
   const [local, setLocal] = useState<SideState>(emptySide);
   const [remote, setRemote] = useState<SideState>(emptySide);
   const [home, setHome] = useState("");
   const [showHidden, setShowHidden] = useState(() => loadFlag(HIDDEN_KEY, false));
   /** 터미널에서 cd 하면 서버 목록도 그 폴더로 따라간다 (셸 연동이 있는 서버). */
   const [follow, setFollow] = useState(() => loadFlag(FOLLOW_KEY, true));
-  /** 연결별 셸 연동 설치 상태. */
-  const [integration, setIntegration] = useState<Record<string, IntegrationStatus | "loading" | "error">>({});
-  const [integrationBusy, setIntegrationBusy] = useState(false);
-  /** "지금 창에 적용"을 보낸 창 ID. 시간 안에 응답이 없으면 `창ID:timeout`. */
-  const [applyWaiting, setApplyWaiting] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<TransferInfo[]>([]);
   const transfersRef = useRef(transfers);
   transfersRef.current = transfers;
@@ -191,77 +186,22 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose, onRunInTe
     loadRemote(paneId, connId, cwd);
   }, [follow, paneId, connId, cwd, loadRemote]);
 
-  // 따라가기를 켰는데 터미널 위치를 모르면, 이 서버에 셸 연동이 있는지 알아본다.
-  useEffect(() => {
-    if (!follow || !connId || cwd || integration[connId]) return;
-    setIntegration((m) => ({ ...m, [connId]: "loading" }));
-    integrationStatus(connId).then(
-      (status) => setIntegration((m) => ({ ...m, [connId]: status })),
-      () => setIntegration((m) => ({ ...m, [connId]: "error" })),
-    );
-  }, [follow, connId, cwd, integration]);
-
   function toggleFollow() {
     const next = !follow;
     setFollow(next);
     saveFlag(FOLLOW_KEY, next);
   }
 
-  async function changeIntegration(install: boolean) {
-    if (!connId || !pane) return;
-    setIntegrationBusy(true);
-    try {
-      const status = await (install ? installIntegration(connId) : removeIntegration(connId));
-      setIntegration((m) => ({ ...m, [connId]: status }));
-      if (install) applyIntegration(status);
-    } catch (e) {
-      setError("remote", String(e));
-    } finally {
-      setIntegrationBusy(false);
-    }
-  }
-
-  /** 설치한 스크립트를 지금 창의 셸에서 읽게 한다. 앞의 공백은 셸 기록에 남지 않게 한다 (HISTCONTROL=ignorespace). */
-  function applyIntegration(status: IntegrationStatus) {
-    if (!pane) return;
-    onRunInTerminal(pane.id, ` ${status.applyCommand}\r`);
-    // 몇 초 안에 셸이 위치를 알려 오지 않으면 안내를 바꾼다.
-    const paneId = pane.id;
-    setApplyWaiting(paneId);
-    setTimeout(() => setApplyWaiting((w) => (w === paneId ? `${paneId}:timeout` : w)), 4000);
-  }
-
-  const status = connId ? integration[connId] : undefined;
+  // 셸 연동은 접속할 때 저절로 들어간다 (bash·zsh). 한참 지나도 위치 신호가 없으면 그 셸은 따라갈 수 없다.
+  const [cwdMissing, setCwdMissing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!connId || cwd) return;
+    const timer = setTimeout(() => setCwdMissing(connId), 12000);
+    return () => clearTimeout(timer);
+  }, [connId, cwd]);
   const followNotice =
-    follow && connId && !cwd && status && status !== "loading" ? (
-      status === "error" ? null : status.installedIn.length === 0 ? (
-        <>
-          <span>터미널 cd를 따라가려면 서버에 셸 연동이 필요합니다.</span>
-          <button type="button" onClick={() => changeIntegration(true)} disabled={integrationBusy}>
-            셸 연동 켜기
-          </button>
-          <button type="button" className="secondary" onClick={toggleFollow}>
-            따라가지 않기
-          </button>
-        </>
-      ) : (
-        <>
-          <span>
-            {applyWaiting === `${pane?.id}:timeout`
-              ? "적용 명령을 보냈지만 셸에서 위치 신호가 오지 않았습니다. 셸 프롬프트가 떠 있을 때 다시 누르거나 창을 다시 연결해 보세요. (bash·zsh만 지원)"
-              : applyWaiting === pane?.id
-                ? "셸에 적용하는 중..."
-                : `셸 연동은 설치되어 있지만(${status.installedIn.join(", ")}) 이 창의 셸에는 아직 적용되지 않았습니다.`}
-          </span>
-          <button
-            type="button"
-            onClick={() => applyIntegration(status)}
-            title={`터미널에 "${status.applyCommand}"을(를) 입력합니다. 셸 프롬프트가 떠 있을 때 누르세요.`}
-          >
-            지금 창에 적용
-          </button>
-        </>
-      )
+    follow && connId && !cwd && cwdMissing === connId ? (
+      <span>이 창의 셸은 위치를 알려 주지 않아 따라갈 수 없습니다. (bash·zsh에서만 따라갑니다)</span>
     ) : null;
 
   // 전송 목록: 처음 한 번 읽고, 이후에는 바뀔 때마다 알림을 받는다.
@@ -617,9 +557,6 @@ export function FilePanel({ pane, paneInfo, height, onResize, onClose, onRunInTe
               connId
                 ? [
                     ...(cwd ? [{ label: "터미널 위치로 이동", onSelect: () => pane && loadRemote(pane.id, connId, cwd) }] : []),
-                    status && status !== "loading" && status !== "error" && status.installedIn.length > 0
-                      ? { label: "셸 연동 제거", onSelect: () => changeIntegration(false) }
-                      : { label: "셸 연동 켜기 (cd 따라가기)", onSelect: () => changeIntegration(true) },
                   ]
                 : undefined
             }

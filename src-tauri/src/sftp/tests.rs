@@ -356,7 +356,7 @@ async fn cancelled_download_resumes_on_retry() {
 }
 
 #[tokio::test]
-async fn edit_text_files_and_install_shell_integration() {
+async fn edit_text_files_and_remove_legacy_shell_integration() {
     use super::text::{self, SaveOptions, SaveResult};
     let f = connect().await;
     let sftp = f.manager.sftp(&f.id).await.unwrap();
@@ -427,49 +427,47 @@ async fn edit_text_files_and_install_shell_integration() {
     std::fs::write(server_path(&f.root, "/home/tester/bin.dat"), [0u8, 1, 2]).unwrap();
     assert!(text::read(&sftp, "/home/tester/bin.dat").await.is_err());
 
-    // 셸 연동: .bashrc가 없으면 만들고, 두 번 설치해도 한 줄만 들어간다. 지우면 원래대로.
+    // 예전 셸 연동: 설정 파일의 연동 줄과 스크립트, 빈 폴더를 지운다. 다른 줄은 그대로.
+    let rc_line = "[ -f ~/.ssh-project/shell-integration.sh ] && . ~/.ssh-project/shell-integration.sh  # ssh-project shell integration";
     std::fs::write(
         server_path(&f.root, "/home/tester/.bashrc"),
-        "alias ll='ls -l'",
+        format!("alias ll='ls -l'\n{rc_line}\n"),
     )
     .unwrap();
-    assert!(
-        text::integration_status(&sftp)
-            .await
-            .unwrap()
-            .installed_in
-            .is_empty()
-    );
-    // 로그인 설정이 .bash_profile뿐이고 .bashrc를 불러오지 않는 서버: 둘 다에 넣는다.
     std::fs::write(
         server_path(&f.root, "/home/tester/.bash_profile"),
-        "export PATH=$HOME/bin:$PATH\n",
+        format!("export PATH=$HOME/bin:$PATH\n{rc_line}\n"),
     )
     .unwrap();
-    text::install_integration(&sftp).await.unwrap();
-    let status = text::install_integration(&sftp).await.unwrap();
-    assert_eq!(status.installed_in, [".bashrc", ".bash_profile"]);
-    let profile =
-        std::fs::read_to_string(server_path(&f.root, "/home/tester/.bash_profile")).unwrap();
+    std::fs::create_dir_all(server_path(&f.root, "/home/tester/.ssh-project")).unwrap();
+    std::fs::write(
+        server_path(&f.root, "/home/tester/.ssh-project/shell-integration.sh"),
+        "# old\n",
+    )
+    .unwrap();
+    let removed = text::remove_legacy_integration(&sftp).await.unwrap();
     assert_eq!(
-        profile.matches("ssh-project shell integration").count(),
-        1,
-        "{profile}"
+        removed,
+        [
+            ".bashrc",
+            ".bash_profile",
+            ".ssh-project/shell-integration.sh"
+        ]
     );
-    // 로그인 설정이 있으니 .profile은 만들지 않는다.
-    assert!(!server_path(&f.root, "/home/tester/.profile").exists());
-    let rc = std::fs::read_to_string(server_path(&f.root, "/home/tester/.bashrc")).unwrap();
-    assert_eq!(
-        rc.matches("ssh-project shell integration").count(),
-        1,
-        "{rc}"
-    );
-    assert!(rc.starts_with("alias ll='ls -l'\n"), "{rc}");
-    assert!(server_path(&f.root, "/home/tester/.ssh-project/shell-integration.sh").exists());
-    let status = text::remove_integration(&sftp).await.unwrap();
-    assert!(status.installed_in.is_empty());
     assert_eq!(
         std::fs::read_to_string(server_path(&f.root, "/home/tester/.bashrc")).unwrap(),
         "alias ll='ls -l'\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(server_path(&f.root, "/home/tester/.bash_profile")).unwrap(),
+        "export PATH=$HOME/bin:$PATH\n"
+    );
+    assert!(!server_path(&f.root, "/home/tester/.ssh-project").exists());
+    // 없으면 아무것도 하지 않는다.
+    assert!(
+        text::remove_legacy_integration(&sftp)
+            .await
+            .unwrap()
+            .is_empty()
     );
 }

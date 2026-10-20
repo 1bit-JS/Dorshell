@@ -36,3 +36,7 @@ export const getSessionSecret = (id: string) => invoke<string | null>("session_s
 /** `null`이면 지운다. 저장할 때는 저장소 잠금이 풀려 있어야 한다. */
 export const setSessionSecret = (id: string, secret: string | null) =>
   invoke<void>("session_secret_set", { id, secret });
+
+/** 저장된 비밀 정보를 사용자에게 보여 줄 때. 잠금이 풀려 있어도 마스터 비밀번호를 다시 확인한다. */
+export const revealSessionSecret = (sessionId: string, password: string) =>
+  invoke<string | null>("vault_reveal_secret", { sessionId, password });

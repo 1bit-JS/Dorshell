@@ -171,11 +171,5 @@ export const writeText = (
 
 // ---- 셸 연동 (터미널 cd 따라가기) ----
 
-export interface IntegrationStatus {
-  installedIn: string[];
-  applyCommand: string;
-}
-
-export const integrationStatus = (connId: string) => invoke<IntegrationStatus>("shell_integration_status", { connId });
-export const installIntegration = (connId: string) => invoke<IntegrationStatus>("shell_integration_install", { connId });
-export const removeIntegration = (connId: string) => invoke<IntegrationStatus>("shell_integration_remove", { connId });
+/** 예전 방식으로 서버에 설치한 셸 연동 파일이 있으면 지운다. 지운 것의 목록 (없으면 빈 목록). */
+export const cleanupIntegration = (connId: string) => invoke<string[]>("shell_integration_cleanup", { connId });

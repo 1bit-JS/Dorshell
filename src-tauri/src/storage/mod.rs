@@ -2,6 +2,7 @@
 //!
 //! 비밀번호·패스프레이즈는 사용자가 원할 때만 마스터 비밀번호로 암호화해 저장한다 ([`vault`]).
 
+mod commands;
 mod keys;
 mod os_protect;
 mod sessions;
@@ -14,6 +15,7 @@ use anyhow::Context;
 use rusqlite::Connection;
 use zeroize::Zeroizing;
 
+pub use commands::CommandStat;
 pub use keys::{KeyDeployment, KeyRecord};
 pub use sessions::SavedSession;
 pub use vault::VaultStatus;
@@ -65,6 +67,14 @@ const MIGRATIONS: &[&str] = &[
         session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
         deployed_at INTEGER NOT NULL,
         PRIMARY KEY (key_id, session_id)
+    );",
+    // 5: 자주 쓰는 명령어. 셸 연동이 성공(종료 코드 0)한 명령만 알려 온다.
+    "CREATE TABLE commands (
+        command      TEXT PRIMARY KEY,
+        count        INTEGER NOT NULL,
+        last_used_at INTEGER NOT NULL,
+        pinned       INTEGER NOT NULL DEFAULT 0,
+        last_host    TEXT
     );",
 ];
 

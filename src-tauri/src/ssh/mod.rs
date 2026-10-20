@@ -3,6 +3,7 @@
 mod connect;
 mod host_key;
 pub mod known_hosts;
+mod shell_integration;
 
 #[cfg(test)]
 pub(crate) mod connect_tests;
@@ -21,6 +22,7 @@ use connect::Connected;
 pub use connect::{Target, key_needs_passphrase};
 pub use host_key::HostKeyIssue;
 use known_hosts::KnownHostsFiles;
+use shell_integration::{Action, Boot};
 
 /// 셸 세션 태스크로 보내는 명령.
 enum Command {
@@ -56,6 +58,8 @@ pub struct ScriptOutput {
 }
 
 const SCRIPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// 로그인 셸을 알아보는 데 이보다 오래 걸리면 셸 연동 없이 연다.
+const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 async fn run_on(session: &connect::Session, script: &str) -> anyhow::Result<ScriptOutput> {
     let mut channel = session.channel_open_session().await?;
@@ -127,6 +131,12 @@ impl SshManager {
         let Connected { session, jump } =
             connect::connect(&params.target, params.jump.as_ref(), &self.known_hosts).await?;
 
+        // 로그인 셸이 bash·zsh면 첫 프롬프트에서 셸 연동 코드를 넣는다 (서버에는 아무것도 남기지 않는다).
+        let integrate =
+            tokio::time::timeout(PROBE_TIMEOUT, run_on(&session, shell_integration::PROBE))
+                .await
+                .is_ok_and(|out| out.is_ok_and(|out| shell_integration::probe_ok(&out.stdout)));
+
         let mut channel = session.channel_open_session().await?;
         channel
             .request_pty(false, "xterm-256color", params.cols, params.rows, 0, 0, &[])
@@ -150,11 +160,27 @@ impl SshManager {
         tokio::spawn(async move {
             let mut exit_status = None;
             let mut error = None;
+            let mut boot = if integrate {
+                Boot::new(std::time::Instant::now())
+            } else {
+                Boot::done()
+            };
+            // 연동 코드를 넣는 동안 사용자가 친 키. 끝나면 보낸다.
+            let mut held: Vec<u8> = Vec::new();
             loop {
+                let deadline = boot.deadline();
+                let timer = async {
+                    match deadline {
+                        Some(at) => tokio::time::sleep_until(at.into()).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                let mut send: Option<Vec<u8>> = None;
                 tokio::select! {
                     msg = channel.wait() => match msg {
                         Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
-                            if on_data.send(InvokeResponseBody::Raw(data.to_vec())).is_err() {
+                            let shown = boot.on_output(&data, std::time::Instant::now());
+                            if !shown.is_empty() && on_data.send(InvokeResponseBody::Raw(shown)).is_err() {
                                 break;
                             }
                         }
@@ -162,8 +188,21 @@ impl SshManager {
                         Some(ChannelMsg::Eof | ChannelMsg::Close) | None => break,
                         Some(_) => {}
                     },
+                    () = timer => match boot.on_timer(std::time::Instant::now()) {
+                        Some(Action::Send(line)) => send = Some(line),
+                        Some(Action::Flush(shown)) => {
+                            if !shown.is_empty() && on_data.send(InvokeResponseBody::Raw(shown)).is_err() {
+                                break;
+                            }
+                        }
+                        Some(Action::GiveUp) | None => {}
+                    },
                     cmd = rx.recv() => {
                         let result = match cmd {
+                            Some(Command::Input(bytes)) if boot.holds_input() => {
+                                held.extend_from_slice(&bytes);
+                                Ok(())
+                            }
                             Some(Command::Input(bytes)) => channel.data(&bytes[..]).await,
                             Some(Command::Resize { cols, rows }) => channel.window_change(cols, rows, 0, 0).await,
                             Some(Command::Close) | None => {
@@ -176,6 +215,21 @@ impl SshManager {
                             break;
                         }
                     }
+                }
+                if boot.is_done() && !held.is_empty() {
+                    send = Some(match send {
+                        Some(mut line) => {
+                            line.append(&mut held);
+                            line
+                        }
+                        None => std::mem::take(&mut held),
+                    });
+                }
+                if let Some(bytes) = send
+                    && let Err(e) = channel.data(&bytes[..]).await
+                {
+                    error = Some(e.to_string());
+                    break;
                 }
             }
 

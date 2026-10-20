@@ -1,4 +1,4 @@
-//! 원격 텍스트 파일 편집 (앱 안의 편집기)과 셸 연동 설치.
+//! 원격 텍스트 파일 편집 (앱 안의 편집기)과 예전 셸 연동 파일 정리.
 //!
 //! 터미널(nano, `cat <<EOF`)로 붙여 넣으면 자동 들여쓰기·변수 치환·CRLF 때문에 깨지기 쉬워서,
 //! 편집기 내용을 SFTP로 그대로 쓴다.
@@ -153,30 +153,12 @@ pub async fn write(
     })
 }
 
-// ---- 셸 연동: 터미널의 현재 폴더를 파일 패널이 알 수 있게 한다 ----
+// ---- 예전 셸 연동 정리 ----
+// 예전에는 `~/.ssh-project/shell-integration.sh`를 두고 셸 설정 파일에 읽는 줄을 더했다.
+// 지금은 접속할 때 셸 메모리에만 넣으므로(`ssh::shell_integration`), 남아 있는 것을 지운다.
 
-/// 서버에 두는 스크립트. 프롬프트가 뜰 때마다 OSC 7(`ESC ] 7 ; file://호스트/경로 ESC \`)로 현재 폴더를 알린다.
-/// Windows Terminal·VS Code도 같은 신호를 쓴다. 여러 번 불러도 한 번만 등록된다.
-pub const INTEGRATION_SCRIPT: &str = r#"# SSH Project shell integration: reports the current directory (OSC 7)
-# so the file panel can follow `cd`. Safe to delete; also remove the line in ~/.bashrc / ~/.zshrc.
-__ssh_project_osc7() { printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-}" "$PWD"; }
-if [ -n "${ZSH_VERSION:-}" ]; then
-  autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd __ssh_project_osc7
-elif [ -n "${BASH_VERSION:-}" ]; then
-  case ";${PROMPT_COMMAND:-};" in
-    *";__ssh_project_osc7;"*) ;;
-    *) PROMPT_COMMAND="__ssh_project_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
-  esac
-fi
-__ssh_project_osc7
-"#;
-
-pub const SCRIPT_DIR: &str = ".ssh-project";
-pub const SCRIPT_NAME: &str = "shell-integration.sh";
-/// 대화형 셸 설정(.bashrc, .zshrc)과 bash 로그인 설정.
-/// SSH 접속은 로그인 셸이라 `.bash_profile`이 있으면 그것만 읽고 `.profile`은 건너뛴다.
-/// 그 파일이 `.bashrc`를 불러오지 않는 서버도 있어서, 있는 파일에는 모두 넣는다.
-/// (스크립트는 여러 번 읽혀도 한 번만 등록된다.)
+const SCRIPT_DIR: &str = ".ssh-project";
+const SCRIPT_NAME: &str = "shell-integration.sh";
 const RC_FILES: [&str; 5] = [
     ".bashrc",
     ".zshrc",
@@ -184,132 +166,62 @@ const RC_FILES: [&str; 5] = [
     ".bash_login",
     ".profile",
 ];
-const LOGIN_FILES: [&str; 3] = [".bash_profile", ".bash_login", ".profile"];
 const MARKER: &str = "# ssh-project shell integration";
 
-/// 셸 설정 파일에 넣는 한 줄. 지금 창에 바로 적용할 때 터미널에 치는 명령도 같은 파일을 읽는다.
-pub fn source_line() -> String {
-    format!("[ -f ~/{SCRIPT_DIR}/{SCRIPT_NAME} ] && . ~/{SCRIPT_DIR}/{SCRIPT_NAME}  {MARKER}")
+/// 예전 버전이 셸 설정 파일에 넣은 줄인지. 그 버전이 쓴 표시와 스크립트 경로가 둘 다 있어야 한다.
+fn is_legacy_line(line: &[u8]) -> bool {
+    let has = |needle: &[u8]| line.windows(needle.len()).any(|w| w == needle);
+    has(MARKER.as_bytes()) && has(format!("{SCRIPT_DIR}/{SCRIPT_NAME}").as_bytes())
 }
 
-#[derive(Serialize, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct IntegrationStatus {
-    /// 연동 줄이 들어 있는 설정 파일 (`.bashrc` 등).
-    pub installed_in: Vec<String>,
-    /// 지금 창에 바로 적용할 때 터미널에 칠 명령.
-    pub apply_command: String,
+/// 그 줄만 뺀 내용. 다른 줄은 바이트 그대로 둔다 (인코딩·줄바꿈 형식·마지막 줄바꿈 유무 모두).
+/// 뺄 줄이 없으면 `None`.
+fn without_legacy_lines(data: &[u8]) -> Option<Vec<u8>> {
+    let lines: Vec<&[u8]> = data.split_inclusive(|&b| b == b'\n').collect();
+    let kept: Vec<&[u8]> = lines
+        .iter()
+        .copied()
+        .filter(|l| !is_legacy_line(l))
+        .collect();
+    (kept.len() != lines.len()).then(|| kept.concat())
 }
 
-async fn read_lossy(sftp: &SftpSession, path: &str) -> Option<String> {
-    sftp.read(path)
-        .await
-        .ok()
-        .map(|d| String::from_utf8_lossy(&d).into_owned())
-}
-
-async fn status_in(sftp: &SftpSession, home: &str) -> IntegrationStatus {
-    let mut installed_in = Vec::new();
-    for rc in RC_FILES {
-        if let Some(text) = read_lossy(sftp, &remote::join(home, rc)).await
-            && text.contains(MARKER)
-        {
-            installed_in.push(rc.to_string());
-        }
-    }
-    IntegrationStatus {
-        installed_in,
-        apply_command: format!(". ~/{SCRIPT_DIR}/{SCRIPT_NAME}"),
-    }
-}
-
-pub async fn integration_status(sftp: &SftpSession) -> anyhow::Result<IntegrationStatus> {
+/// 셸 설정 파일에서 예전 연동 줄을 빼고 스크립트와 (비었으면) 폴더를 지운다.
+/// 무엇을 지웠는지 돌려준다 (`.bashrc`, `.ssh-project/shell-integration.sh` 등). 없었으면 빈 목록.
+pub async fn remove_legacy_integration(sftp: &SftpSession) -> anyhow::Result<Vec<String>> {
     let home = remote::resolve(sftp, "~").await?;
-    Ok(status_in(sftp, &home).await)
-}
-
-/// 스크립트를 `~/.ssh-project/`에 두고, 있는 셸 설정 파일([`RC_FILES`])에 읽는 줄을 더한다.
-/// 대화형 설정이 하나도 없으면 `.bashrc`를, 로그인 설정이 하나도 없으면 `.profile`을 만든다.
-pub async fn install_integration(sftp: &SftpSession) -> anyhow::Result<IntegrationStatus> {
-    let home = remote::resolve(sftp, "~").await?;
-    let dir = remote::join(&home, SCRIPT_DIR);
-    remote::ensure_dir(sftp, &dir).await?;
-    let script = remote::join(&dir, SCRIPT_NAME);
-    let mut file = sftp
-        .create(script.as_str())
-        .await
-        .context("셸 연동 스크립트를 쓸 수 없습니다")?;
-    file.write_all(INTEGRATION_SCRIPT.as_bytes()).await?;
-    file.shutdown().await?;
-
-    let mut targets = Vec::new();
+    let mut removed = Vec::new();
     for rc in RC_FILES {
         let path = remote::join(&home, rc);
-        if let Some(text) = read_lossy(sftp, &path).await {
-            targets.push((path, text));
-        }
-    }
-    let exists = |name: &str| {
-        targets
-            .iter()
-            .any(|(p, _)| p.ends_with(&format!("/{name}")))
-    };
-    let missing_interactive = !exists(".bashrc") && !exists(".zshrc");
-    let missing_login = !LOGIN_FILES.iter().any(|f| exists(f));
-    if missing_interactive {
-        targets.push((remote::join(&home, ".bashrc"), String::new()));
-    }
-    if missing_login {
-        targets.push((remote::join(&home, ".profile"), String::new()));
-    }
-    for (path, text) in targets {
-        if text.contains(MARKER) {
-            continue;
-        }
-        let mut updated = text;
-        if !updated.is_empty() && !updated.ends_with('\n') {
-            updated.push('\n');
-        }
-        updated.push_str(&source_line());
-        updated.push('\n');
-        let mut file = sftp
-            .create(path.as_str())
-            .await
-            .with_context(|| format!("{path}에 쓸 수 없습니다"))?;
-        file.write_all(updated.as_bytes()).await?;
-        file.shutdown().await?;
-    }
-    Ok(status_in(sftp, &home).await)
-}
-
-/// 설정 파일에서 연동 줄을 빼고 스크립트를 지운다.
-pub async fn remove_integration(sftp: &SftpSession) -> anyhow::Result<IntegrationStatus> {
-    let home = remote::resolve(sftp, "~").await?;
-    for rc in RC_FILES {
-        let path = remote::join(&home, rc);
-        let Some(text) = read_lossy(sftp, &path).await else {
+        let Ok(data) = sftp.read(path.as_str()).await else {
             continue;
         };
-        if !text.contains(MARKER) {
+        let Some(updated) = without_legacy_lines(&data) else {
             continue;
-        }
-        let kept: Vec<&str> = text.lines().filter(|l| !l.contains(MARKER)).collect();
-        let mut updated = kept.join("\n");
-        if !updated.is_empty() {
-            updated.push('\n');
-        }
+        };
         let mut file = sftp
             .create(path.as_str())
             .await
             .with_context(|| format!("{path}에 쓸 수 없습니다"))?;
-        file.write_all(updated.as_bytes()).await?;
+        file.write_all(&updated).await?;
         file.shutdown().await?;
+        removed.push(rc.to_string());
     }
-    let script = remote::join(&remote::join(&home, SCRIPT_DIR), SCRIPT_NAME);
+    let dir = remote::join(&home, SCRIPT_DIR);
+    let script = remote::join(&dir, SCRIPT_NAME);
     if remote::stat(sftp, &script).await.is_some() {
         remote::remove(sftp, &script).await?;
+        removed.push(format!("{SCRIPT_DIR}/{SCRIPT_NAME}"));
     }
-    Ok(status_in(sftp, &home).await)
+    if remote::stat(sftp, &dir).await.is_some()
+        && sftp
+            .read_dir(dir.as_str())
+            .await
+            .is_ok_and(|d| d.count() == 0)
+    {
+        let _ = sftp.remove_dir(dir.as_str()).await;
+    }
+    Ok(removed)
 }
 
 #[cfg(test)]
@@ -329,6 +241,25 @@ mod tests {
         assert_eq!(encode("", false, false), b"");
     }
 
+    /// 예전 연동 줄만 빼고 나머지는 바이트 그대로 둔다 (EUC-KR 주석, CRLF, 마지막 줄바꿈 없음).
+    #[test]
+    fn legacy_lines_are_removed_byte_exactly() {
+        let line = b"[ -f ~/.ssh-project/shell-integration.sh ] && . ~/.ssh-project/shell-integration.sh  # ssh-project shell integration\n";
+        let mut data = b"# \xc7\xd1\xb1\xdb comment\r\nalias ll='ls -l'\r\n".to_vec();
+        data.extend_from_slice(line);
+        data.extend_from_slice(b"export A=1");
+        assert_eq!(
+            without_legacy_lines(&data).unwrap(),
+            b"# \xc7\xd1\xb1\xdb comment\r\nalias ll='ls -l'\r\nexport A=1"
+        );
+        // 표시만 있고 경로가 없는 줄, 연동 줄이 없는 파일은 건드리지 않는다.
+        assert_eq!(
+            without_legacy_lines(b"echo '# ssh-project shell integration'\n"),
+            None
+        );
+        assert_eq!(without_legacy_lines(b"alias ll='ls -l'\n"), None);
+    }
+
     #[test]
     fn binary_and_non_utf8_are_refused() {
         assert!(decode(b"ok\n".to_vec()).is_ok());
@@ -344,35 +275,5 @@ mod tests {
                 .to_string()
                 .contains("UTF-8")
         );
-    }
-
-    /// 실제 bash로 스크립트를 읽어 OSC 7이 나오는지, 여러 번 읽어도 한 번만 등록되는지 본다.
-    #[test]
-    fn integration_script_reports_cwd_in_bash() {
-        let candidates = [
-            std::path::PathBuf::from("/bin/bash"),
-            std::path::PathBuf::from(r"C:\Program Files\Git\usr\bin\bash.exe"),
-            std::path::PathBuf::from(r"C:\Program Files\Git\bin\bash.exe"),
-        ];
-        let Some(bash) = candidates.into_iter().find(|p| p.exists()) else {
-            eprintln!("bash가 없어 건너뜁니다");
-            return;
-        };
-        let dir = std::env::temp_dir().join(format!("ssh-project-osc7-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("integration.sh");
-        std::fs::write(&script, INTEGRATION_SCRIPT).unwrap();
-        let script = script.display().to_string().replace('\\', "/");
-        let out = std::process::Command::new(bash)
-            .arg("-c")
-            .arg(format!(
-                "cd /tmp && HOSTNAME=box; . '{script}' >/dev/null; . '{script}' >/dev/null; printf '%s|' \"$PROMPT_COMMAND\"; __ssh_project_osc7"
-            ))
-            .output()
-            .unwrap();
-        let out = String::from_utf8_lossy(&out.stdout);
-        let (prompt, osc) = out.split_once('|').unwrap();
-        assert_eq!(prompt, "__ssh_project_osc7");
-        assert_eq!(osc, "\x1b]7;file://box/tmp\x1b\\");
     }
 }

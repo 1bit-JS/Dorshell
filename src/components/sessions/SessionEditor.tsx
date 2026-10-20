@@ -5,6 +5,7 @@ import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sess
 import { Combobox } from "../common/Combobox";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { RevealSecretDialog } from "../vault/RevealSecretDialog";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
 
@@ -69,6 +70,8 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
   const [secret, setSecret] = useState(initialSecret ?? "");
   // 빠른 접속에서 세션으로도 저장할지. 새 세션·편집은 항상 저장한다.
   const [saveAsSession, setSaveAsSession] = useState(!quick);
+  /** 저장된 비밀번호 보기 (마스터 비밀번호를 다시 확인한다). */
+  const [revealing, setRevealing] = useState(false);
 
   // 인증 방식이나 키가 바뀌면 저장된 값은 지워진다 (저장소에서도 지운다).
   const hasExistingSecret =
@@ -186,6 +189,11 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
                   : "비워 두면 접속할 때 묻습니다"
             }
           />
+          {hasExistingSecret && storeSecret && (
+            <button type="button" className="text-button reveal-link" onClick={() => setRevealing(true)}>
+              저장된 {secretLabel} 보기
+            </button>
+          )}
         </Field>
         {saveAsSession && (
           <label className="checkbox">
@@ -228,6 +236,14 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
           )}
         </div>
       </form>
+      {revealing && (
+        <RevealSecretDialog
+          sessionId={initial.id}
+          sessionName={initial.name}
+          label={secretLabel}
+          onClose={() => setRevealing(false)}
+        />
+      )}
     </Modal>
   );
 }

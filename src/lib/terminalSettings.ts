@@ -1,0 +1,56 @@
+/**
+ * 모든 터미널 창이 같이 쓰는 보기 설정 (글꼴 크기, 로그 강조, 스크롤백). 바꾸면 열린 창에도 바로 적용된다.
+ * 이 PC에서만 쓰는 편의 설정이라 localStorage에 둔다.
+ */
+
+export interface TerminalSettings {
+  fontSize: number;
+  /** 로그 수준·시각·HTTP 상태 등을 색으로 강조한다. */
+  highlight: boolean;
+  /** 위로 올려 볼 수 있는 줄 수. */
+  scrollback: number;
+}
+
+export const FONT_MIN = 9;
+export const FONT_MAX = 32;
+export const FONT_DEFAULT = 14;
+export const SCROLLBACK_CHOICES = [1000, 10000, 50000, 100000];
+
+const KEY = "terminal.settings";
+const DEFAULTS: TerminalSettings = { fontSize: FONT_DEFAULT, highlight: true, scrollback: 10000 };
+
+function load(): TerminalSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    return { ...DEFAULTS, ...saved };
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+let current = load();
+const listeners = new Set<(s: TerminalSettings) => void>();
+
+export function terminalSettings() {
+  return current;
+}
+
+export function updateTerminalSettings(patch: Partial<TerminalSettings>) {
+  const next = { ...current, ...patch };
+  next.fontSize = Math.max(FONT_MIN, Math.min(FONT_MAX, Math.round(next.fontSize)));
+  current = next;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // 저장하지 못해도 이번 실행 동안은 유지된다.
+  }
+  for (const listener of listeners) listener(next);
+}
+
+/** 설정이 바뀔 때마다 불린다. 반환값을 부르면 그만 듣는다. */
+export function onTerminalSettings(listener: (s: TerminalSettings) => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}

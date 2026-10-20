@@ -127,7 +127,11 @@ button:disabled {
   background: var(--ok);
 }
 
+/* 오류 안내용 .error(여백·배경)가 점에 같이 적용되지 않게 한다. */
 .status-dot.error {
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
   background: var(--err);
 }
 
@@ -2323,4 +2327,433 @@ code {
 
 .editor-options select {
   width: auto;
+}
+
+/* ---- 사이드바: 위는 스크롤, 아래는 자주 쓰는 명령어 시트 ---- */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.command-sheet {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 0;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 14px rgb(0 0 0 / 25%);
+}
+
+.command-sheet-header {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.command-sheet.open .command-sheet-header {
+  cursor: ns-resize;
+}
+
+.command-sheet-header:hover {
+  background: color-mix(in srgb, var(--border) 50%, transparent);
+}
+
+/* 바텀시트 손잡이 */
+.command-sheet-grip {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 32px;
+  height: 3px;
+  margin-left: -16px;
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.command-sheet-header .chevron {
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+
+.command-sheet.open .command-sheet-header .chevron {
+  transform: rotate(90deg);
+}
+
+.command-sheet-title {
+  font-weight: 600;
+}
+
+.command-sheet-header .session-group-count {
+  margin-left: auto;
+}
+
+.command-sheet-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 10px 8px;
+}
+
+.command-sheet-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.command-sheet-tools input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+}
+
+.command-add {
+  display: flex;
+  gap: 6px;
+}
+
+.command-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.command-add button {
+  margin: 0;
+  padding: 3px 10px;
+}
+
+.command-empty {
+  margin: 4px 2px;
+  line-height: 1.5;
+}
+
+.command-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.command-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+}
+
+.command-list li:hover {
+  background: var(--border);
+}
+
+.command-list li.pinned .command-text {
+  color: var(--warn);
+}
+
+.command-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 6px;
+  overflow: hidden;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-text:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.command-meta {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.command-count {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.command-actions {
+  display: none;
+  gap: 1px;
+}
+
+.command-list li:hover .command-actions,
+.command-list li:focus-within .command-actions {
+  display: flex;
+}
+
+.command-list li:hover .command-count {
+  display: none;
+}
+
+.command-actions button {
+  margin: 0;
+  padding: 1px 5px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+}
+
+.command-actions button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.command-actions button.on {
+  color: var(--warn);
+}
+
+.command-none {
+  padding: 8px;
+}
+
+.command-sheet-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.command-sheet-footer .hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 터미널 찾기 막대, 보기 메뉴 ---- */
+.workspace {
+  position: relative;
+}
+
+.terminal-search {
+  position: absolute;
+  top: 40px;
+  right: 16px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 35%);
+}
+
+.terminal-search input {
+  width: 220px;
+  padding: 4px 8px;
+}
+
+.terminal-search input.no-match {
+  border-color: var(--err);
+}
+
+.terminal-search-count {
+  min-width: 52px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.terminal-search button {
+  margin: 0;
+  padding: 3px 7px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+}
+
+.terminal-search button:hover,
+.terminal-search button.on {
+  color: var(--text);
+  background: var(--border);
+}
+
+.font-toast {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 30;
+  padding: 10px 18px;
+  color: var(--text);
+  background: rgb(0 0 0 / 70%);
+  border-radius: 8px;
+  font-size: 16px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.view-menu {
+  position: relative;
+  display: flex;
+}
+
+.view-menu-icon {
+  width: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.view-menu-panel {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 290px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+}
+
+.view-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.view-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.view-stepper button:not(.text-button) {
+  width: 26px;
+  margin: 0;
+  padding: 2px 0;
+  background: var(--border);
+}
+
+.view-value {
+  min-width: 24px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.view-hint {
+  margin: -2px 0 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.view-row select {
+  width: auto;
+  padding: 3px 6px;
+}
+
+.view-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 0;
+}
+
+.view-search kbd {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.hl-red { color: #f0706a; }
+.hl-yellow { color: #e5c07b; }
+.hl-green { color: #7ec699; }
+.hl-gray { color: #7f848e; }
+.hl-blue { color: #61afef; }
+.hl-purple { color: #c678dd; }
+
+.command-confirm {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.danger-text {
+  color: var(--err) !important;
+}
+
+/* 화면 아래쪽 알림 (셸 연동 업데이트 등) */
+.app-toast {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(640px, calc(100% - 32px));
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  transform: translateX(-50%);
+}
+
+.app-toast span {
+  flex: 1;
+  line-height: 1.4;
+}
+
+.app-toast button {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 4px 12px;
+}
+
+/* 세션 편집: 저장된 비밀번호 보기 */
+.reveal-link {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.reveal-box {
+  display: flex;
+  gap: 6px;
+}
+
+.reveal-box input {
+  flex: 1;
+  min-width: 0;
+}
+
+.reveal-box button {
+  margin: 0;
+  padding: 4px 12px;
 }

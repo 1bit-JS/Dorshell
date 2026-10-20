@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { TerminalSession } from "../../lib/terminalSession";
+import { ContextMenu } from "../common/ContextMenu";
 import "@xterm/xterm/css/xterm.css";
 
 interface Props {
@@ -11,6 +13,7 @@ interface Props {
 
 export function TerminalView({ session, focused }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; selection: boolean } | null>(null);
 
   useEffect(() => {
     const container = containerRef.current!;
@@ -28,8 +31,39 @@ export function TerminalView({ session, focused }: Props) {
   }, [session, focused]);
 
   return (
-    <div className="terminal-view">
+    <div
+      className="terminal-view"
+      // 끌어서 고른 글자를 우클릭으로 복사하거나, 클립보드 글자를 붙여 넣는다.
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY, selection: session.hasSelection() });
+      }}
+    >
       <div className="terminal-host" ref={containerRef} />
+      {menu &&
+        createPortal(
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            onClose={() => {
+              setMenu(null);
+              session.focus();
+            }}
+            items={[
+              {
+                label: "복사",
+                shortcut: "Ctrl+C",
+                disabled: !menu.selection,
+                onSelect: () => void session.copySelection(),
+              },
+              { label: "붙여넣기", shortcut: "Ctrl+V", onSelect: () => void session.pasteClipboard() },
+              null,
+              { label: "모두 선택", onSelect: () => session.selectAll() },
+              { label: "스크롤 기록 지우기", onSelect: () => session.clearScrollback() },
+            ]}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

@@ -1,0 +1,265 @@
+import { type PointerEvent, useEffect, useRef, useState } from "react";
+
+import {
+  type CommandStat,
+  addCommand,
+  clearCommands,
+  deleteCommand,
+  listCommands,
+  pinCommand,
+} from "../../lib/commands";
+import { Chevron } from "../common/icons";
+
+interface Props {
+  /** 바뀌면 목록을 다시 읽는다 (새 명령이 기록됐을 때). */
+  version: number;
+  /** 명령을 넣을 창 이름. 연결된 창이 없으면 `null`. */
+  target: string | null;
+  /** 터미널에 넣기만 한다 (Enter는 누르지 않는다). */
+  onInsert: (command: string) => void;
+  /** 넣고 바로 실행한다. */
+  onRun: (command: string) => void;
+}
+
+const OPEN_KEY = "commands.open";
+const HEIGHT_KEY = "commands.height";
+
+function readSetting(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSetting(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 저장하지 못해도 이번 실행 동안은 유지된다.
+  }
+}
+
+/**
+ * 사이드바 아래의 "자주 쓰는 명령어" 시트. 접혀 있다가 누르면 펼쳐진다.
+ * 셸 연동이 켜진 서버에서 성공한(종료 코드 0) 명령이 저절로 모인다. 오타 등으로 실패한 명령은 오지 않는다.
+ */
+export function CommandSheet({ version, target, onInsert, onRun }: Props) {
+  const [open, setOpen] = useState(() => readSetting(OPEN_KEY) === "1");
+  const [height, setHeight] = useState(() => Number(readSetting(HEIGHT_KEY)) || 280);
+  const [commands, setCommands] = useState<CommandStat[]>([]);
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+
+  function reload() {
+    listCommands().then(setCommands, (e) => setError(String(e)));
+  }
+
+  useEffect(reload, [version]);
+
+  function toggle() {
+    setOpen((v) => {
+      writeSetting(OPEN_KEY, v ? "0" : "1");
+      return !v;
+    });
+  }
+
+  async function act(action: () => Promise<unknown>) {
+    setError(null);
+    try {
+      await action();
+      reload();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function copy(command: string) {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(command);
+      setTimeout(() => setCopied((c) => (c === command ? null : c)), 1200);
+    } catch (e) {
+      setError(`복사할 수 없습니다: ${e}`);
+    }
+  }
+
+  // 머리줄을 위아래로 끌어 높이를 바꾼다.
+  function startResize(e: PointerEvent<HTMLDivElement>) {
+    if (!open) return;
+    const startY = e.clientY;
+    const startHeight = height;
+    let moved = false;
+    const move = (ev: globalThis.PointerEvent) => {
+      if (Math.abs(ev.clientY - startY) > 3) moved = true;
+      if (!moved) return;
+      const max = (sheetRef.current?.parentElement?.clientHeight ?? 600) - 120;
+      const next = Math.max(140, Math.min(max, startHeight + (startY - ev.clientY)));
+      setHeight(next);
+      writeSetting(HEIGHT_KEY, String(Math.round(next)));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      // 끌었으면 접지 않는다.
+      if (moved) suppressClick.current = true;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  const suppressClick = useRef(false);
+
+  const q = query.trim().toLowerCase();
+  const shown = commands.filter((c) => !q || c.command.toLowerCase().includes(q));
+  const unpinned = commands.filter((c) => !c.pinned).length;
+
+  return (
+    <div ref={sheetRef} className={`command-sheet ${open ? "open" : ""}`} style={open ? { height } : undefined}>
+      <div
+        className="command-sheet-header"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onPointerDown={startResize}
+        onClick={() => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            return;
+          }
+          toggle();
+        }}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())}
+        title={open ? "접기 · 끌어서 높이 조절" : "펼치기"}
+      >
+        <span className="command-sheet-grip" />
+        <Chevron open={!open} />
+        <span className="command-sheet-title">자주 쓰는 명령어</span>
+        {commands.length > 0 && <span className="session-group-count">{commands.length}</span>}
+      </div>
+
+      {open && (
+        <div className="command-sheet-body">
+          <div className="command-sheet-tools">
+            <input
+              placeholder="명령 검색"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              spellCheck={false}
+            />
+            <button type="button" className="text-button" onClick={() => setAdding("")} title="직접 추가 (고정됨)">
+              + 추가
+            </button>
+          </div>
+          {adding !== null && (
+            <form
+              className="command-add"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const command = adding;
+                act(() => addCommand(command)).then(() => setAdding(null));
+              }}
+            >
+              <input
+                className="mono"
+                value={adding}
+                onChange={(e) => setAdding(e.target.value)}
+                placeholder="예: sudo systemctl restart nginx"
+                autoFocus
+                onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setAdding(null))}
+                spellCheck={false}
+              />
+              <button type="submit" disabled={!adding.trim()}>
+                추가
+              </button>
+            </form>
+          )}
+          {error && (
+            <p className="error" onClick={() => setError(null)}>
+              {error}
+            </p>
+          )}
+
+          {commands.length === 0 ? (
+            <p className="hint command-empty">
+              셸 연동이 켜진 서버에서 <strong>성공한</strong> 명령이 여기에 저절로 모입니다. 오타 등으로 실패한 명령은
+              모이지 않습니다. 셸 연동은 파일 패널의 서버 목록에서 켤 수 있습니다.
+            </p>
+          ) : (
+            <ul className="command-list">
+              {shown.map((c) => (
+                <li key={c.command} className={c.pinned ? "pinned" : undefined}>
+                  <button
+                    type="button"
+                    className="command-text mono"
+                    title={`${c.command}\n\n클릭: 터미널에 넣기 · 더블클릭: 바로 실행${c.lastHost ? `\n마지막 실행: ${c.lastHost}` : ""}`}
+                    disabled={!target}
+                    onClick={() => onInsert(c.command)}
+                    onDoubleClick={() => onRun(c.command)}
+                  >
+                    {c.command}
+                  </button>
+                  <span className="command-meta">
+                    {c.count > 0 && <span className="command-count">{c.count}회</span>}
+                    <span className="command-actions">
+                      <button type="button" title="바로 실행 (Enter까지)" disabled={!target} onClick={() => onRun(c.command)}>
+                        ▶
+                      </button>
+                      <button type="button" title="복사" onClick={() => copy(c.command)}>
+                        {copied === c.command ? "✓" : "⧉"}
+                      </button>
+                      <button
+                        type="button"
+                        className={c.pinned ? "on" : undefined}
+                        title={c.pinned ? "고정 해제" : "위에 고정"}
+                        onClick={() => act(() => pinCommand(c.command, !c.pinned))}
+                      >
+                        ★
+                      </button>
+                      <button type="button" title="목록에서 지우기" onClick={() => act(() => deleteCommand(c.command))}>
+                        ×
+                      </button>
+                    </span>
+                  </span>
+                </li>
+              ))}
+              {shown.length === 0 && <li className="hint command-none">검색 결과가 없습니다.</li>}
+            </ul>
+          )}
+
+          <div className="command-sheet-footer">
+            <span className="hint">{target ? `넣을 창: ${target}` : "연결된 창이 없습니다"}</span>
+            {unpinned > 0 &&
+              (confirmClear ? (
+                <span className="command-confirm">
+                  고정 안 한 {unpinned}개를 지울까요?
+                  <button
+                    type="button"
+                    className="text-button danger-text"
+                    onClick={() => act(clearCommands).then(() => setConfirmClear(false))}
+                  >
+                    지우기
+                  </button>
+                  <button type="button" className="text-button" onClick={() => setConfirmClear(false)}>
+                    취소
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="text-button"
+                  title="고정하지 않은 기록을 모두 지웁니다"
+                  onClick={() => setConfirmClear(true)}
+                >
+                  기록 비우기
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

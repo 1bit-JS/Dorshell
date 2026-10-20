@@ -327,6 +327,21 @@ impl Store {
     /// 저장된 비밀 정보. 없으면 `None`, 저장소가 잠겨 있으면 오류.
     pub fn session_secret(&self, session_id: &str) -> anyhow::Result<Option<String>> {
         let key = self.unlocked_key()?;
+        self.read_secret(&key, session_id)
+    }
+
+    /// 사용자에게 저장된 비밀번호를 보여 줄 때: 잠금이 풀려 있어도 마스터 비밀번호를 다시 확인한다.
+    /// 자리를 비운 사이 누가 열어 보는 것을 막기 위해서다. 틀리면 오류.
+    pub fn reveal_session_secret(
+        &self,
+        session_id: &str,
+        password: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let key = self.verify_password(password)?;
+        self.read_secret(&key, session_id)
+    }
+
+    fn read_secret(&self, key: &VaultKey, session_id: &str) -> anyhow::Result<Option<String>> {
         let row: Option<(Vec<u8>, Vec<u8>)> = self
             .conn
             .lock()
@@ -340,7 +355,7 @@ impl Store {
         let Some((nonce, ciphertext)) = row else {
             return Ok(None);
         };
-        let plain = decrypt(&key, &nonce, &ciphertext, &secret_aad(session_id))
+        let plain = decrypt(key, &nonce, &ciphertext, &secret_aad(session_id))
             .context("저장된 비밀 정보를 복호화할 수 없습니다")?;
         let secret =
             String::from_utf8(plain.to_vec()).context("저장된 비밀 정보가 손상되었습니다")?;
@@ -454,6 +469,29 @@ mod tests {
         store.set_session_secret(&s.id, None).unwrap();
         store.vault_unlock(PW, false).unwrap();
         assert_eq!(store.session_secret(&s.id).unwrap(), None);
+    }
+
+    #[test]
+    fn reveal_needs_the_master_password_even_when_unlocked() {
+        let (store, s) = store_with_session();
+        store.vault_setup(PW, false).unwrap();
+        store.set_session_secret(&s.id, Some("p@ss 한글")).unwrap();
+        // 잠금이 풀려 있어도 틀리면 보여 주지 않는다.
+        let err = store
+            .reveal_session_secret(&s.id, "wrong-password")
+            .unwrap_err();
+        assert!(err.to_string().contains("올바르지 않습니다"), "{err}");
+        assert_eq!(
+            store.reveal_session_secret(&s.id, PW).unwrap().as_deref(),
+            Some("p@ss 한글")
+        );
+        // 잠겨 있어도 마스터 비밀번호가 맞으면 볼 수 있고, 잠금 상태는 그대로다.
+        store.vault_lock();
+        assert_eq!(
+            store.reveal_session_secret(&s.id, PW).unwrap().as_deref(),
+            Some("p@ss 한글")
+        );
+        assert!(!store.vault_status().unwrap().unlocked);
     }
 
     #[test]

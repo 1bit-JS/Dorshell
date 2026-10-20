@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
 import { BroadcastIcon, FilesIcon, KeyIcon, ShieldIcon } from "./components/common/icons";
+import { CommandSheet } from "./components/commands/CommandSheet";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
+import { TerminalSearch } from "./components/terminal/TerminalSearch";
+import { ViewMenu } from "./components/terminal/ViewMenu";
+import { recordCommand } from "./lib/commands";
+import { cleanupIntegration } from "./lib/files";
+import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
 import { HostKeyDialog } from "./components/hostkeys/HostKeyDialog";
 import { KnownHostsManager } from "./components/hostkeys/KnownHostsManager";
 import { KeyManager } from "./components/keys/KeyManager";
@@ -125,6 +131,9 @@ type SecretsToStore = [string, string][];
 
 const STATUS_RANK = { connected: 2, connecting: 1, closed: 0 } as const;
 
+/** Ctrl+C로 끝낸 명령의 종료 코드 (128 + SIGINT). */
+const INTERRUPTED = 130;
+
 function readSetting(key: string) {
   try {
     return localStorage.getItem(key);
@@ -178,6 +187,13 @@ function App() {
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [keyManager, setKeyManager] = useState(false);
   const [hostKeyManager, setHostKeyManager] = useState(false);
+  /** 자주 쓰는 명령어가 새로 기록되면 늘어난다 (시트가 목록을 다시 읽는다). */
+  const [commandsVersion, setCommandsVersion] = useState(0);
+  /** 활성 창의 터미널 찾기 막대. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  /** 글꼴 크기를 바꿨을 때 잠깐 보여 준다. */
+  const [fontToast, setFontToast] = useState<number | null>(null);
+  const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** 터미널 아래의 파일 패널 (내 PC / 서버 파일). 열림 여부와 높이는 기억해 둔다. */
   const [filePanel, setFilePanel] = useState(() => readSetting("files.open") === "1");
   const [filePanelHeight, setFilePanelHeight] = useState(() => Number(readSetting("files.height")) || 320);
@@ -384,7 +400,20 @@ function App() {
       setTabs((ts) => [...ts, { id: tabId, layout: paneLayout(id), activePaneId: id, broadcast: false, broadcastExcluded: [] }]);
       setActiveId(tabId);
     }
-    session.onCwd = (cwd) => setPanes((ps) => (ps[id] ? { ...ps, [id]: { ...ps[id], cwd } } : ps));
+    session.onCwd = (cwd) => {
+      setPanes((ps) => (ps[id] ? { ...ps, [id]: { ...ps[id], cwd } } : ps));
+      cleanupLegacyIntegration(session);
+    };
+    // 셸 연동이 알려 온 명령 중 성공한 것만 자주 쓰는 명령어에 더한다 (오타·실패는 빼기).
+    // `tail -f`, `journalctl -f`처럼 Ctrl+C로만 끝나는 명령은 130(사용자가 중단)으로 끝나므로 성공으로 친다.
+    session.onCommand = (command, exitCode) => {
+      if (exitCode !== 0 && exitCode !== INTERRUPTED) return;
+      const { target } = session.params;
+      recordCommand(command, `${target.username}@${target.host}`).then(
+        (recorded) => recorded && setCommandsVersion((v) => v + 1),
+        () => {},
+      );
+    };
     // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다.
     requestAnimationFrame(() => session.connect());
   }
@@ -526,11 +555,75 @@ function App() {
     }
   }, [tabs, panes]);
 
+  /**
+   * 셸 연동은 이제 접속할 때 셸 메모리에만 넣는다. 예전 방식으로 서버에 설치해 둔 파일
+   * (`~/.ssh-project/`, 셸 설정 파일의 한 줄)이 남아 있으면 연결마다 한 번 확인해서 지운다.
+   */
+  const checkedConnections = useRef(new Set<string>());
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
+  function cleanupLegacyIntegration(session: TerminalSession) {
+    const connId = session.connectionId;
+    if (!connId || checkedConnections.current.has(connId)) return;
+    checkedConnections.current.add(connId);
+    const { target } = session.params;
+    cleanupIntegration(connId).then(
+      (removed) =>
+        removed.length > 0 &&
+        setCleanupNotice(`${target.username}@${target.host}에 남아 있던 예전 셸 연동 파일을 지웠습니다: ${removed.join(", ")}`),
+      () => {},
+    );
+  }
+
+  function changeFontSize(next: number) {
+    updateTerminalSettings({ fontSize: next });
+    setFontToast(terminalSettings().fontSize);
+    clearTimeout(fontToastTimer.current);
+    fontToastTimer.current = setTimeout(() => setFontToast(null), 900);
+  }
+
+  /** 자주 쓰는 명령을 활성 창에 넣는다. 여러 줄도 실행되지 않도록 붙여넣기로 보낸다. */
+  function insertCommand(command: string, run: boolean) {
+    const pane = activePane;
+    if (!pane || pane.status.state !== "connected") return;
+    pane.session.term.paste(command);
+    // 사용자가 친 것처럼 보내서 동기 입력 중이면 다른 창에도 간다.
+    if (run) pane.session.term.input("\r");
+    pane.session.focus();
+  }
+
+  // 웹뷰 기본 우클릭 메뉴에는 "새로 고침"이 있어 같은 문제가 생긴다. 입력 칸·편집기(복사·붙여넣기)에서만 둔다.
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const editable =
+        target?.closest("input, textarea, [contenteditable='true']") && !target.closest(".xterm");
+      if (!editable) e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
+  }, []);
+
+  // Ctrl+휠로 글꼴 크기를 바꾼다 (터미널 위에서만).
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || !(e.target as Element | null)?.closest?.(".pane-root")) return;
+      e.preventDefault();
+      changeFontSize(terminalSettings().fontSize + (e.deltaY < 0 ? 1 : -1));
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, []);
+
   // 분할 창 단축키 (Windows Terminal과 같다). 터미널보다 먼저 받도록 캡처 단계에서 듣는다.
   const shortcutRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   shortcutRef.current = (e) => {
     // 대화상자가 떠 있으면 무시한다.
     if (document.querySelector(".modal")) return false;
+    // 글꼴 단축키는 터미널(또는 아무 입력 칸도 아닌 곳)에서만. 입력 칸의 Ctrl+-는 그대로 둔다.
+    const inTerminal = () => {
+      const el = document.activeElement;
+      return !el || el === document.body || el.classList.contains("xterm-helper-textarea") || !el.matches("input, textarea, select");
+    };
     const only = (alt: boolean, shift: boolean, ctrl: boolean) =>
       e.altKey === alt && e.shiftKey === shift && e.ctrlKey === ctrl && !e.metaKey;
     const arrows: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
@@ -544,6 +637,11 @@ function App() {
       toggleBroadcast(activeTab.id);
     } else if (only(true, true, false) && e.code === "KeyF") {
       toggleFilePanel();
+    } else if (only(false, true, true) && e.code === "KeyF" && activePane) {
+      setSearchOpen(true);
+    } else if (only(false, false, true) && ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) && inTerminal()) {
+      const size = terminalSettings().fontSize;
+      changeFontSize(e.code.endsWith("0") ? FONT_DEFAULT : e.code === "Equal" || e.code === "NumpadAdd" ? size + 1 : size - 1);
     } else {
       return false;
     }
@@ -551,6 +649,12 @@ function App() {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // 웹뷰 새로 고침(F5, Ctrl+R)은 앱 화면을 처음부터 다시 그려 열린 창이 모두 닫히므로 막는다.
+      // 기본 동작만 막고 이벤트는 그대로 두어, 파일 목록의 F5(새로 고침)와 터미널 프로그램은 F5를 받는다.
+      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.code === "KeyR" && !e.altKey)) {
+        e.preventDefault();
+        return;
+      }
       if (shortcutRef.current(e)) {
         e.preventDefault();
         e.stopPropagation();
@@ -793,46 +897,54 @@ function App() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <VaultBar
-          status={vault}
-          onUnlock={() => openVaultDialog("unlock")}
-          onLock={lockVault}
-          onChangePassword={() => openVaultDialog("change")}
-          onSetRemember={setRemember}
-        />
-        <button type="button" className="quick-connect-button" onClick={() => setForm({ mode: "quick", initial: emptySession })}>
-          빠른 접속
-          <span className="hint">주소를 입력해 바로 접속</span>
-        </button>
-        <button type="button" className="sidebar-tool-button" onClick={() => setKeyManager(true)}>
-          <KeyIcon />
-          SSH 키 관리
-          {keys.length > 0 && <span className="session-group-count">{keys.length}</span>}
-        </button>
-        <button type="button" className="sidebar-tool-button" onClick={() => setHostKeyManager(true)}>
-          <ShieldIcon />
-          호스트 키 관리
-        </button>
-        {error && (
-          <p className="error" onClick={() => setError(null)} title="클릭해서 닫기">
-            {error}
-          </p>
-        )}
-        <SessionList
-          sessions={sessions}
-          open={openStates}
-          onConnect={(s) => connectTo(s)}
-          onSplit={activeTab ? (s) => connectTo(s, "", true) : undefined}
-          onShowTab={showTab}
-          onNew={() => setForm({ mode: "edit", initial: emptySession })}
-          onEdit={(s) => setForm({ mode: "edit", initial: s })}
-          onDuplicate={(s) =>
-            setForm({
-              mode: "edit",
-              initial: { ...s, id: "", name: `${s.name} (복사본)`, lastConnectedAt: null, hasSecret: false },
-            })
-          }
-          onDelete={remove}
+        <div className="sidebar-scroll">
+          <VaultBar
+            status={vault}
+            onUnlock={() => openVaultDialog("unlock")}
+            onLock={lockVault}
+            onChangePassword={() => openVaultDialog("change")}
+            onSetRemember={setRemember}
+          />
+          <button type="button" className="quick-connect-button" onClick={() => setForm({ mode: "quick", initial: emptySession })}>
+            빠른 접속
+            <span className="hint">주소를 입력해 바로 접속</span>
+          </button>
+          <button type="button" className="sidebar-tool-button" onClick={() => setKeyManager(true)}>
+            <KeyIcon />
+            SSH 키 관리
+            {keys.length > 0 && <span className="session-group-count">{keys.length}</span>}
+          </button>
+          <button type="button" className="sidebar-tool-button" onClick={() => setHostKeyManager(true)}>
+            <ShieldIcon />
+            호스트 키 관리
+          </button>
+          {error && (
+            <p className="error" onClick={() => setError(null)} title="클릭해서 닫기">
+              {error}
+            </p>
+          )}
+          <SessionList
+            sessions={sessions}
+            open={openStates}
+            onConnect={(s) => connectTo(s)}
+            onSplit={activeTab ? (s) => connectTo(s, "", true) : undefined}
+            onShowTab={showTab}
+            onNew={() => setForm({ mode: "edit", initial: emptySession })}
+            onEdit={(s) => setForm({ mode: "edit", initial: s })}
+            onDuplicate={(s) =>
+              setForm({
+                mode: "edit",
+                initial: { ...s, id: "", name: `${s.name} (복사본)`, lastConnectedAt: null, hasSecret: false },
+              })
+            }
+            onDelete={remove}
+          />
+        </div>
+        <CommandSheet
+          version={commandsVersion}
+          target={activePane && activePane.status.state === "connected" ? activePane.title : null}
+          onInsert={(command) => insertCommand(command, false)}
+          onRun={(command) => insertCommand(command, true)}
         />
       </aside>
 
@@ -883,6 +995,7 @@ function App() {
                   >
                     <FilesIcon />
                   </button>
+                  <ViewMenu onSearch={() => setSearchOpen(true)} />
                   <span className="tab-action-separator" />
                   <button
                     type="button"
@@ -903,6 +1016,18 @@ function App() {
                 </>
               }
             />
+            {searchOpen && (
+              <TerminalSearch key={activePane.id} session={activePane.session} onClose={() => setSearchOpen(false)} />
+            )}
+            {fontToast !== null && <div className="font-toast">글꼴 {fontToast}</div>}
+            {cleanupNotice && (
+              <div className="app-toast" role="status">
+                <span>{cleanupNotice}</span>
+                <button type="button" className="secondary" onClick={() => setCleanupNotice(null)}>
+                  닫기
+                </button>
+              </div>
+            )}
             <PaneLayoutView
               key={activeTab.id}
               layout={activeTab.layout}
@@ -957,12 +1082,6 @@ function App() {
             height={filePanelHeight}
             onResize={resizeFilePanel}
             onClose={() => toggleFilePanel(false)}
-            onRunInTerminal={(paneId, command) => {
-              const p = panesRef.current[paneId];
-              if (!p) return;
-              p.session.send(command);
-              p.session.focus();
-            }}
           />
         )}
       </main>
