@@ -16,7 +16,7 @@ use crate::sftp::transfer::{Resolution, TransferInfo, TransferManager};
 use crate::sftp::{Listing, local, remote};
 use crate::ssh::known_hosts::{self, KnownHost};
 use crate::ssh::{self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target};
-use crate::storage::{CommandStat, SavedSession, Store, VaultStatus};
+use crate::storage::{CommandStat, ExcludeRules, SavedSession, Store, VaultStatus};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -601,6 +601,29 @@ pub async fn shell_integration_cleanup(
 }
 
 // ---- 자주 쓰는 명령어 ----
+
+#[tauri::command]
+pub fn command_rules(store: State<'_, Store>) -> CmdResult<String> {
+    store.command_rules().map_err(to_message)
+}
+
+/// 이 규칙을 저장하면 지금 기록에서 빠질 명령 (미리 보기).
+#[tauri::command]
+pub fn command_rules_preview(store: State<'_, Store>, rules: String) -> CmdResult<Vec<String>> {
+    store.commands_excluded_by(&rules).map_err(to_message)
+}
+
+/// 이 규칙에서 명령 하나가 빠지는지 (규칙 편집 창의 "확인해 보기").
+#[tauri::command]
+pub fn command_rules_check(rules: String, command: String) -> bool {
+    ExcludeRules::parse(&rules).excludes(&command)
+}
+
+/// 규칙을 저장하고 걸리는 기록을 지운다. 지운 개수.
+#[tauri::command]
+pub fn command_rules_save(store: State<'_, Store>, rules: String) -> CmdResult<usize> {
+    store.set_command_rules(&rules).map_err(to_message)
+}
 
 #[tauri::command]
 pub fn commands_list(store: State<'_, Store>) -> CmdResult<Vec<CommandStat>> {

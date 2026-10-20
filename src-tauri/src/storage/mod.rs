@@ -15,7 +15,7 @@ use anyhow::Context;
 use rusqlite::Connection;
 use zeroize::Zeroizing;
 
-pub use commands::CommandStat;
+pub use commands::{CommandStat, ExcludeRules};
 pub use keys::{KeyDeployment, KeyRecord};
 pub use sessions::SavedSession;
 pub use vault::VaultStatus;
@@ -76,6 +76,31 @@ const MIGRATIONS: &[&str] = &[
         pinned       INTEGER NOT NULL DEFAULT 0,
         last_host    TEXT
     );",
+    // 6: 자주 쓰는 명령어 제외 규칙 (.gitignore처럼 한 줄에 하나). 예전에 코드에 박혀 있던 흔한 명령을 기본값으로 둔다.
+    "CREATE TABLE command_rules (
+        id   INTEGER PRIMARY KEY CHECK (id = 1),
+        text TEXT NOT NULL
+    );
+    INSERT INTO command_rules (id, text) VALUES (1,
+'ls
+ll
+la
+l
+pwd
+clear
+exit
+logout
+history
+cd
+cd ..
+cd -
+');",
+    // 7: 6의 첫 판이 넣던 설명 주석을 뺀다 (좁은 사이드바에서 줄이 접혀 읽기 어려웠다. 설명은 편집기 아래에 있다).
+    "UPDATE command_rules SET text = replace(text,
+'# 자주 쓰는 명령어에 모으지 않을 명령. 한 줄에 하나씩 적는다.
+# *는 아무 글자(없어도 됨), ?는 한 글자. !로 시작하면 위 규칙의 예외.
+# 예) cd *   → cd로 시작하는 모든 이동
+', '');",
 ];
 
 pub struct Store {

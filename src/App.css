@@ -2757,3 +2757,177 @@ code {
   margin: 0;
   padding: 4px 12px;
 }
+
+/* 자주 쓰는 명령어: 제외 규칙 창 */
+.modal.wide:has(.rules-dialog) {
+  width: min(920px, 94vw);
+}
+.rules-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+  height: min(64vh, 560px);
+  min-height: 0;
+}
+.rules-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+.rules-main textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 160px;
+  box-sizing: border-box;
+  resize: none;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow: auto;
+}
+.rules-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+}
+.rules-main h3,
+.rules-side h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.rules-main .hint,
+.rules-side .hint {
+  margin: 4px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.rules-side code,
+.rules-syntax code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+.rules-syntax {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.rules-syntax td {
+  padding: 3px 6px 3px 0;
+  vertical-align: top;
+}
+.rules-syntax td:first-child {
+  white-space: nowrap;
+}
+.rules-main input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+}
+.rules-verdict {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.rules-verdict.out {
+  color: var(--warn);
+}
+.rules-verdict.in {
+  color: var(--ok);
+}
+.rules-preview ul {
+  max-height: 120px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.rules-preview li {
+  overflow: hidden;
+  padding: 2px 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--warn);
+}
+.rules-help {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.rules-help-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.rules-help .rules-symbol {
+  min-width: 18px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--accent);
+}
+.rules-help-text {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.rules-example {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.rules-example-rule {
+  align-self: flex-start;
+  margin-bottom: 2px;
+  white-space: pre;
+}
+.rules-example-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rules-example-row span {
+  flex: none;
+  width: 30px;
+  font-size: 11px;
+}
+.rules-example-row.out span {
+  color: var(--warn);
+}
+.rules-example-row.in span {
+  color: var(--ok);
+}
+.rules-example-row code {
+  background: none;
+  padding: 0;
+}
+.rules-discard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+.command-notice {
+  margin: 0;
+  cursor: pointer;
+}
+
+.command-sheet-tools .text-button {
+  white-space: nowrap;
+}

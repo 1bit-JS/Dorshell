@@ -9,6 +9,7 @@ import {
   pinCommand,
 } from "../../lib/commands";
 import { Chevron } from "../common/icons";
+import { CommandRulesDialog } from "./CommandRulesDialog";
 
 interface Props {
   /** 바뀌면 목록을 다시 읽는다 (새 명령이 기록됐을 때). */
@@ -53,6 +54,9 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  /** 제외 규칙 창. `add`는 맨 아래에 더해 둘 명령. */
+  const [rulesDialog, setRulesDialog] = useState<{ add?: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
 
   function reload() {
@@ -86,6 +90,12 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
     } catch (e) {
       setError(`복사할 수 없습니다: ${e}`);
     }
+  }
+
+  function openRules(add?: string) {
+    setError(null);
+    setNotice(null);
+    setRulesDialog({ add });
   }
 
   // 머리줄을 위아래로 끌어 높이를 바꾼다.
@@ -153,7 +163,20 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
             <button type="button" className="text-button" onClick={() => setAdding("")} title="직접 추가 (고정됨)">
               + 추가
             </button>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => openRules()}
+              title="모으지 않을 명령 (.gitignore처럼 cd * 같은 규칙)"
+            >
+              제외 규칙
+            </button>
           </div>
+          {notice && (
+            <p className="hint command-notice" onClick={() => setNotice(null)}>
+              {notice}
+            </p>
+          )}
           {adding !== null && (
             <form
               className="command-add"
@@ -185,8 +208,8 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
 
           {commands.length === 0 ? (
             <p className="hint command-empty">
-              셸 연동이 켜진 서버에서 <strong>성공한</strong> 명령이 여기에 저절로 모입니다. 오타 등으로 실패한 명령은
-              모이지 않습니다. 셸 연동은 파일 패널의 서버 목록에서 켤 수 있습니다.
+              bash·zsh 서버에서 <strong>성공한</strong> 명령이 여기에 저절로 모입니다. 오타 등으로 실패한 명령과 제외 규칙에
+              걸린 명령은 모이지 않습니다.
             </p>
           ) : (
             <ul className="command-list">
@@ -218,6 +241,9 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
                         onClick={() => act(() => pinCommand(c.command, !c.pinned))}
                       >
                         ★
+                      </button>
+                      <button type="button" title="제외 규칙에 더하기 (고쳐서 cd * 처럼 넓힐 수 있음)" onClick={() => openRules(c.command)}>
+                        ⊘
                       </button>
                       <button type="button" title="목록에서 지우기" onClick={() => act(() => deleteCommand(c.command))}>
                         ×
@@ -259,6 +285,17 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
               ))}
           </div>
         </div>
+      )}
+      {rulesDialog && (
+        <CommandRulesDialog
+          add={rulesDialog.add}
+          onClose={() => setRulesDialog(null)}
+          onSaved={(removed) => {
+            setRulesDialog(null);
+            setNotice(removed > 0 ? `제외 규칙을 저장하고 기록에서 ${removed}개를 지웠습니다.` : "제외 규칙을 저장했습니다.");
+            reload();
+          }}
+        />
       )}
     </div>
   );
