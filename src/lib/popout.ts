@@ -1,0 +1,69 @@
+import { emitTo } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+
+import type { SessionStatus } from "./terminalSession";
+
+/**
+ * 창 밖으로 띄운 터미널 창과 메인 창이 주고받는 메시지.
+ * 띄운 창은 연결 하나만 보여 준다. 연결 상태와 탭 배치는 메인 창이 계속 맡는다.
+ *
+ * 띄우기: 띄운 창이 서버 출력을 넘겨받고(`ssh_redirect`) 메인 창에 그때까지의 화면을 달라고 한다.
+ * 되돌리기: 메인 창이 출력을 다시 가져오고 띄운 창에 화면을 달라고 한 뒤 그 창을 닫는다.
+ *
+ * 띄운 동안 셸 연동 신호(현재 폴더, 끝난 명령)는 띄운 창의 터미널이 받으므로 메인 창에 전해 주고,
+ * 연결 종료 알림은 메인 창으로 오므로 띄운 창에 전해 준다.
+ */
+export type ToMain =
+  | { paneId: string; type: "snapshot-request" }
+  | { paneId: string; type: "snapshot"; data: string | null }
+  | { paneId: string; type: "return" }
+  | { paneId: string; type: "cwd"; cwd: string }
+  | { paneId: string; type: "command"; command: string; exitCode: number };
+
+export type ToPopout =
+  | { paneId: string; type: "snapshot-request" }
+  | { paneId: string; type: "snapshot"; data: string | null }
+  | { paneId: string; type: "status"; status: SessionStatus };
+
+export const TO_MAIN = "popout-to-main";
+export const TO_POPOUT = "popout-to-window";
+
+/** 화면을 이 시간 안에 못 받으면 받은 것 없이 이어 간다. */
+const SNAPSHOT_TIMEOUT_MS = 3000;
+
+export const popoutLabel = (paneId: string) => `popout-${paneId}`;
+
+export function popoutUrl(paneId: string, connectionId: string, title: string) {
+  const query = new URLSearchParams({ popout: paneId, conn: connectionId, title });
+  return `index.html?${query}`;
+}
+
+export const sendToMain = (msg: ToMain) => emitTo("main", TO_MAIN, msg);
+
+export const sendToPopout = (msg: ToPopout) => emitTo(popoutLabel(msg.paneId), TO_POPOUT, msg);
+
+/** 이 창으로 오는 메시지를 듣는다. 해제 함수를 돌려준다. */
+export function listenHere<T>(event: string, handler: (msg: T) => void) {
+  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
+}
+
+/** 상대 창에 화면을 달라고 하고 답을 기다린다. 답이 없으면 `null`. */
+export async function requestSnapshot(
+  event: typeof TO_MAIN | typeof TO_POPOUT,
+  paneId: string,
+  ask: () => Promise<void>,
+): Promise<string | null> {
+  let finish: (data: string | null) => void = () => {};
+  const answer = new Promise<string | null>((resolve) => (finish = resolve));
+  const unlisten = await listenHere<ToMain | ToPopout>(event, (msg) => {
+    if (msg.paneId === paneId && msg.type === "snapshot") finish(msg.data);
+  });
+  const timer = setTimeout(() => finish(null), SNAPSHOT_TIMEOUT_MS);
+  try {
+    await ask().catch(() => finish(null));
+    return await answer;
+  } finally {
+    clearTimeout(timer);
+    unlisten();
+  }
+}

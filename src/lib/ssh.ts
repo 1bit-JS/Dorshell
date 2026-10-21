@@ -36,4 +36,10 @@ export const sshWrite = (id: string, data: string) => invoke<void>("ssh_write", 
 export const sshResize = (id: string, cols: number, rows: number) =>
   invoke<void>("ssh_resize", { id, cols, rows });
 
+/** 이 연결의 터미널 출력을 지금 창의 `onData`로 돌린다. 바뀐 뒤에 끝난다. */
+export function sshRedirect(id: string, onData: (data: Uint8Array) => void): Promise<void> {
+  const onDataChannel = new Channel<ArrayBuffer>((buf) => onData(new Uint8Array(buf)));
+  return invoke("ssh_redirect", { id, onData: onDataChannel });
+}
+
 export const sshDisconnect = (id: string) => invoke<void>("ssh_disconnect", { id });

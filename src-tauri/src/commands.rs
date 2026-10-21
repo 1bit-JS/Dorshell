@@ -77,6 +77,16 @@ pub fn ssh_resize(ssh: State<'_, SshManager>, id: String, cols: u32, rows: u32) 
     ssh.resize(&id, cols, rows).map_err(to_message)
 }
 
+/// 세션 출력을 이 채널(보통 다른 창)로 돌린다. 바뀐 뒤에 돌아온다.
+#[tauri::command]
+pub async fn ssh_redirect(
+    ssh: State<'_, SshManager>,
+    id: String,
+    on_data: Channel<InvokeResponseBody>,
+) -> CmdResult<()> {
+    ssh.redirect(&id, on_data).await.map_err(to_message)
+}
+
 #[tauri::command]
 pub fn ssh_disconnect(ssh: State<'_, SshManager>, id: String) -> CmdResult<()> {
     ssh.disconnect(&id).map_err(to_message)

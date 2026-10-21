@@ -3064,6 +3064,53 @@ code {
   touch-action: none;
 }
 
+/* ---- 앱 밖으로 띄운 터미널 창 (창 하나에 터미널 하나) ---- */
+.popout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.popout-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 10px;
+  color: var(--muted);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  user-select: none;
+}
+
+.popout-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popout-return {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.popout-error {
+  padding: 6px 10px;
+  color: var(--err);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.popout-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 /* ---- 단축키 목록 ---- */
 .modal.wide:has(.shortcuts) {
   width: min(860px, 94vw);

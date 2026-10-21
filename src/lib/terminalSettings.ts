@@ -31,6 +31,13 @@ function load(): TerminalSettings {
 let current = load();
 const listeners = new Set<(s: TerminalSettings) => void>();
 
+// 다른 창(앱 밖으로 띄운 터미널 창 등)에서 바꾼 설정도 바로 따른다. 같은 저장소를 쓰므로 바뀌면 알려 온다.
+window.addEventListener("storage", (e) => {
+  if (e.key !== KEY) return;
+  current = load();
+  for (const listener of listeners) listener(current);
+});
+
 export function terminalSettings() {
   return current;
 }

@@ -28,6 +28,11 @@ use shell_integration::{Action, Boot};
 enum Command {
     Input(Vec<u8>),
     Resize { cols: u32, rows: u32 },
+    /// 이후 출력을 다른 창(채널)으로 보낸다. 바꾼 뒤 `done`으로 알린다.
+    Redirect {
+        on_data: Channel<InvokeResponseBody>,
+        done: tokio::sync::oneshot::Sender<()>,
+    },
     Close,
 }
 
@@ -157,6 +162,7 @@ impl SshManager {
 
         let sessions = self.sessions.clone();
         let session_id = id.clone();
+        let mut on_data = on_data;
         tokio::spawn(async move {
             let mut exit_status = None;
             let mut error = None;
@@ -205,6 +211,11 @@ impl SshManager {
                             }
                             Some(Command::Input(bytes)) => channel.data(&bytes[..]).await,
                             Some(Command::Resize { cols, rows }) => channel.window_change(cols, rows, 0, 0).await,
+                            Some(Command::Redirect { on_data: next, done }) => {
+                                on_data = next;
+                                let _ = done.send(());
+                                Ok(())
+                            }
                             Some(Command::Close) | None => {
                                 let _ = channel.close().await;
                                 break;
@@ -271,6 +282,14 @@ impl SshManager {
 
     pub fn resize(&self, id: &str, cols: u32, rows: u32) -> anyhow::Result<()> {
         self.send(id, Command::Resize { cols, rows })
+    }
+
+    /// 이 세션의 터미널 출력을 `on_data`로 보내도록 바꾼다 (터미널을 다른 창으로 옮길 때).
+    /// 돌아오면 이전 채널로는 더 이상 출력이 가지 않는다.
+    pub async fn redirect(&self, id: &str, on_data: Channel<InvokeResponseBody>) -> anyhow::Result<()> {
+        let (done, applied) = tokio::sync::oneshot::channel();
+        self.send(id, Command::Redirect { on_data, done })?;
+        applied.await.ok().context("세션이 이미 종료되었습니다")
     }
 
     pub fn disconnect(&self, id: &str) -> anyhow::Result<()> {

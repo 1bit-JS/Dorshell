@@ -1,12 +1,13 @@
 import { readText as readClipboard, writeText as writeClipboard } from "@tauri-apps/plugin-clipboard-manager";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
+import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal } from "@xterm/xterm";
 
 import { withHostKeyCheck } from "./hostKeys";
 import { LogHighlighter } from "./logHighlight";
 import { type TerminalSettings, onTerminalSettings, terminalSettings } from "./terminalSettings";
-import { type ConnectParams, sshConnect, sshDisconnect, sshResize, sshWrite } from "./ssh";
+import { type ConnectParams, sshConnect, sshDisconnect, sshRedirect, sshResize, sshWrite } from "./ssh";
 
 export type SessionStatus =
   | { state: "connecting" }
@@ -32,6 +33,8 @@ export class TerminalSession {
   /** 셸 연동이 알려 온, 방금 끝난 명령과 종료 코드. */
   onCommand: ((command: string, exitCode: number) => void) | null = null;
   readonly search = new SearchAddon();
+  /** 창 밖으로 띄울 때 화면·스크롤 기록을 옮긴다. */
+  private readonly serializer = new SerializeAddon();
   private readonly highlighter: LogHighlighter;
   private readonly stopSettings: () => void;
 
@@ -52,6 +55,7 @@ export class TerminalSession {
     });
     this.term.loadAddon(this.fitAddon);
     this.term.loadAddon(this.search);
+    this.term.loadAddon(this.serializer);
     this.highlighter = new LogHighlighter(this.term);
     this.highlighter.setEnabled(settings.highlight);
     this.stopSettings = onTerminalSettings((s) => this.applySettings(s));
@@ -78,10 +82,7 @@ export class TerminalSession {
         } catch {
           // 인코딩하지 않은 `%`가 들어 있으면 그대로 쓴다.
         }
-        if (path !== this.cwd) {
-          this.cwd = path;
-          this.onCwd?.(path);
-        }
+        this.reportCwd(path);
       }
       return true;
     });
@@ -214,11 +215,7 @@ export class TerminalSession {
             if (current()) this.term.write(data);
           },
           (event) => {
-            if (!current()) return;
-            this.id = null;
-            const reason = event.error ?? (event.exitStatus != null ? `종료 코드 ${event.exitStatus}` : "");
-            this.term.writeln(`\r\n\x1b[90m[연결 종료${reason ? `: ${reason}` : ""}]\x1b[0m`);
-            this.onStatus({ state: "closed", exitStatus: event.exitStatus, error: event.error });
+            if (current()) this.closed(event.exitStatus, event.error);
           },
         ),
       );
@@ -237,6 +234,72 @@ export class TerminalSession {
       this.term.writeln(`\x1b[31m${error}\x1b[0m`);
       this.onStatus({ state: "closed", exitStatus: null, error });
     }
+  }
+
+  /** 현재 폴더가 바뀌었으면 알린다. 셸 연동 신호(OSC 7)나, 띄운 창이 대신 받은 신호로 불린다. */
+  reportCwd(path: string) {
+    if (path === this.cwd) return;
+    this.cwd = path;
+    this.onCwd?.(path);
+  }
+
+  /**
+   * 연결이 끝났다. 화면에 알리고 상태를 바꾼다. 띄운 창은 연결 종료 알림을 메인 창을 거쳐 받으므로
+   * 그때도 이것을 부른다.
+   */
+  closed(exitStatus: number | null, error: string | null) {
+    this.id = null;
+    const reason = error ?? (exitStatus != null ? `종료 코드 ${exitStatus}` : "");
+    this.term.writeln(`\r\n\x1b[90m[연결 종료${reason ? `: ${reason}` : ""}]\x1b[0m`);
+    this.onStatus({ state: "closed", exitStatus, error });
+  }
+
+  /**
+   * 다른 창이 보여 주던 이 연결을 이 터미널로 가져온다 (창 밖으로 띄우기·되돌리기).
+   * 서버 출력이 이 창으로 오게 바꾼 다음, 그때까지의 화면을 `fetchSnapshot`으로 받아 그리고
+   * 그사이 온 출력을 이어 붙인다. 화면을 못 받으면(`null`) 지금 화면에 이어 붙인다.
+   * 연결이 이미 끊겼으면(`connectionId`가 `null`) 화면만 가져온다.
+   */
+  async takeOutput(connectionId: string | null, fetchSnapshot: () => Promise<string | null>) {
+    // 같은 연결이라 접속 차수는 그대로 둔다 (올리면 이 연결의 종료 알림을 버리게 된다).
+    const generation = this.generation;
+    const current = () => !this.disposed && generation === this.generation;
+    let queue: Uint8Array[] | null = [];
+    if (connectionId) {
+      await sshRedirect(connectionId, (data) => {
+        if (!current()) return;
+        if (queue) queue.push(data);
+        else this.term.write(data);
+      });
+      this.id = connectionId;
+    }
+    let snapshot: string | null = null;
+    try {
+      snapshot = await fetchSnapshot();
+    } finally {
+      if (current()) {
+        if (snapshot !== null) {
+          this.term.reset();
+          this.term.write(snapshot);
+        }
+        for (const data of queue) this.term.write(data);
+      }
+      queue = null;
+    }
+    // 서버의 터미널 크기를 이 창 크기로 맞춘다 (크기가 그대로면 resize 알림이 오지 않는다).
+    if (current() && connectionId) sshResize(connectionId, this.term.cols, this.term.rows).catch(() => {});
+  }
+
+  /** 지금 화면과 스크롤 기록을 글자(이스케이프 포함)로. 아직 그리지 않은 출력까지 반영한다. */
+  async snapshot() {
+    await new Promise<void>((resolve) => this.term.write("", resolve));
+    return this.serializer.serialize({ scrollback: this.term.options.scrollback });
+  }
+
+  /** 연결은 두고 이 터미널만 없앤다 (다른 창이 연결을 넘겨받은 뒤). */
+  release() {
+    this.id = null;
+    this.dispose();
   }
 
   dispose() {

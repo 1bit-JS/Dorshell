@@ -39,11 +39,18 @@ pub fn run() {
             )));
             Ok(())
         })
+        // 메인 창을 닫으면 밖으로 띄운 터미널 창도 같이 닫고 끝낸다.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::ssh_connect,
             commands::ssh_write,
             commands::ssh_resize,
             commands::ssh_disconnect,
+            commands::ssh_redirect,
             commands::key_needs_passphrase,
             commands::sessions_list,
             commands::session_save,
