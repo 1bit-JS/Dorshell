@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 
 import type { SessionStatus } from "../../lib/terminalSession";
 import { BroadcastIcon } from "../common/icons";
@@ -38,9 +38,11 @@ interface Props {
   actions?: ReactNode;
   /** 탭을 우클릭했을 때. 좌표는 화면 기준. */
   onContextMenu?: (id: string, x: number, y: number) => void;
+  /** 탭을 눌렀을 때 (끌어서 순서 바꾸기·다른 탭의 창 옆에 합치기). */
+  onTabPointerDown?: (id: string, e: PointerEvent) => void;
 }
 
-export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onContextMenu }: Props) {
+export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onContextMenu, onTabPointerDown }: Props) {
   return (
     <div className="terminal-tabs" role="tablist">
       {tabs.map((tab) => (
@@ -49,7 +51,12 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onCon
           role="tab"
           aria-selected={tab.id === activeId}
           className={`terminal-tab ${tab.id === activeId ? "active" : ""}`}
-          title={`${tab.tooltip} · ${statusText(tab.status)}`}
+          data-tab-id={tab.id}
+          title={`${tab.tooltip} · ${statusText(tab.status)} · 끌어서 순서 바꾸기, 다른 탭 위에 잠깐 멈췄다 창 옆에 놓으면 합치기`}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            onTabPointerDown?.(tab.id, e);
+          }}
           onClick={() => onSelect(tab.id)}
           onAuxClick={(e) => e.button === 1 && onClose(tab.id)}
           onContextMenu={(e) => {

@@ -2,7 +2,7 @@ import { type PointerEvent, type ReactNode, useRef } from "react";
 
 import type { Layout, LayoutPath } from "../../lib/paneLayout";
 import type { SessionStatus, TerminalSession } from "../../lib/terminalSession";
-import { BroadcastIcon } from "../common/icons";
+import { BroadcastIcon, FloatIcon } from "../common/icons";
 import { statusClass, statusText } from "./TerminalTabs";
 import { TerminalView } from "./TerminalView";
 
@@ -31,6 +31,10 @@ interface Props {
   /** 창 머리줄을 우클릭했을 때. */
   onPaneMenu: (id: string, x: number, y: number) => void;
   onResize: (path: LayoutPath, ratio: number) => void;
+  /** 창 머리줄을 눌렀을 때 (끌어서 다른 자리·새 탭으로 옮기기). */
+  onHeaderPointerDown: (id: string, e: PointerEvent) => void;
+  /** 창을 떼어 작업 영역 위에 띄운다. */
+  onFloatPane: (id: string) => void;
 }
 
 /** 탭 하나의 분할 창들. 창이 하나뿐이면 머리줄 없이 터미널만 보여 준다. */
@@ -114,11 +118,14 @@ function Pane({
   onToggleBroadcast,
   onEditConnection,
   onPaneMenu,
+  onHeaderPointerDown,
+  onFloatPane,
 }: PaneProps) {
   const { status, broadcast } = pane;
   return (
     <div
       className={`pane ${active && !single ? "active" : ""} ${broadcast ? "broadcast" : ""}`}
+      data-pane-id={pane.id}
       // 터미널을 누르거나 키보드로 포커스가 들어오면 이 창이 활성 창이 된다.
       onFocusCapture={() => !active && onFocusPane(pane.id)}
       onMouseDown={() => !active && onFocusPane(pane.id)}
@@ -126,7 +133,13 @@ function Pane({
       {!single && (
         <div
           className="pane-header"
-          title={`${pane.tooltip} · ${statusText(status)}`}
+          title={`${pane.tooltip} · ${statusText(status)} · 끌어서 다른 창 옆이나 탭 줄로 옮기기`}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            // 끌기 준비로 기본 동작(mousedown)을 막으므로 여기서 활성 창으로 만든다.
+            if (!active) onFocusPane(pane.id);
+            onHeaderPointerDown(pane.id, e);
+          }}
           onContextMenu={(e) => {
             e.preventDefault();
             onPaneMenu(pane.id, e.clientX, e.clientY);
@@ -148,6 +161,17 @@ function Pane({
               {broadcast ? "동기" : "제외"}
             </button>
           )}
+          <button
+            type="button"
+            className="pane-float"
+            title="떠 있는 창으로 띄우기"
+            onClick={(e) => {
+              e.stopPropagation();
+              onFloatPane(pane.id);
+            }}
+          >
+            <FloatIcon />
+          </button>
           <button
             type="button"
             className="pane-close"

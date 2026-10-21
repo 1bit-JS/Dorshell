@@ -113,3 +113,64 @@ export function neighborPane(layout: Layout, from: string, dir: Direction): stri
   }
   return best?.id ?? null;
 }
+
+/** 창을 붙일 쪽. 대상 창(또는 묶음)의 왼쪽·오른쪽·위·아래. */
+export type DropSide = "left" | "right" | "top" | "bottom";
+
+/** 어느 분할에서 어느 쪽에 있었는지. 떼어 낸 창을 원래 자리로 돌려놓을 때 쓴다. */
+export interface PanePlace {
+  /** 짝(같은 분할의 다른 칸)에 있던 창들. */
+  siblingIds: string[];
+  side: DropSide;
+  ratio: number;
+}
+
+/** 창 `id`가 놓인 자리. 탭에 창이 하나뿐이면 `null`. */
+export function placeOf(layout: Layout, id: string): PanePlace | null {
+  if (layout.kind === "pane") return null;
+  const inA = layout.a.kind === "pane" && layout.a.id === id;
+  const inB = layout.b.kind === "pane" && layout.b.id === id;
+  if (inA || inB) {
+    const sibling = inA ? layout.b : layout.a;
+    const row = layout.dir === "row";
+    return {
+      siblingIds: paneIds(sibling),
+      side: inA ? (row ? "left" : "top") : row ? "right" : "bottom",
+      // 이 창이 차지하던 비율.
+      ratio: inA ? layout.ratio : 1 - layout.ratio,
+    };
+  }
+  return placeOf(layout.a, id) ?? placeOf(layout.b, id);
+}
+
+/**
+ * `insert`(창 하나 또는 배치 전체)를 `targetIds` 묶음의 `side` 쪽에 붙인다. `ratio`는 붙이는 쪽이 차지할 비율.
+ * 창 목록이 정확히 `targetIds`인 칸을 찾고, 없으면 첫 창 옆에 붙인다. 그 창도 없으면 `null`.
+ */
+export function insertBeside(
+  layout: Layout,
+  targetIds: string[],
+  insert: Layout,
+  side: DropSide,
+  ratio = 0.5,
+): Layout | null {
+  const want = [...targetIds].sort().join("\n");
+  const exact = (l: Layout) => [...paneIds(l)].sort().join("\n") === want;
+  const wrap = (node: Layout): Layout => {
+    const dir: SplitDirection = side === "left" || side === "right" ? "row" : "column";
+    const before = side === "left" || side === "top";
+    return before
+      ? { kind: "split", dir, ratio, a: insert, b: node }
+      : { kind: "split", dir, ratio: 1 - ratio, a: node, b: insert };
+  };
+  const replace = (l: Layout, match: (n: Layout) => boolean): Layout | null => {
+    if (match(l)) return wrap(l);
+    if (l.kind === "pane") return null;
+    const a = replace(l.a, match);
+    if (a) return { ...l, a };
+    const b = replace(l.b, match);
+    return b ? { ...l, b } : null;
+  };
+  if (targetIds.length === 0) return null;
+  return replace(layout, exact) ?? replace(layout, (l) => l.kind === "pane" && l.id === targetIds[0]);
+}

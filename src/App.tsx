@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
-import { BroadcastIcon, FilesIcon, KeyIcon, ShieldIcon } from "./components/common/icons";
+import { ShortcutsDialog } from "./components/common/ShortcutsDialog";
+import { BroadcastIcon, FilesIcon, FloatIcon, KeyIcon, KeyboardIcon, ShieldIcon } from "./components/common/icons";
 import { CommandSheet } from "./components/commands/CommandSheet";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
+import { type DragSource, type DropTarget, useDockDrag } from "./components/terminal/useDockDrag";
 import { ViewMenu } from "./components/terminal/ViewMenu";
 import { recordCommand } from "./lib/commands";
 import { cleanupIntegration } from "./lib/files";
@@ -21,7 +23,8 @@ import {
 } from "./components/sessions/SessionEditor";
 import { type OpenState, SessionList } from "./components/sessions/SessionList";
 import { SplitIcon } from "./components/common/icons";
-import { PaneLayoutView } from "./components/terminal/PaneLayoutView";
+import { type FloatRect, FloatingPane } from "./components/terminal/FloatingPane";
+import { type PaneInfo, PaneLayoutView } from "./components/terminal/PaneLayoutView";
 import { TerminalTabs } from "./components/terminal/TerminalTabs";
 import { VaultBar } from "./components/vault/VaultBar";
 import { VaultDialog, type VaultDialogMode } from "./components/vault/VaultDialog";
@@ -41,12 +44,16 @@ import { type HostKeyIssue, setHostKeyConfirmer } from "./lib/hostKeys";
 import { type KeyInfo, deployKey, listKeys, undeployKey } from "./lib/keys";
 import {
   type Direction,
+  type DropSide,
   type Layout,
   type LayoutPath,
+  type PanePlace,
   type SplitDirection,
+  insertBeside,
   neighborPane,
   paneIds,
   paneLayout,
+  placeOf,
   removePane,
   setRatio,
   splitPane,
@@ -89,6 +96,21 @@ interface Tab {
   broadcast: boolean;
   /** 동기 입력에서 뺀 창. */
   broadcastExcluded: string[];
+}
+
+/** 작업 영역 위에 떠 있는 창. 탭에서 떼어 낸 것이라 원래 자리를 기억해 둔다. */
+interface FloatState {
+  paneId: string;
+  rect: FloatRect;
+  /** 겹쳤을 때 위에 그릴 순서. */
+  z: number;
+  origin: {
+    tabId: string;
+    /** 탭이 통째로 없어졌을 때 다시 만들 자리. */
+    tabIndex: number;
+    /** 분할 안의 자리. 탭에 그 창뿐이었으면 `null`. */
+    place: PanePlace | null;
+  };
 }
 
 /** 새 창을 기존 창 옆에 열 때의 위치. */
@@ -159,8 +181,32 @@ function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [panes, setPanes] = useState<Record<string, Pane>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** 떠 있는 창들. 탭 배치에서 빠져 있다. */
+  const [floats, setFloats] = useState<FloatState[]>([]);
+  const floatsRef = useRef(floats);
+  floatsRef.current = floats;
+  /** 키보드 입력을 받는 떠 있는 창. 탭의 창을 누르면 `null`. */
+  const [focusedFloat, setFocusedFloat] = useState<string | null>(null);
+  const floatZ = useRef(0);
+  // 앱 창을 줄이면 떠 있는 창이 화면 밖으로 나가지 않게 당겨 온다.
+  useEffect(() => {
+    const onResize = () =>
+      setFloats((fs) =>
+        fs.map((f) => {
+          const w = Math.min(f.rect.w, window.innerWidth);
+          const h = Math.min(f.rect.h, window.innerHeight);
+          const x = Math.max(0, Math.min(f.rect.x, window.innerWidth - w));
+          const y = Math.max(0, Math.min(f.rect.y, window.innerHeight - h));
+          return x === f.rect.x && y === f.rect.y && w === f.rect.w && h === f.rect.h ? f : { ...f, rect: { x, y, w, h } };
+        }),
+      );
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const activeTab = tabs.find((t) => t.id === activeId) ?? null;
-  const activePane = activeTab ? (panes[activeTab.activePaneId] ?? null) : null;
+  // 떠 있는 창을 눌러 두었으면 그 창이, 아니면 보고 있는 탭의 활성 창이 명령·검색·파일 패널의 대상이다.
+  const activePane =
+    (focusedFloat ? panes[focusedFloat] : undefined) ?? (activeTab ? (panes[activeTab.activePaneId] ?? null) : null);
   // 비밀번호 입력처럼 기다린 뒤에 창을 열 때는 그사이 바뀐 최신 상태를 봐야 한다.
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -191,6 +237,8 @@ function App() {
   const [commandsVersion, setCommandsVersion] = useState(0);
   /** 활성 창의 터미널 찾기 막대. */
   const [searchOpen, setSearchOpen] = useState(false);
+  /** 단축키 목록 창 (F1). */
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** 글꼴 크기를 바꿨을 때 잠깐 보여 준다. */
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -238,20 +286,22 @@ function App() {
     return () => setHostKeyConfirmer(null);
   }, []);
 
-  // 저장된 세션별로 열린 창 상태를 요약한다.
+  // 저장된 세션별로 열린 창 상태를 요약한다 (떠 있는 창 포함).
   const openStates = new Map<string, OpenState>();
-  for (const tab of tabs) {
-    for (const paneId of paneIds(tab.layout)) {
-      const pane = panes[paneId];
-      if (!pane?.savedId) continue;
-      const prev = openStates.get(pane.savedId);
-      const better = !prev || STATUS_RANK[pane.status.state] > STATUS_RANK[prev.status.state];
-      openStates.set(pane.savedId, {
-        status: better ? pane.status : prev.status,
-        tabCount: (prev?.tabCount ?? 0) + 1,
-        active: (prev?.active ?? false) || tab.id === activeId,
-      });
-    }
+  const openPlaces = [
+    ...tabs.flatMap((tab) => paneIds(tab.layout).map((paneId) => ({ paneId, active: tab.id === activeId }))),
+    ...floats.map((f) => ({ paneId: f.paneId, active: true })),
+  ];
+  for (const { paneId, active } of openPlaces) {
+    const pane = panes[paneId];
+    if (!pane?.savedId) continue;
+    const prev = openStates.get(pane.savedId);
+    const better = !prev || STATUS_RANK[pane.status.state] > STATUS_RANK[prev.status.state];
+    openStates.set(pane.savedId, {
+      status: better ? pane.status : prev.status,
+      tabCount: (prev?.tabCount ?? 0) + 1,
+      active: (prev?.active ?? false) || active,
+    });
   }
 
   function openVaultDialog(mode: VaultDialogMode, reason?: string) {
@@ -464,6 +514,7 @@ function App() {
 
   /** 창 하나를 닫는다. 탭의 마지막 창이면 탭도 닫는다. */
   function closePane(paneId: string) {
+    if (floatsRef.current.some((f) => f.paneId === paneId)) return closeFloat(paneId);
     const tab = tabs.find((t) => paneIds(t.layout).includes(paneId));
     if (!tab) return;
     const layout = removePane(tab.layout, paneId);
@@ -491,7 +542,215 @@ function App() {
     setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, layout: setRatio(t.layout, path, ratio) } : t)));
   }
 
+  // ---- 창 옮기기: 끌어서 분할·새 탭, 떠 있는 창 ----
+
+  function newTab(paneId: string, id: string = crypto.randomUUID()): Tab {
+    return { id, layout: paneLayout(paneId), activePaneId: paneId, broadcast: false, broadcastExcluded: [] };
+  }
+
+  /** 탭 목록에서 창 하나를 뗀다 (연결은 그대로). 탭에 그 창뿐이었으면 탭이 없어진다. */
+  function detachPane(list: Tab[], paneId: string) {
+    const index = list.findIndex((t) => paneIds(t.layout).includes(paneId));
+    if (index < 0) return null;
+    const tab = list[index];
+    const place = placeOf(tab.layout, paneId);
+    const layout = removePane(tab.layout, paneId);
+    if (!layout) return { tabs: list.filter((t) => t.id !== tab.id), tab, index, place, removedTab: true };
+    const order = paneIds(tab.layout);
+    const remaining = paneIds(layout);
+    const activePaneId =
+      tab.activePaneId === paneId ? remaining[Math.min(order.indexOf(paneId), remaining.length - 1)] : tab.activePaneId;
+    const next = { ...tab, layout, activePaneId, broadcastExcluded: tab.broadcastExcluded.filter((id) => id !== paneId) };
+    return { tabs: list.map((t) => (t.id === tab.id ? next : t)), tab, index, place, removedTab: false };
+  }
+
+  /** 탭 목록을 바꾼다. `show`가 있으면 그 탭을, 보던 탭이 없어졌으면 그 자리의 탭을 보여 준다. */
+  function applyTabs(next: Tab[], show: string | null = null, removedIndex = 0) {
+    setTabs(next);
+    setActiveId((current) =>
+      show ?? (next.some((t) => t.id === current) ? current : (next[Math.min(removedIndex, next.length - 1)]?.id ?? null)),
+    );
+  }
+
+  /** 창을 지금 자리(분할 또는 떠 있는 창)에서 빼 온다. 남은 탭 목록과, 탭이 없어졌으면 그 자리. */
+  function takePane(paneId: string): { tabs: Tab[]; removedIndex: number | null } | null {
+    if (floatsRef.current.some((f) => f.paneId === paneId)) {
+      setFloats((fs) => fs.filter((f) => f.paneId !== paneId));
+      setFocusedFloat((f) => (f === paneId ? null : f));
+      return { tabs: tabsRef.current, removedIndex: null };
+    }
+    const detached = detachPane(tabsRef.current, paneId);
+    if (!detached) return null;
+    return { tabs: detached.tabs, removedIndex: detached.removedTab ? detached.index : null };
+  }
+
+  /** 창을 다른 창의 한쪽에 붙인다 (같은 탭 안에서 자리 바꾸기도 된다). */
+  function dropPaneBeside(paneId: string, targetPaneId: string, side: DropSide) {
+    if (paneId === targetPaneId) return;
+    const taken = takePane(paneId);
+    if (!taken) return;
+    const target = taken.tabs.find((t) => paneIds(t.layout).includes(targetPaneId));
+    const layout = target && insertBeside(target.layout, [targetPaneId], paneLayout(paneId), side);
+    if (!target || !layout) return;
+    applyTabs(
+      taken.tabs.map((t) => (t.id === target.id ? { ...t, layout, activePaneId: paneId } : t)),
+      target.id,
+    );
+  }
+
+  /** 탭 하나(그 안의 배치 전체)를 다른 탭의 창 옆에 합친다. */
+  function dropTabBeside(tabId: string, targetPaneId: string, side: DropSide) {
+    const list = tabsRef.current;
+    const source = list.find((t) => t.id === tabId);
+    const target = list.find((t) => paneIds(t.layout).includes(targetPaneId));
+    if (!source || !target || source.id === target.id) return;
+    const layout = insertBeside(target.layout, [targetPaneId], source.layout, side);
+    if (!layout) return;
+    applyTabs(
+      list
+        .filter((t) => t.id !== source.id)
+        .map((t) => (t.id === target.id ? { ...t, layout, activePaneId: source.activePaneId } : t)),
+      target.id,
+    );
+  }
+
+  /** 창을 떼어 새 탭으로 만든다. `index`는 탭 줄에서의 자리 (없으면 맨 끝). */
+  function paneToNewTab(paneId: string, index?: number) {
+    const taken = takePane(paneId);
+    if (!taken) return;
+    let at = index ?? taken.tabs.length;
+    if (index !== undefined && taken.removedIndex !== null && taken.removedIndex < index) at--;
+    const tab = newTab(paneId);
+    const next = [...taken.tabs];
+    next.splice(Math.min(at, next.length), 0, tab);
+    applyTabs(next, tab.id);
+  }
+
+  function moveTab(tabId: string, index: number) {
+    const list = tabsRef.current;
+    const from = list.findIndex((t) => t.id === tabId);
+    if (from < 0) return;
+    const next = [...list];
+    const [tab] = next.splice(from, 1);
+    next.splice(from < index ? index - 1 : index, 0, tab);
+    applyTabs(next, tabId);
+  }
+
+  /** 창을 떼어 작업 영역 위에 띄운다. 원래 자리를 기억해 두었다가 돌려놓을 수 있다. */
+  function floatPane(paneId: string) {
+    const detached = detachPane(tabsRef.current, paneId);
+    if (!detached) return;
+    const area = { width: window.innerWidth, height: window.innerHeight };
+    const n = floatsRef.current.length % 6;
+    const w = Math.max(420, Math.round(area.width * 0.42));
+    const h = Math.max(240, Math.round(area.height * 0.42));
+    const rect = { x: Math.max(0, area.width - w - 32 - n * 28), y: 56 + n * 28, w, h };
+    setFloats((fs) => [
+      ...fs,
+      { paneId, rect, z: ++floatZ.current, origin: { tabId: detached.tab.id, tabIndex: detached.index, place: detached.place } },
+    ]);
+    applyTabs(detached.tabs, null, detached.index);
+    setFocusedFloat(paneId);
+  }
+
+  /** 떠 있는 창을 원래 자리로 돌려놓는다. 짝 창이 없어졌으면 그 탭에, 탭도 없어졌으면 원래 순서에 새 탭으로. */
+  function returnFloat(paneId: string) {
+    const float = floatsRef.current.find((f) => f.paneId === paneId);
+    if (!float) return;
+    setFloats((fs) => fs.filter((f) => f.paneId !== paneId));
+    setFocusedFloat(null);
+    const list = tabsRef.current;
+    const { origin } = float;
+    const tab = list.find((t) => t.id === origin.tabId);
+    if (tab) {
+      const layout =
+        (origin.place &&
+          insertBeside(tab.layout, origin.place.siblingIds, paneLayout(paneId), origin.place.side, origin.place.ratio)) ??
+        insertBeside(tab.layout, [tab.activePaneId], paneLayout(paneId), "right")!;
+      applyTabs(
+        list.map((t) => (t.id === tab.id ? { ...t, layout, activePaneId: paneId } : t)),
+        tab.id,
+      );
+    } else {
+      // 같은 탭에서 띄운 다른 창도 이 탭으로 돌아올 수 있게 원래 탭 ID를 쓴다.
+      const next = [...list];
+      next.splice(Math.min(origin.tabIndex, next.length), 0, newTab(paneId, origin.tabId));
+      applyTabs(next, origin.tabId);
+    }
+    requestAnimationFrame(() => panesRef.current[paneId]?.session.focus());
+  }
+
+  function closeFloat(paneId: string) {
+    setFloats((fs) => fs.filter((f) => f.paneId !== paneId));
+    setFocusedFloat((f) => (f === paneId ? null : f));
+    disposePanes([paneId]);
+  }
+
+  function focusFloat(paneId: string) {
+    if (focusedFloat !== paneId) setFocusedFloat(paneId);
+    const top = floatZ.current;
+    if (floatsRef.current.find((f) => f.paneId === paneId)?.z !== top) {
+      const z = ++floatZ.current;
+      setFloats((fs) => fs.map((f) => (f.paneId === paneId ? { ...f, z } : f)));
+    }
+  }
+
+  function selectTab(tabId: string) {
+    setActiveId(tabId);
+    setFocusedFloat(null);
+  }
+
+  const dock = useDockDrag({
+    canDropOnPane: (source, paneId) =>
+      source.kind === "pane"
+        ? source.paneId !== paneId
+        : source.kind === "tab"
+          ? !paneIds(tabsRef.current.find((t) => t.id === source.tabId)?.layout ?? paneLayout("")).includes(paneId)
+          : false,
+    onHoverTab: (tabId) => setActiveId(tabId),
+    onDrop: (source: DragSource, target: DropTarget) => {
+      if (target.kind === "pane") {
+        if (source.kind === "pane") dropPaneBeside(source.paneId, target.paneId, target.side);
+        else if (source.kind === "tab") dropTabBeside(source.tabId, target.paneId, target.side);
+      } else if (source.kind === "tab") {
+        moveTab(source.tabId, target.index);
+      } else {
+        paneToNewTab(source.paneId, target.index);
+      }
+    },
+    label: (source) => {
+      if (source.kind !== "tab") return panesRef.current[source.paneId]?.title ?? "";
+      const tab = tabsRef.current.find((t) => t.id === source.tabId);
+      const count = tab ? paneIds(tab.layout).length : 0;
+      const title = tab ? (panesRef.current[tab.activePaneId]?.title ?? "") : "";
+      return count > 1 ? `${title} +${count - 1}` : title;
+    },
+  });
+
+  /** 창을 그리는 데 넘길 정보. */
+  function paneInfo(p: Pane, broadcast?: boolean): PaneInfo {
+    return {
+      id: p.id,
+      title: p.title,
+      tooltip: address(p.session.params),
+      session: p.session,
+      status: p.status,
+      // 저장된 비밀번호로 인증하다 실패했을 때만 안내한다.
+      errorHint:
+        p.usedSavedSecret && p.status.state === "closed" && /인증 실패/.test(p.status.error ?? "")
+          ? "저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요."
+          : undefined,
+      broadcast,
+    };
+  }
+
   function showTab(session: SavedSession) {
+    const floating = floats.find((f) => panes[f.paneId]?.savedId === session.id && f.paneId !== focusedFloat);
+    if (floating) {
+      focusFloat(floating.paneId);
+      panes[floating.paneId]?.session.focus();
+      return;
+    }
     // 같은 세션의 창이 여러 개면 지금 창 다음 것으로 돌아가며 이동한다.
     const own = tabs.flatMap((t) =>
       paneIds(t.layout)
@@ -553,7 +812,12 @@ function App() {
             : null;
       }
     }
-  }, [tabs, panes]);
+    // 떠 있는 창은 어느 탭에도 없으니 동기 입력에서 빠진다.
+    for (const f of floats) {
+      const session = panes[f.paneId]?.session;
+      if (session) session.onInput = null;
+    }
+  }, [tabs, panes, floats]);
 
   /**
    * 셸 연동은 이제 접속할 때 셸 메모리에만 넣는다. 예전 방식으로 서버에 설치해 둔 파일
@@ -603,6 +867,23 @@ function App() {
     return () => window.removeEventListener("contextmenu", onMenu);
   }, []);
 
+  // 웹뷰 자체의 끌기(글자·링크·그림)는 쓰지 않는다. 창·파일 끌기는 포인터 이벤트로 따로 처리하고,
+  // 웹뷰가 끌어 놓은 것을 열려고 페이지를 바꾸면 열린 세션이 모두 닫힌다. 입력 칸 안의 글자 끌기만 둔다.
+  useEffect(() => {
+    const onDragStart = (e: DragEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable='true']")) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => e.preventDefault();
+    window.addEventListener("dragstart", onDragStart);
+    window.addEventListener("dragover", onDrop);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragstart", onDragStart);
+      window.removeEventListener("dragover", onDrop);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+
   // Ctrl+휠로 글꼴 크기를 바꾼다 (터미널 위에서만).
   useEffect(() => {
     const onWheel = (e: WheelEvent) => {
@@ -617,6 +898,16 @@ function App() {
   // 분할 창 단축키 (Windows Terminal과 같다). 터미널보다 먼저 받도록 캡처 단계에서 듣는다.
   const shortcutRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   shortcutRef.current = (e) => {
+    // 단축키 목록: Ctrl+Shift+/ (Ctrl+?)는 어디서나, F1은 터미널 밖에서만 (htop·mc 같은 프로그램이 F1을 도움말로 쓴다).
+    // Ctrl+/는 bash에서 되돌리기라 쓰지 않는다.
+    const inXterm = !!document.activeElement?.classList.contains("xterm-helper-textarea");
+    if (
+      (e.key === "F1" && !e.ctrlKey && !e.altKey && !e.shiftKey && !inXterm) ||
+      (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "Slash")
+    ) {
+      if (!document.querySelector(".modal")) setShortcutsOpen(true);
+      return true;
+    }
     // 대화상자가 떠 있으면 무시한다.
     if (document.querySelector(".modal")) return false;
     // 글꼴 단축키는 터미널(또는 아무 입력 칸도 아닌 곳)에서만. 입력 칸의 Ctrl+-는 그대로 둔다.
@@ -627,7 +918,29 @@ function App() {
     const only = (alt: boolean, shift: boolean, ctrl: boolean) =>
       e.altKey === alt && e.shiftKey === shift && e.ctrlKey === ctrl && !e.metaKey;
     const arrows: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-    if (only(true, true, false) && (e.code === "Equal" || e.code === "Minus")) {
+    // 탭 이동 (브라우저와 같다): Ctrl+Tab·Ctrl+PageDown 다음, Ctrl+Shift+Tab·Ctrl+PageUp 이전, Ctrl+1~8 그 번째, Ctrl+9 마지막.
+    const tabStep =
+      e.ctrlKey && !e.altKey && !e.metaKey
+        ? e.code === "Tab"
+          ? e.shiftKey
+            ? -1
+            : 1
+          : !e.shiftKey && e.code === "PageDown"
+            ? 1
+            : !e.shiftKey && e.code === "PageUp"
+              ? -1
+              : 0
+        : 0;
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (tabStep && tabs.length > 0) {
+      const index = tabs.findIndex((t) => t.id === activeId);
+      selectTab(tabs[(index + tabStep + tabs.length) % tabs.length].id);
+    } else if (digit && only(false, false, true) && tabs.length > 0) {
+      const n = Number(digit[1]);
+      const tab = n === 9 ? tabs[tabs.length - 1] : tabs[n - 1];
+      if (!tab) return true;
+      selectTab(tab.id);
+    } else if (only(true, true, false) && (e.code === "Equal" || e.code === "Minus")) {
       splitActive(e.code === "Equal" ? "row" : "column");
     } else if (only(false, true, true) && e.code === "KeyW" && activePane) {
       closePane(activePane.id);
@@ -795,13 +1108,27 @@ function App() {
 
   /** 탭이나 창 머리줄의 우클릭 메뉴 항목. */
   function paneMenu(tabId: string, paneId: string): MenuEntry[] {
-    const tab = tabs.find((t) => t.id === tabId);
     const pane = panes[paneId];
+    if (pane && floats.some((f) => f.paneId === paneId)) {
+      return [
+        { label: "원래 자리로", onSelect: () => returnFloat(paneId) },
+        { label: "새 탭으로", onSelect: () => paneToNewTab(paneId) },
+        null,
+        { label: "연결 정보 수정...", onSelect: () => editConnection(paneId) },
+        { label: "다시 연결", onSelect: () => reconnect(paneId) },
+        null,
+        { label: "창 닫기", shortcut: "Ctrl+Shift+W", onSelect: () => closeFloat(paneId) },
+      ];
+    }
+    const tab = tabs.find((t) => t.id === tabId);
     if (!tab || !pane) return [];
     const several = paneIds(tab.layout).length > 1;
     return [
       { label: "연결 정보 수정...", onSelect: () => editConnection(paneId) },
       { label: "다시 연결", onSelect: () => reconnect(paneId) },
+      null,
+      { label: "떠 있는 창으로 띄우기", onSelect: () => floatPane(paneId) },
+      ...(several ? [{ label: "새 탭으로 분리", onSelect: () => paneToNewTab(paneId) }] : []),
       null,
       { label: "오른쪽으로 분할", shortcut: "Alt+Shift+=", onSelect: () => splitFrom(tabId, paneId, "row") },
       { label: "아래로 분할", shortcut: "Alt+Shift+-", onSelect: () => splitFrom(tabId, paneId, "column") },
@@ -964,8 +1291,9 @@ function App() {
                 };
               })}
               activeId={activeId}
-              onSelect={setActiveId}
+              onSelect={selectTab}
               onClose={closeTab}
+              onTabPointerDown={(tabId, e) => dock.begin(e, { kind: "tab", tabId })}
               onContextMenu={(tabId, x, y) => {
                 const tab = tabs.find((t) => t.id === tabId);
                 if (tab) setMenu({ x, y, tabId, paneId: tab.activePaneId });
@@ -995,7 +1323,23 @@ function App() {
                   >
                     <FilesIcon />
                   </button>
+                  <button
+                    type="button"
+                    className="tab-action"
+                    onClick={() => floatPane(activeTab.activePaneId)}
+                    title="지금 창을 떠 있는 창으로 띄우기 · 원래 자리로 버튼으로 돌려놓음"
+                  >
+                    <FloatIcon size={14} />
+                  </button>
                   <ViewMenu onSearch={() => setSearchOpen(true)} />
+                  <button
+                    type="button"
+                    className="tab-action"
+                    onClick={() => setShortcutsOpen(true)}
+                    title="단축키 목록 (Ctrl+Shift+/)"
+                  >
+                    <KeyboardIcon />
+                  </button>
                   <span className="tab-action-separator" />
                   <button
                     type="button"
@@ -1035,44 +1379,41 @@ function App() {
                 new Map(
                   paneIds(activeTab.layout)
                     .filter((id) => panes[id])
-                    .map((id) => {
-                      const p = panes[id];
-                      return [
-                        id,
-                        {
-                          id,
-                          title: p.title,
-                          tooltip: address(p.session.params),
-                          session: p.session,
-                          status: p.status,
-                          // 저장된 비밀번호로 인증하다 실패했을 때만 안내한다.
-                          errorHint:
-                            p.usedSavedSecret && p.status.state === "closed" && /인증 실패/.test(p.status.error ?? "")
-                              ? "저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요."
-                            : undefined,
-                          broadcast:
-                            activeTab.broadcast && paneIds(activeTab.layout).length > 1
-                              ? !activeTab.broadcastExcluded.includes(id)
-                              : undefined,
-                        },
-                      ];
-                    }),
+                    .map((id) => [
+                      id,
+                      paneInfo(
+                        panes[id],
+                        activeTab.broadcast && paneIds(activeTab.layout).length > 1
+                          ? !activeTab.broadcastExcluded.includes(id)
+                          : undefined,
+                      ),
+                    ]),
                 )
               }
               activePaneId={activeTab.activePaneId}
-              onFocusPane={(id) => focusPane(activeTab.id, id)}
+              onFocusPane={(id) => {
+                focusPane(activeTab.id, id);
+                setFocusedFloat(null);
+              }}
               onClosePane={closePane}
               onReconnect={reconnect}
               onToggleBroadcast={(id) => toggleBroadcastPane(activeTab.id, id)}
               onEditConnection={editConnection}
               onPaneMenu={(paneId, x, y) => setMenu({ x, y, tabId: activeTab.id, paneId })}
               onResize={(path, ratio) => resizeSplit(activeTab.id, path, ratio)}
+              onHeaderPointerDown={(paneId, e) => dock.begin(e, { kind: "pane", paneId })}
+              onFloatPane={floatPane}
             />
           </>
         ) : (
           <div className="empty">
             <p>열린 세션이 없습니다.</p>
             <p className="hint">왼쪽 목록에서 세션을 더블클릭하거나 "빠른 접속"을 누르세요.</p>
+            <p className="hint">
+              <button type="button" className="text-button" onClick={() => setShortcutsOpen(true)}>
+                단축키 목록 (F1)
+              </button>
+            </p>
           </div>
         )}
         {filePanel && (
@@ -1114,7 +1455,29 @@ function App() {
           initialSecret={form.initialSecret}
         />
       )}
+      <div className="float-layer">
+        {floats
+          .filter((f) => panes[f.paneId])
+          .map((f) => (
+            <FloatingPane
+              key={f.paneId}
+              pane={paneInfo(panes[f.paneId])}
+              rect={f.rect}
+              z={f.z}
+              focused={focusedFloat === f.paneId}
+              onFocus={() => focusFloat(f.paneId)}
+              onChange={(rect) => setFloats((fs) => fs.map((x) => (x.paneId === f.paneId ? { ...x, rect } : x)))}
+              onHeaderPointerDown={(e) => dock.begin(e, { kind: "float", paneId: f.paneId })}
+              onReturn={() => returnFloat(f.paneId)}
+              onClose={() => closeFloat(f.paneId)}
+              onMenu={(x, y) => setMenu({ x, y, tabId: "", paneId: f.paneId })}
+              onReconnect={() => reconnect(f.paneId)}
+            />
+          ))}
+      </div>
+      {dock.overlay}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={paneMenu(menu.tabId, menu.paneId)} onClose={closeMenu} />}
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       {/* 비밀번호 입력과 저장소 잠금 해제는 다른 창 위에 뜰 수 있어 맨 뒤에 둔다. */}
       {pending && (
         <SecretPrompt

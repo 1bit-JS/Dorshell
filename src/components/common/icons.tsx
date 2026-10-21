@@ -194,3 +194,27 @@ export function FollowIcon() {
     </Line>
   );
 }
+
+/** 떠 있는 창 (화면 속 작은 창). */
+export function FloatIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="8" y="8" width="5" height="4" rx="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function KeyboardIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <rect x="1" y="3.5" width="14" height="9" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path
+        d="M3.5 6h1M6 6h1M8.5 6h1M11 6h1.5M3.5 8.2h1.5M6.5 8.2h1M9 8.2h1M11.5 8.2h1M5 10.4h6"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}

@@ -385,6 +385,8 @@ button.danger {
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  /* 떠 있는 창(.float-layer)보다 위 */
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1263,6 +1265,22 @@ code {
   background: transparent;
   font-size: 14px;
   line-height: 1.2;
+}
+
+.pane-float,
+.floating-return {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 2px 5px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.pane-float:hover,
+.floating-return:hover {
+  color: var(--text);
+  background: var(--border);
 }
 
 .pane-close:hover {
@@ -2930,4 +2948,185 @@ code {
 
 .command-sheet-tools .text-button {
   white-space: nowrap;
+}
+
+/* ---- 창 끌어 옮기기 ---- */
+.pane-header,
+.terminal-tab {
+  touch-action: none;
+  user-select: none;
+}
+
+.pane-header {
+  cursor: grab;
+}
+
+.dock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+}
+
+.dock-zone {
+  position: fixed;
+  box-sizing: border-box;
+  background: rgb(53 116 240 / 22%);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  transition:
+    left 80ms,
+    top 80ms,
+    width 80ms,
+    height 80ms;
+}
+
+.dock-tab-marker {
+  position: fixed;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.dock-ghost {
+  position: fixed;
+  max-width: 320px;
+  padding: 4px 10px;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 떠 있는 창 ---- */
+.float-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.floating-pane {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 280px;
+  min-height: 160px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 55%);
+  pointer-events: auto;
+}
+
+.floating-pane.focused {
+  border-color: var(--accent);
+}
+
+.floating-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  color: var(--muted);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.floating-pane.focused .floating-header {
+  color: var(--text);
+}
+
+.floating-pane .terminal-view {
+  flex: 1;
+  min-height: 0;
+}
+
+.floating-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--border) 50%);
+  touch-action: none;
+}
+
+/* ---- 단축키 목록 ---- */
+.modal.wide:has(.shortcuts) {
+  width: min(860px, 94vw);
+}
+
+.shortcuts {
+  display: flex;
+  gap: 28px;
+  max-height: min(70vh, 640px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.shortcuts-column {
+  flex: 1;
+  min-width: 0;
+}
+
+.shortcuts section {
+  margin-bottom: 16px;
+}
+
+.shortcuts h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.shortcuts table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.shortcuts td {
+  padding: 4px 0;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcuts .shortcut-keys {
+  width: 46%;
+  padding-right: 10px;
+}
+
+.shortcuts .hint {
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.shortcut-or {
+  color: var(--muted);
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
 }
