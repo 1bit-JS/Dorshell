@@ -22,7 +22,6 @@ interface Props {
   onRun: (command: string) => void;
 }
 
-const OPEN_KEY = "commands.open";
 const HEIGHT_KEY = "commands.height";
 
 function readSetting(key: string) {
@@ -46,7 +45,8 @@ function writeSetting(key: string, value: string) {
  * 셸 연동이 켜진 서버에서 성공한(종료 코드 0) 명령이 저절로 모인다. 오타 등으로 실패한 명령은 오지 않는다.
  */
 export function CommandSheet({ version, target, onInsert, onRun }: Props) {
-  const [open, setOpen] = useState(() => readSetting(OPEN_KEY) === "1");
+  // 프로그램을 켤 때는 항상 접힌 채로 시작한다 (펼침 상태는 기억하지 않는다).
+  const [open, setOpen] = useState(false);
   const [height, setHeight] = useState(() => Number(readSetting(HEIGHT_KEY)) || 280);
   const [commands, setCommands] = useState<CommandStat[]>([]);
   const [query, setQuery] = useState("");
@@ -66,10 +66,7 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
   useEffect(reload, [version]);
 
   function toggle() {
-    setOpen((v) => {
-      writeSetting(OPEN_KEY, v ? "0" : "1");
-      return !v;
-    });
+    setOpen((v) => !v);
   }
 
   async function act(action: () => Promise<unknown>) {
