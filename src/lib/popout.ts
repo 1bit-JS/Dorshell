@@ -33,8 +33,10 @@ const SNAPSHOT_TIMEOUT_MS = 3000;
 
 export const popoutLabel = (paneId: string) => `popout-${paneId}`;
 
-export function popoutUrl(paneId: string, connectionId: string, title: string) {
+/** 띄운 창 주소. `cwd`는 띄울 때의 터미널 위치 (그 창의 파일 패널이 거기서 시작한다). */
+export function popoutUrl(paneId: string, connectionId: string, title: string, cwd: string | null) {
   const query = new URLSearchParams({ popout: paneId, conn: connectionId, title });
+  if (cwd) query.set("cwd", cwd);
   return `index.html?${query}`;
 }
 

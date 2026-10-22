@@ -746,7 +746,7 @@ function App() {
       applyTabs(detached.tabs, null, detached.index);
     }
     const win = new WebviewWindow(popoutLabel(paneId), {
-      url: popoutUrl(paneId, connectionId, pane.title),
+      url: popoutUrl(paneId, connectionId, pane.title, pane.cwd),
       title: `${pane.title} - SSH Project`,
       width: Math.max(480, Math.round(box?.width ?? 900)),
       height: Math.max(280, Math.round(box?.height ?? 560)),
