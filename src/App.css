@@ -3136,6 +3136,11 @@ code {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
+.popout-pin.on.broadcast {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+
 /* 작게 띄워 둔 창(로그 지켜보기 등)에서는 머리줄을 줄이고 단추 글자를 뺀다. */
 @media (max-width: 460px) {
   .popout-header {

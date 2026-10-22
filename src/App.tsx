@@ -815,6 +815,8 @@ function App() {
       place: popoutPlaceName(pane),
       layout: paneLayout(paneId),
       activePaneId: paneId,
+      broadcast: false,
+      broadcastExcluded: [],
       panes: [popoutPane(pane)],
     };
     void openPopoutWindow(popoutLabel(paneId), spec, box, () => {
@@ -845,6 +847,8 @@ function App() {
       place: `tab:${list.map(popoutPlaceName).sort().join("|")}`,
       layout: tab.layout,
       activePaneId: active.id,
+      broadcast: tab.broadcast,
+      broadcastExcluded: tab.broadcastExcluded,
       panes: list.map(popoutPane),
     };
     setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: true } : t)));
@@ -944,6 +948,28 @@ function App() {
     }
   }
 
+  /** 띄운 창에서 닫은 창. 연결을 끊고 탭 배치에서 뺀다. 마지막 창이면 탭과 띄운 창도 닫는다. */
+  function closePoppedPane(paneId: string) {
+    if (floatsRef.current.some((f) => f.paneId === paneId && f.popout)) return closeFloat(paneId);
+    const tab = tabsRef.current.find((t) => t.popout && paneIds(t.layout).includes(paneId));
+    if (!tab) return;
+    const layout = removePane(tab.layout, paneId);
+    if (!layout) return closeTab(tab.id);
+    disposePanes([paneId]);
+    setTabs((ts) =>
+      ts.map((t) =>
+        t.id === tab.id
+          ? {
+              ...t,
+              layout,
+              activePaneId: t.activePaneId === paneId ? paneIds(layout)[0] : t.activePaneId,
+              broadcastExcluded: t.broadcastExcluded.filter((id) => id !== paneId),
+            }
+          : t,
+      ),
+    );
+  }
+
   async function closeWindow(label: string) {
     // 닫기 확인(원래 자리로 돌려보내기)을 거치지 않고 바로 닫는다.
     await (await WebviewWindow.getByLabel(label))?.destroy().catch(() => {});
@@ -961,11 +987,15 @@ function App() {
   popoutHandlers.current = (msg) => {
     if (msg.type === "return-tab") return void returnPopoutTab(msg.tabId);
     if (msg.type === "layout") {
+      const { layout, activePaneId, broadcast, broadcastExcluded } = msg;
       setTabs((ts) =>
-        ts.map((t) => (t.id === msg.tabId && t.popout ? { ...t, layout: msg.layout, activePaneId: msg.activePaneId } : t)),
+        ts.map((t) =>
+          t.id === msg.tabId && t.popout ? { ...t, layout, activePaneId, broadcast, broadcastExcluded } : t,
+        ),
       );
       return;
     }
+    if (msg.type === "close-pane") return closePoppedPane(msg.paneId);
     const pane = panesRef.current[msg.paneId];
     if (msg.type === "snapshot-request") {
       const answer = (data: string | null) => {

@@ -26,9 +26,19 @@ export type ToMain =
   | { paneId: string; type: "command"; command: string; exitCode: number }
   | { paneId: string; type: "reconnect" }
   | { paneId: string; type: "flush-request" }
-  /** 탭을 통째로 띄운 창: 원래 자리로, 분할 비율·활성 창이 바뀜. */
+  /** 띄운 창에서 창을 닫았다. 메인 창이 연결을 끊고 탭 배치에서도 뺀다. */
+  | { paneId: string; type: "close-pane" }
+  /** 탭을 통째로 띄운 창: 원래 자리로, 배치(분할·비율·고른 창·동기 입력)가 바뀜. */
   | { paneId?: undefined; type: "return-tab"; tabId: string }
-  | { paneId?: undefined; type: "layout"; tabId: string; layout: Layout; activePaneId: string };
+  | ({ paneId?: undefined; type: "layout"; tabId: string } & PopoutTabState);
+
+/** 통째로 띄운 탭에서 띄운 창이 맡는 것. 되돌릴 때 그대로 이어 간다. */
+export interface PopoutTabState {
+  layout: Layout;
+  activePaneId: string;
+  broadcast: boolean;
+  broadcastExcluded: string[];
+}
 
 export type ToPopout =
   | { paneId: string; type: "snapshot-request" }
@@ -69,6 +79,9 @@ export interface PopoutSpec {
   place: string;
   layout: Layout;
   activePaneId: string;
+  /** 동기 입력 (탭을 통째로 띄웠을 때). */
+  broadcast: boolean;
+  broadcastExcluded: string[];
   panes: PopoutPaneSpec[];
 }
 

@@ -2,12 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-import { FilesIcon, PinIcon, ReturnIcon } from "./components/common/icons";
+import { BroadcastIcon, FilesIcon, PinIcon, ReturnIcon } from "./components/common/icons";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { type PaneInfo, PaneLayoutView } from "./components/terminal/PaneLayoutView";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
 import { statusClass } from "./components/terminal/TerminalTabs";
-import { type Layout, paneIds, setRatio } from "./lib/paneLayout";
+import { useDockDrag } from "./components/terminal/useDockDrag";
+import {
+  type Direction,
+  type DropSide,
+  type Layout,
+  insertBeside,
+  neighborPane,
+  paneIds,
+  paneLayout,
+  removePane,
+  setRatio,
+} from "./lib/paneLayout";
 import {
   type PopoutPaneSpec,
   type PopoutSpec,
@@ -150,6 +161,13 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
   const infos = new Map(spec.panes.map((p) => [p.id, p]));
   const [layout, setLayout] = useState<Layout>(spec.layout);
   const [activeId, setActiveId] = useState(spec.activePaneId);
+  /** 동기 입력: 한 창에 친 내용을 이 창의 다른 창에도 보낸다. */
+  const [broadcast, setBroadcast] = useState(spec.broadcast);
+  const [excluded, setExcluded] = useState<string[]>(spec.broadcastExcluded);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const activeRef = useRef(activeId);
+  activeRef.current = activeId;
   const active = panes.get(activeId) ?? panes.values().next().value!;
   const session = active.session;
   const status = active.status();
@@ -182,15 +200,85 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
   /** 다시 연결은 메인 창이 한다 (저장된 비밀번호, 잠금 해제, 호스트 키 확인). */
   const reconnect = (paneId: string) => void sendToMain({ paneId, type: "reconnect" });
 
-  // 탭을 통째로 띄웠으면 분할 비율과 고른 창을 메인 창에도 알려 둔다 (되돌릴 때 그대로 쓴다).
+  // 탭을 통째로 띄웠으면 배치·고른 창·동기 입력을 메인 창에도 알려 둔다 (되돌릴 때 그대로 쓴다).
   useEffect(() => {
     if (spec.kind !== "tab") return;
     const timer = setTimeout(
-      () => void sendToMain({ type: "layout", tabId: spec.key, layout, activePaneId: activeId }),
+      () =>
+        void sendToMain({
+          type: "layout",
+          tabId: spec.key,
+          layout,
+          activePaneId: activeId,
+          broadcast,
+          broadcastExcluded: excluded,
+        }),
       200,
     );
     return () => clearTimeout(timer);
-  }, [spec, layout, activeId]);
+  }, [spec, layout, activeId, broadcast, excluded]);
+
+  // 동기 입력: 켜져 있으면 함께 받는 창에 친 내용을 그 창들 모두에 보낸다 (뺀 창은 따로 입력).
+  const ids = paneIds(layout).filter((id) => panes.has(id));
+  const members = broadcast && ids.length > 1 ? ids.filter((id) => !excluded.includes(id)) : [];
+  const membersKey = members.join(",");
+  useEffect(() => {
+    const list = membersKey ? membersKey.split(",") : [];
+    for (const pane of panes.values()) {
+      pane.session.onInput =
+        list.length > 1 && list.includes(pane.id)
+          ? (data) => list.forEach((id) => panes.get(id)?.session.send(data))
+          : null;
+    }
+  }, [panes, membersKey]);
+
+  function toggleBroadcast() {
+    if (ids.length < 2) return;
+    setBroadcast((on) => !on);
+    setExcluded([]);
+  }
+
+  function toggleBroadcastPane(id: string) {
+    setExcluded((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  }
+
+  /** 창을 닫는다. 연결을 끊는 것은 메인 창이 하고(탭 배치에서도 뺀다), 이 창에서는 터미널만 없앤다. */
+  function closePane(id: string) {
+    const next = removePane(layoutRef.current, id);
+    void sendToMain({ paneId: id, type: "close-pane" });
+    // 마지막 창이면 메인 창이 이 창을 닫는다.
+    if (!next) return;
+    const order = paneIds(layoutRef.current);
+    const remaining = paneIds(next);
+    if (activeRef.current === id) setActiveId(remaining[Math.min(order.indexOf(id), remaining.length - 1)]);
+    setLayout(next);
+    setExcluded((list) => list.filter((x) => x !== id));
+    panes.get(id)?.session.release();
+  }
+
+  /** 창을 다른 창 옆으로 옮긴다 (이 창 안에서 배치 바꾸기). */
+  function movePane(id: string, target: string, side: DropSide) {
+    if (id === target) return;
+    const rest = removePane(layoutRef.current, id);
+    const next = rest && insertBeside(rest, [target], paneLayout(id), side);
+    if (!next) return;
+    setLayout(next);
+    setActiveId(id);
+  }
+
+  function moveFocus(dir: Direction) {
+    const next = neighborPane(layoutRef.current, activeRef.current, dir);
+    if (next) setActiveId(next);
+  }
+
+  const dock = useDockDrag({
+    canDropOnPane: (source, paneId) => source.kind === "pane" && source.paneId !== paneId,
+    onHoverTab: () => {},
+    onDrop: (source, target) => {
+      if (source.kind === "pane" && target.kind === "pane") movePane(source.paneId, target.paneId, target.side);
+    },
+    label: (source) => (source.kind === "tab" ? "" : (infos.get(source.paneId)?.title ?? "")),
+  });
 
   async function toggleOnTop() {
     const next = !onTop;
@@ -271,6 +359,9 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
   }
   const toggleFilesRef = useRef(toggleFiles);
   toggleFilesRef.current = toggleFiles;
+  // 단축키 처리기는 한 번만 등록하므로 최신 함수를 ref로 본다.
+  const actionsRef = useRef({ toggleBroadcast, closePane, moveFocus });
+  actionsRef.current = { toggleBroadcast, closePane, moveFocus };
 
   function resizeFiles(height: number) {
     setFilesHeight(height);
@@ -318,6 +409,22 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
         void toggleFilesRef.current();
         return;
       }
+      // 창 단축키 (메인 창과 같다): 동기 입력 Alt+Shift+I, 창 닫기 Ctrl+Shift+W, 창 사이 이동 Alt+방향키.
+      const arrows: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+      const paneKey =
+        e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyI"
+          ? () => actionsRef.current.toggleBroadcast()
+          : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyW"
+            ? () => actionsRef.current.closePane(activeRef.current)
+            : e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && arrows[e.key]
+              ? () => actionsRef.current.moveFocus(arrows[e.key])
+              : null;
+      if (paneKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!document.querySelector(".modal")) paneKey();
+        return;
+      }
       if (!e.ctrlKey || e.altKey || e.metaKey) return;
       const inInput = !!document.activeElement?.matches("input, textarea:not(.xterm-helper-textarea), select");
       const size = terminalSettings().fontSize;
@@ -348,19 +455,51 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
       .map((id) => {
         const info = infos.get(id);
         const pane = panes.get(id)!;
-        return [id, { id, title: info?.title ?? "", tooltip: info?.tooltip ?? "", session: pane.session, status: pane.status() }];
+        return [
+          id,
+          {
+            id,
+            title: info?.title ?? "",
+            tooltip: info?.tooltip ?? "",
+            session: pane.session,
+            status: pane.status(),
+            broadcast: broadcast && ids.length > 1 ? !excluded.includes(id) : undefined,
+          },
+        ];
       }),
   );
   const count = views.size;
+  // 탭을 통째로 띄웠으면 제목도 메인 창 탭처럼 "고른 창 +나머지 수"로 (창을 닫으면 바뀐다).
+  const activeTitle = infos.get(active.id)?.title ?? "";
+  const title = spec.kind === "tab" ? (count > 1 ? `${activeTitle} +${count - 1}` : activeTitle) : spec.title;
+  useEffect(() => {
+    void getCurrentWebviewWindow()
+      .setTitle(`${title} - SSH Project`)
+      .catch(() => {});
+  }, [title]);
 
   return (
     <div className="popout workspace">
       <div className="popout-header">
         <span className={`status-dot ${statusClass(status)}`} />
-        <span className="popout-title" title={spec.title}>
-          {spec.title}
+        <span className="popout-title" title={title}>
+          {title}
           {count > 1 && <span className="hint"> · 창 {count}개</span>}
         </span>
+        {count > 1 && (
+          <button
+            type="button"
+            className={`popout-pin ${broadcast ? "on broadcast" : ""}`}
+            aria-pressed={broadcast}
+            title={`동기 입력 ${broadcast ? "끄기" : "켜기"} (Alt+Shift+I) · 이 창의 모든 창에 같은 내용을 입력`}
+            onClick={() => {
+              toggleBroadcast();
+              session.focus();
+            }}
+          >
+            <BroadcastIcon />
+          </button>
+        )}
         <button
           type="button"
           className={`popout-pin ${filesOpen ? "on" : ""}`}
@@ -398,8 +537,12 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
           onFocusPane={setActiveId}
           onReconnect={reconnect}
           onResize={(path, ratio) => setLayout((l) => setRatio(l, path, ratio))}
+          onClosePane={closePane}
+          onToggleBroadcast={toggleBroadcastPane}
+          onHeaderPointerDown={(paneId, e) => dock.begin(e, { kind: "pane", paneId })}
         />
       </div>
+      {dock.overlay}
       {searchOpen && (
         <TerminalSearch
           key={active.id}
