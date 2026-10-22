@@ -12,18 +12,25 @@ import type { SessionStatus } from "./terminalSession";
  *
  * 띄운 동안 셸 연동 신호(현재 폴더, 끝난 명령)는 띄운 창의 터미널이 받으므로 메인 창에 전해 주고,
  * 연결 종료 알림은 메인 창으로 오므로 띄운 창에 전해 준다.
+ *
+ * 다시 연결: 띄운 창이 요청하면 메인 창이 접속하고(비밀번호·호스트 키 확인도 메인 창이 맡는다)
+ * 그동안의 출력을 `output`으로 보낸다. 연결되면 띄운 창이 출력을 넘겨받고 `flush-request`를 보낸다.
+ * 메인 창은 그때까지 보낸 출력 뒤에 빈 `snapshot`으로 답해서 순서가 섞이지 않게 한다.
  */
 export type ToMain =
   | { paneId: string; type: "snapshot-request" }
   | { paneId: string; type: "snapshot"; data: string | null }
   | { paneId: string; type: "return" }
   | { paneId: string; type: "cwd"; cwd: string }
-  | { paneId: string; type: "command"; command: string; exitCode: number };
+  | { paneId: string; type: "command"; command: string; exitCode: number }
+  | { paneId: string; type: "reconnect" }
+  | { paneId: string; type: "flush-request" };
 
 export type ToPopout =
   | { paneId: string; type: "snapshot-request" }
   | { paneId: string; type: "snapshot"; data: string | null }
-  | { paneId: string; type: "status"; status: SessionStatus };
+  | { paneId: string; type: "status"; status: SessionStatus; connectionId: string | null }
+  | { paneId: string; type: "output"; data: string | number[] };
 
 export const TO_MAIN = "popout-to-main";
 export const TO_POPOUT = "popout-to-window";
@@ -33,11 +40,41 @@ const SNAPSHOT_TIMEOUT_MS = 3000;
 
 export const popoutLabel = (paneId: string) => `popout-${paneId}`;
 
-/** 띄운 창 주소. `cwd`는 띄울 때의 터미널 위치 (그 창의 파일 패널이 거기서 시작한다). */
-export function popoutUrl(paneId: string, connectionId: string, title: string, cwd: string | null) {
-  const query = new URLSearchParams({ popout: paneId, conn: connectionId, title });
+/**
+ * 띄운 창 주소. `cwd`는 띄울 때의 터미널 위치 (그 창의 파일 패널이 거기서 시작한다).
+ * `place`는 창 위치·크기를 기억하는 이름 (같은 접속 대상이면 같다).
+ */
+export function popoutUrl(paneId: string, connectionId: string, title: string, cwd: string | null, place: string) {
+  const query = new URLSearchParams({ popout: paneId, conn: connectionId, title, place });
   if (cwd) query.set("cwd", cwd);
   return `index.html?${query}`;
+}
+
+/** 띄운 창의 위치·크기 (논리 픽셀). */
+export interface PopoutPlace {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const placeKey = (place: string) => `popout.place.${place}`;
+
+export function loadPopoutPlace(place: string): PopoutPlace | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(placeKey(place)) ?? "null");
+    return value && [value.x, value.y, value.width, value.height].every(Number.isFinite) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePopoutPlace(place: string, value: PopoutPlace) {
+  try {
+    localStorage.setItem(placeKey(place), JSON.stringify(value));
+  } catch {
+    // 저장하지 못하면 다음에 기본 위치에서 열린다.
+  }
 }
 
 export const sendToMain = (msg: ToMain) => emitTo("main", TO_MAIN, msg);

@@ -8,12 +8,14 @@ import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
 import { type DragSource, type DropTarget, useDockDrag } from "./components/terminal/useDockDrag";
 import { ViewMenu } from "./components/terminal/ViewMenu";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { availableMonitors } from "@tauri-apps/api/window";
+import { WebviewWindow, getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { recordCommand } from "./lib/commands";
 import {
   TO_MAIN,
   type ToMain,
   listenHere,
+  loadPopoutPlace,
   popoutLabel,
   popoutUrl,
   requestSnapshot,
@@ -293,6 +295,7 @@ function App() {
             resolve(trust);
           };
           setHostKeyPrompts((prompts) => [...prompts, { issue, answer }]);
+          bringMainForward();
         }),
     );
     return () => setHostKeyConfirmer(null);
@@ -317,7 +320,18 @@ function App() {
   }
 
   function openVaultDialog(mode: VaultDialogMode, reason?: string) {
+    bringMainForward();
     return new Promise<boolean>((resolve) => setVaultPrompt({ mode, reason, resolve }));
+  }
+
+  /** 띄운 창에서 다시 연결하다가 이 창이 물어볼 것(잠금 해제, 호스트 키)이 생기면 이 창을 앞으로 가져온다. */
+  function bringMainForward() {
+    if (!floatsRef.current.some((f) => f.popout)) return;
+    const win = getCurrentWebviewWindow();
+    void win
+      .unminimize()
+      .then(() => win.setFocus())
+      .catch(() => {});
   }
 
   /** 저장소 잠금을 푼다. 마스터 비밀번호가 없으면 먼저 설정한다. 취소하면 `false`. */
@@ -378,7 +392,7 @@ function App() {
 
   /** 끊긴 창을 다시 연결한다. */
   async function reconnect(paneId: string) {
-    const pane = panes[paneId];
+    const pane = panesRef.current[paneId];
     if (!pane) return;
     try {
       const params = await freshParams(pane, "저장된 비밀번호로 다시 연결하려면 잠금을 해제하세요.");
@@ -387,6 +401,21 @@ function App() {
     } catch (e) {
       setError(String(e));
       return;
+    }
+    connectPane(pane);
+  }
+
+  /**
+   * 창을 (다시) 접속한다. 앱 밖으로 띄운 창이면 그 창이 새 연결을 넘겨받을 때까지
+   * 접속 안내와 서버 출력을 그 창으로 보낸다.
+   */
+  function connectPane(pane: Pane) {
+    const paneId = pane.id;
+    if (floatsRef.current.some((f) => f.paneId === paneId && f.popout)) {
+      pane.session.outputHook = (data) =>
+        void sendToPopout({ paneId, type: "output", data: typeof data === "string" ? data : Array.from(data) });
+    } else {
+      pane.session.outputHook = null;
     }
     pane.session.connect();
   }
@@ -442,7 +471,10 @@ function App() {
         ps[id] ? { ...ps, [id]: { ...ps[id], status, ...(status.state === "connecting" ? { cwd: null } : {}) } } : ps,
       );
       // 앱 밖으로 띄운 창이면 그 창에도 알린다 (연결 종료 알림은 이 창으로만 온다).
-      if (floatsRef.current.some((f) => f.paneId === id && f.popout)) void sendToPopout({ paneId: id, type: "status", status });
+      // 다시 연결되면 그 창이 새 연결의 출력을 넘겨받도록 연결 ID도 알려 준다.
+      if (floatsRef.current.some((f) => f.paneId === id && f.popout)) {
+        void sendToPopout({ paneId: id, type: "status", status, connectionId: session.connectionId });
+      }
     });
     setPanes((ps) => ({
       ...ps,
@@ -745,11 +777,39 @@ function App() {
       ]);
       applyTabs(detached.tabs, null, detached.index);
     }
+    void openPopoutWindow(pane, connectionId, box);
+  }
+
+  /**
+   * 띄운 창을 연다. 같은 접속 대상을 전에 띄웠으면 그 위치·크기로 연다.
+   * 그 위치가 지금 모니터 밖이거나(모니터를 뺀 경우) 같은 대상이 이미 그 자리에 떠 있으면 크기만 쓴다.
+   */
+  async function openPopoutWindow(pane: Pane, connectionId: string, box: DOMRect | undefined) {
+    const paneId = pane.id;
+    const place = popoutPlaceName(pane);
+    const saved = loadPopoutPlace(place);
+    let position: { x: number; y: number } | null = null;
+    if (saved) {
+      const taken = floatsRef.current.some(
+        (f) => f.popout && f.paneId !== paneId && panesRef.current[f.paneId] && popoutPlaceName(panesRef.current[f.paneId]) === place,
+      );
+      const monitors = await availableMonitors().catch(() => []);
+      const onScreen = monitors.some((m) => {
+        const left = m.position.x / m.scaleFactor;
+        const top = m.position.y / m.scaleFactor;
+        const right = left + m.size.width / m.scaleFactor;
+        const bottom = top + m.size.height / m.scaleFactor;
+        // 제목 줄 일부가 화면 안에 있으면 끌어서 옮길 수 있다.
+        return saved.x + 60 > left && saved.x + 60 < right && saved.y + 10 > top && saved.y + 10 < bottom;
+      });
+      if (onScreen && !taken) position = { x: saved.x, y: saved.y };
+    }
     const win = new WebviewWindow(popoutLabel(paneId), {
-      url: popoutUrl(paneId, connectionId, pane.title, pane.cwd),
+      url: popoutUrl(paneId, connectionId, pane.title, pane.cwd, place),
       title: `${pane.title} - SSH Project`,
-      width: Math.max(480, Math.round(box?.width ?? 900)),
-      height: Math.max(280, Math.round(box?.height ?? 560)),
+      width: saved?.width ?? Math.max(480, Math.round(box?.width ?? 900)),
+      height: saved?.height ?? Math.max(280, Math.round(box?.height ?? 560)),
+      ...(position ?? {}),
       minWidth: 320,
       minHeight: 180,
     });
@@ -760,6 +820,13 @@ function App() {
     });
   }
 
+  /** 띄운 창 위치를 기억하는 이름. 저장된 세션은 세션마다, 빠른 접속은 접속 대상마다. */
+  function popoutPlaceName(pane: Pane) {
+    if (pane.savedId) return `session:${pane.savedId}`;
+    const { username, host, port } = pane.session.params.target;
+    return `target:${username}@${host}:${port}`;
+  }
+
   /** 띄운 창을 원래 자리로 돌려놓는다. 서버 출력과 그 창의 화면을 다시 가져온 뒤 그 창을 닫는다. */
   async function returnPopout(paneId: string) {
     const float = floatsRef.current.find((f) => f.paneId === paneId && f.popout);
@@ -768,6 +835,7 @@ function App() {
     try {
       // 연결이 끊긴 뒤라도 띄운 창의 마지막 화면은 가져온다.
       const session = panesRef.current[paneId]?.session;
+      if (session) session.outputHook = null;
       await session
         ?.takeOutput(session.connectionId, () =>
           requestSnapshot(TO_MAIN, paneId, () => sendToPopout({ paneId, type: "snapshot-request" })),
@@ -799,7 +867,9 @@ function App() {
       const answer = (data: string | null) => {
         void sendToPopout({ paneId: msg.paneId, type: "snapshot", data });
         // 띄우는 사이에 연결이 끊겼으면 그 알림은 이미 지나갔으니 다시 알려 준다.
-        if (pane?.status.state === "closed") void sendToPopout({ paneId: msg.paneId, type: "status", status: pane.status });
+        if (pane?.status.state === "closed") {
+          void sendToPopout({ paneId: msg.paneId, type: "status", status: pane.status, connectionId: null });
+        }
       };
       if (pane) pane.session.snapshot().then(answer, () => answer(null));
       else answer(null);
@@ -809,6 +879,12 @@ function App() {
       pane?.session.reportCwd(msg.cwd);
     } else if (msg.type === "command") {
       pane?.session.onCommand?.(msg.command, msg.exitCode);
+    } else if (msg.type === "reconnect") {
+      if (pane && pane.status.state === "closed") void reconnect(msg.paneId);
+    } else if (msg.type === "flush-request") {
+      // 띄운 창이 새 연결의 출력을 넘겨받았다. 지금까지 보낸 출력 뒤에 답해서 순서를 맞춘다.
+      if (pane) pane.session.outputHook = null;
+      void sendToPopout({ paneId: msg.paneId, type: "snapshot", data: null });
     }
   };
   useEffect(() => {
@@ -1212,7 +1288,7 @@ function App() {
         setPanes((ps) =>
           ps[paneId] ? { ...ps, [paneId]: { ...ps[paneId], title, savedId, usedSavedSecret, source: session } } : ps,
         );
-        pane.session.connect();
+        connectPane(pane);
       }
       if (savedId) touchSession(savedId).then(reload, () => {});
     } catch (e) {

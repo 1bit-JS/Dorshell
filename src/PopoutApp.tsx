@@ -7,18 +7,20 @@ import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
 import { statusClass, statusText } from "./components/terminal/TerminalTabs";
 import { TerminalView } from "./components/terminal/TerminalView";
-import { TO_POPOUT, type ToPopout, listenHere, requestSnapshot, sendToMain } from "./lib/popout";
+import { TO_POPOUT, type ToPopout, listenHere, requestSnapshot, savePopoutPlace, sendToMain } from "./lib/popout";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
 import "./App.css";
 
-/** 창 밖으로 띄운 터미널 창이 맡은 연결. 주소의 `?popout=창&conn=연결&title=제목&cwd=위치`로 받는다. */
+/** 창 밖으로 띄운 터미널 창이 맡은 연결. 주소의 `?popout=창&conn=연결&title=제목&cwd=위치&place=이름`으로 받는다. */
 export interface PopoutTarget {
   paneId: string;
   connectionId: string;
   title: string;
   /** 띄울 때의 터미널 위치. 모르면 `null`. */
   cwd: string | null;
+  /** 창 위치·크기를 기억하는 이름. */
+  place: string;
 }
 
 export function popoutTarget(search: string): PopoutTarget | null {
@@ -26,7 +28,7 @@ export function popoutTarget(search: string): PopoutTarget | null {
   const paneId = query.get("popout");
   const connectionId = query.get("conn");
   if (!paneId || !connectionId) return null;
-  return { paneId, connectionId, title: query.get("title") ?? "", cwd: query.get("cwd") };
+  return { paneId, connectionId, title: query.get("title") ?? "", cwd: query.get("cwd"), place: query.get("place") ?? "" };
 }
 
 /**
@@ -36,12 +38,13 @@ export function popoutTarget(search: string): PopoutTarget | null {
 function startPopout({ paneId, connectionId, cwd }: PopoutTarget) {
   let status: SessionStatus = { state: "connected" };
   const statusListeners = new Set<(s: SessionStatus) => void>();
+  const setStatus = (next: SessionStatus) => {
+    status = next;
+    statusListeners.forEach((listener) => listener(next));
+  };
   const session = new TerminalSession(
     { target: { host: "", port: 0, username: "", auth: { type: "password", password: "" } }, jump: null },
-    (next) => {
-      status = next;
-      statusListeners.forEach((listener) => listener(next));
-    },
+    setStatus,
   );
   // 셸 연동 신호는 이 창의 터미널이 받는다. 이 창의 파일 패널이 따라가고,
   // 되돌린 뒤에도 이어지도록 메인 창에도 전해 준다. 자주 쓰는 명령어는 메인 창이 맡는다.
@@ -70,9 +73,29 @@ function startPopout({ paneId, connectionId, cwd }: PopoutTarget) {
         (data) => sendToMain({ paneId, type: "snapshot", data }),
         () => sendToMain({ paneId, type: "snapshot", data: null }),
       );
-    } else if (msg.type === "status" && msg.status.state === "closed" && status.state !== "closed") {
-      // 연결 종료 알림은 메인 창으로 온다. 이 창 화면에도 똑같이 알린다.
-      session.closed(msg.status.exitStatus, msg.status.error);
+    } else if (msg.type === "status") {
+      const next = msg.status;
+      if (next.state === "closed") {
+        // 연결 종료 알림은 메인 창으로 온다. 이 창 화면에도 똑같이 알린다.
+        if (status.state !== "closed") session.closed(next.exitStatus, next.error);
+      } else if (next.state === "connecting") {
+        // 다시 연결하는 중. 셸이 다시 알려 줄 때까지 현재 폴더를 모른다.
+        session.cwd = null;
+        setStatus(next);
+      } else if (status.state === "connecting" && msg.connectionId) {
+        // 메인 창이 다시 연결했다. 새 연결의 출력을 넘겨받고, 그때까지 메인 창이 보낸 출력 뒤에 잇는다.
+        const flushed = () =>
+          requestSnapshot(TO_POPOUT, paneId, () => sendToMain({ paneId, type: "flush-request" }));
+        session.takeOutput(msg.connectionId, flushed).then(
+          () => {
+            if (status.state === "connecting") setStatus(next);
+          },
+          () => {},
+        );
+      }
+    } else if (msg.type === "output") {
+      // 다시 연결하는 동안 메인 창이 대신 받은 출력 (접속 안내, 서버 인사말).
+      session.term.write(typeof msg.data === "string" ? msg.data : Uint8Array.from(msg.data));
     }
   });
   // 창을 닫아도 연결은 끊지 않고 원래 자리로 돌려보낸다. 메인 창이 화면을 가져간 뒤 이 창을 닫는다.
@@ -133,6 +156,8 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const returnToApp = () => void sendToMain({ paneId: target.paneId, type: "return" });
+  /** 다시 연결은 메인 창이 한다 (저장된 비밀번호, 잠금 해제, 호스트 키 확인). */
+  const reconnect = () => void sendToMain({ paneId: target.paneId, type: "reconnect" });
 
   async function toggleOnTop() {
     const next = !onTop;
@@ -147,6 +172,39 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
 
   useEffect(() => popout.onStatus(setStatus), [popout]);
   useEffect(() => popout.onCwd(setCwd), [popout]);
+
+  // 창을 옮기거나 크기를 바꾸면 기억해 둔다. 다음에 같은 대상을 띄우면 그 자리에서 열린다.
+  // 최소화·최대화한 상태는 기억하지 않고, 파일 패널 때문에 키운 높이는 키우기 전 높이로 기억한다.
+  useEffect(() => {
+    if (!target.place) return;
+    const win = getCurrentWebviewWindow();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const save = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        try {
+          if ((await win.isMinimized()) || (await win.isMaximized())) return;
+          const scale = await win.scaleFactor();
+          const position = await win.outerPosition();
+          const size = await win.innerSize();
+          savePopoutPlace(target.place, {
+            x: Math.round(position.x / scale),
+            y: Math.round(position.y / scale),
+            width: Math.round(size.width / scale),
+            height: Math.round(grownFrom.current ?? size.height / scale),
+          });
+        } catch {
+          // 위치를 읽지 못하면 이번에는 기억하지 않는다.
+        }
+      }, 400);
+    };
+    save();
+    const stops = [win.onMoved(save), win.onResized(save)];
+    return () => {
+      clearTimeout(timer);
+      stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+    };
+  }, [target.place]);
 
   const connected = status.state === "connected";
   const filePane: FilePaneInfo = {
@@ -293,7 +351,9 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
             {statusText(status)}
             {status.error && `: ${status.error}`}
           </span>
-          <span className="hint">원래 자리로 돌려놓으면 다시 연결할 수 있습니다</span>
+          <button type="button" onClick={reconnect}>
+            다시 연결
+          </button>
         </div>
       )}
       <div className="popout-body">

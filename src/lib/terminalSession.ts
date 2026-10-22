@@ -32,6 +32,11 @@ export class TerminalSession {
   onCwd: ((cwd: string) => void) | null = null;
   /** 셸 연동이 알려 온, 방금 끝난 명령과 종료 코드. */
   onCommand: ((command: string, exitCode: number) => void) | null = null;
+  /**
+   * 접속하는 동안의 출력을 이 터미널 대신 받는다. 앱 밖으로 띄운 창에서 다시 연결할 때
+   * 그 창이 출력을 넘겨받기 전까지(접속 안내, 서버 인사말, 첫 프롬프트) 그 창으로 보낸다.
+   */
+  outputHook: ((data: string | Uint8Array) => void) | null = null;
   readonly search = new SearchAddon();
   /** 창 밖으로 띄울 때 화면·스크롤 기록을 옮긴다. */
   private readonly serializer = new SerializeAddon();
@@ -198,21 +203,19 @@ export class TerminalSession {
     if (this.id) {
       sshDisconnect(this.id).catch(() => {});
       this.id = null;
-      this.term.writeln("");
+      this.output("\r\n");
     }
 
     const { target, jump } = this.params;
     const via = jump ? ` (점프 서버 ${jump.username}@${jump.host}:${jump.port} 경유)` : "";
     this.onStatus({ state: "connecting" });
-    this.term.writeln(
-      `\x1b[90m${target.username}@${target.host}:${target.port}${via} 에 접속하는 중...\x1b[0m`,
-    );
+    this.output(`\x1b[90m${target.username}@${target.host}:${target.port}${via} 에 접속하는 중...\x1b[0m\r\n`);
     try {
       const id = await withHostKeyCheck(() =>
         sshConnect(
           { ...this.params, cols: this.term.cols, rows: this.term.rows },
           (data) => {
-            if (current()) this.term.write(data);
+            if (current()) this.output(data);
           },
           (event) => {
             if (current()) this.closed(event.exitStatus, event.error);
@@ -231,9 +234,14 @@ export class TerminalSession {
     } catch (e) {
       if (!current()) return;
       const error = String(e);
-      this.term.writeln(`\x1b[31m${error}\x1b[0m`);
+      this.output(`\x1b[31m${error}\x1b[0m\r\n`);
       this.onStatus({ state: "closed", exitStatus: null, error });
     }
+  }
+
+  private output(data: string | Uint8Array) {
+    if (this.outputHook) this.outputHook(data);
+    else this.term.write(data);
   }
 
   /** 현재 폴더가 바뀌었으면 알린다. 셸 연동 신호(OSC 7)나, 띄운 창이 대신 받은 신호로 불린다. */

@@ -3133,10 +3133,6 @@ code {
     padding: 2px 6px;
   }
 
-  .popout .session-notice .hint {
-    display: none;
-  }
-
   .popout .terminal-search {
     top: 32px;
     right: 6px;
