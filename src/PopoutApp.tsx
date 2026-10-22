@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
+import { PinIcon } from "./components/common/icons";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
 import { statusClass, statusText } from "./components/terminal/TerminalTabs";
 import { TerminalView } from "./components/terminal/TerminalView";
@@ -89,9 +90,22 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
   const [status, setStatus] = useState(popout.status);
   const [error, setError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** 다른 프로그램 위에 띄워 두기 (로그를 보면서 다른 일을 할 때). */
+  const [onTop, setOnTop] = useState(false);
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const returnToApp = () => void sendToMain({ paneId: target.paneId, type: "return" });
+
+  async function toggleOnTop() {
+    const next = !onTop;
+    try {
+      await getCurrentWebviewWindow().setAlwaysOnTop(next);
+      setOnTop(next);
+    } catch (e) {
+      setError(`항상 위에 두기를 바꾸지 못했습니다: ${e}`);
+    }
+    session.focus();
+  }
 
   useEffect(() => popout.onStatus(setStatus), [popout]);
 
@@ -100,7 +114,7 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
     const frame = requestAnimationFrame(() =>
       takeOver().then(
         () => session.focus(),
-        (e) => setError(String(e)),
+        (e) => setError(`이 창으로 가져오지 못했습니다: ${e}`),
       ),
     );
     return () => cancelAnimationFrame(frame);
@@ -153,14 +167,27 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
         </span>
         <button
           type="button"
+          className={`popout-pin ${onTop ? "on" : ""}`}
+          aria-pressed={onTop}
+          title={onTop ? "항상 위에 두기 끄기" : "항상 위에 두기 · 다른 프로그램을 써도 이 창이 위에 보입니다"}
+          onClick={() => void toggleOnTop()}
+        >
+          <PinIcon />
+        </button>
+        <button
+          type="button"
           className="secondary popout-return"
           title="앱 안의 원래 자리로 돌려놓습니다 (창을 닫아도 같습니다)"
           onClick={returnToApp}
         >
-          원래 자리로
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+            <path d="M10 6.5H6v4M6 10.5l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+          </svg>
+          <span className="popout-return-label">원래 자리로</span>
         </button>
       </div>
-      {error && <div className="popout-error">이 창으로 가져오지 못했습니다: {error}</div>}
+      {error && <div className="popout-error">{error}</div>}
       {status.state === "closed" && (
         <div className={`session-notice ${status.error ? "error" : ""}`}>
           <span>

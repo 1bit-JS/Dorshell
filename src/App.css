@@ -3093,8 +3093,61 @@ code {
 }
 
 .popout-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 2px 8px;
   font-size: 12px;
+}
+
+.popout-pin {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.popout-pin:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.popout-pin.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* 작게 띄워 둔 창(로그 지켜보기 등)에서는 머리줄을 줄이고 단추 글자를 뺀다. */
+@media (max-width: 460px) {
+  .popout-header {
+    gap: 4px;
+    padding: 1px 4px 1px 8px;
+  }
+
+  .popout-return-label {
+    display: none;
+  }
+
+  .popout-return {
+    padding: 2px 6px;
+  }
+
+  .popout .session-notice .hint {
+    display: none;
+  }
+
+  .popout .terminal-search {
+    top: 32px;
+    right: 6px;
+    left: 6px;
+  }
+
+  .popout .terminal-search input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
 }
 
 .popout-error {

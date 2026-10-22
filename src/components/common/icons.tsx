@@ -218,3 +218,18 @@ export function KeyboardIcon({ size = 15 }: { size?: number }) {
     </svg>
   );
 }
+
+/** 압정: 항상 위에 두기. */
+export function PinIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M9.8 1.8l4.4 4.4-1.6.6-2.4 2.4.3 3-1.2 1.2-2.6-2.6L3 14.5l-.5-.5 3.7-3.7-2.6-2.6 1.2-1.2 3 .3 2.4-2.4z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
