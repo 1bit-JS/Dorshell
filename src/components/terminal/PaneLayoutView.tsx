@@ -19,22 +19,23 @@ export interface PaneInfo {
   broadcast?: boolean;
 }
 
+/** 없는 동작은 그 단추를 보여 주지 않는다 (앱 밖으로 띄운 창은 일부만 쓴다). */
 interface Props {
   layout: Layout;
   panes: Map<string, PaneInfo>;
   activePaneId: string;
   onFocusPane: (id: string) => void;
-  onClosePane: (id: string) => void;
+  onClosePane?: (id: string) => void;
   onReconnect: (id: string) => void;
-  onToggleBroadcast: (id: string) => void;
-  onEditConnection: (id: string) => void;
+  onToggleBroadcast?: (id: string) => void;
+  onEditConnection?: (id: string) => void;
   /** 창 머리줄을 우클릭했을 때. */
-  onPaneMenu: (id: string, x: number, y: number) => void;
+  onPaneMenu?: (id: string, x: number, y: number) => void;
   onResize: (path: LayoutPath, ratio: number) => void;
   /** 창 머리줄을 눌렀을 때 (끌어서 다른 자리·새 탭으로 옮기기). */
-  onHeaderPointerDown: (id: string, e: PointerEvent) => void;
+  onHeaderPointerDown?: (id: string, e: PointerEvent) => void;
   /** 창을 떼어 작업 영역 위에 띄운다. */
-  onFloatPane: (id: string) => void;
+  onFloatPane?: (id: string) => void;
 }
 
 /** 탭 하나의 분할 창들. 창이 하나뿐이면 머리줄 없이 터미널만 보여 준다. */
@@ -133,21 +134,21 @@ function Pane({
       {!single && (
         <div
           className="pane-header"
-          title={`${pane.tooltip} · ${statusText(status)} · 끌어서 다른 창 옆이나 탭 줄로 옮기기`}
+          title={`${pane.tooltip} · ${statusText(status)}${onHeaderPointerDown ? " · 끌어서 다른 창 옆이나 탭 줄로 옮기기" : ""}`}
           onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest("button")) return;
+            if ((e.target as HTMLElement).closest("button") || !onHeaderPointerDown) return;
             // 끌기 준비로 기본 동작(mousedown)을 막으므로 여기서 활성 창으로 만든다.
             if (!active) onFocusPane(pane.id);
             onHeaderPointerDown(pane.id, e);
           }}
           onContextMenu={(e) => {
             e.preventDefault();
-            onPaneMenu(pane.id, e.clientX, e.clientY);
+            onPaneMenu?.(pane.id, e.clientX, e.clientY);
           }}
         >
           <span className={`status-dot ${statusClass(status)}`} />
           <span className="pane-title">{pane.title}</span>
-          {broadcast !== undefined && (
+          {broadcast !== undefined && onToggleBroadcast && (
             <button
               type="button"
               className={`pane-broadcast ${broadcast ? "on" : ""}`}
@@ -161,28 +162,32 @@ function Pane({
               {broadcast ? "동기" : "제외"}
             </button>
           )}
-          <button
-            type="button"
-            className="pane-float"
-            title="떠 있는 창으로 띄우기"
-            onClick={(e) => {
-              e.stopPropagation();
-              onFloatPane(pane.id);
-            }}
-          >
-            <FloatIcon />
-          </button>
-          <button
-            type="button"
-            className="pane-close"
-            title="창 닫기 (Ctrl+Shift+W)"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClosePane(pane.id);
-            }}
-          >
-            ×
-          </button>
+          {onFloatPane && (
+            <button
+              type="button"
+              className="pane-float"
+              title="떠 있는 창으로 띄우기"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFloatPane(pane.id);
+              }}
+            >
+              <FloatIcon />
+            </button>
+          )}
+          {onClosePane && (
+            <button
+              type="button"
+              className="pane-close"
+              title="창 닫기 (Ctrl+Shift+W)"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClosePane(pane.id);
+              }}
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
       {status.state === "closed" && (
@@ -193,9 +198,11 @@ function Pane({
             {status.error && pane.errorHint && <span className="hint"> {pane.errorHint}</span>}
           </span>
           <span className="session-notice-actions">
-            <button type="button" className="secondary" onClick={() => onEditConnection(pane.id)}>
-              연결 정보 수정
-            </button>
+            {onEditConnection && (
+              <button type="button" className="secondary" onClick={() => onEditConnection(pane.id)}>
+                연결 정보 수정
+              </button>
+            )}
             <button type="button" onClick={() => onReconnect(pane.id)}>
               다시 연결
             </button>

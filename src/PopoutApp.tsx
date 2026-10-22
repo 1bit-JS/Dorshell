@@ -2,41 +2,32 @@ import { useEffect, useRef, useState } from "react";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-import { FilesIcon, PinIcon } from "./components/common/icons";
+import { FilesIcon, PinIcon, ReturnIcon } from "./components/common/icons";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
+import { type PaneInfo, PaneLayoutView } from "./components/terminal/PaneLayoutView";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
-import { statusClass, statusText } from "./components/terminal/TerminalTabs";
-import { TerminalView } from "./components/terminal/TerminalView";
-import { TO_POPOUT, type ToPopout, listenHere, requestSnapshot, savePopoutPlace, sendToMain } from "./lib/popout";
+import { statusClass } from "./components/terminal/TerminalTabs";
+import { type Layout, paneIds, setRatio } from "./lib/paneLayout";
+import {
+  type PopoutPaneSpec,
+  type PopoutSpec,
+  TO_POPOUT,
+  type ToPopout,
+  listenHere,
+  requestSnapshot,
+  savePopoutPlace,
+  sendToMain,
+} from "./lib/popout";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
 import "./App.css";
 
-/** 창 밖으로 띄운 터미널 창이 맡은 연결. 주소의 `?popout=창&conn=연결&title=제목&cwd=위치&place=이름`으로 받는다. */
-export interface PopoutTarget {
-  paneId: string;
-  connectionId: string;
-  title: string;
-  /** 띄울 때의 터미널 위치. 모르면 `null`. */
-  cwd: string | null;
-  /** 창 위치·크기를 기억하는 이름. */
-  place: string;
-}
-
-export function popoutTarget(search: string): PopoutTarget | null {
-  const query = new URLSearchParams(search);
-  const paneId = query.get("popout");
-  const connectionId = query.get("conn");
-  if (!paneId || !connectionId) return null;
-  return { paneId, connectionId, title: query.get("title") ?? "", cwd: query.get("cwd"), place: query.get("place") ?? "" };
-}
-
 /**
- * 띄운 창의 터미널. React가 개발 모드에서 효과를 두 번 실행해도 연결을 두 번 넘겨받지 않도록
- * 컴포넌트 밖에서 한 번만 만든다. 이 창은 직접 접속하지 않으므로 접속 정보는 비워 둔다.
+ * 띄운 창의 터미널 하나. 이 창은 직접 접속하지 않으므로 접속 정보는 비워 둔다.
+ * 연결 상태·다시 연결은 메인 창이 맡고, 이 창에는 그 결과만 알려 온다.
  */
-function startPopout({ paneId, connectionId, cwd }: PopoutTarget) {
-  let status: SessionStatus = { state: "connected" };
+function startPane({ id: paneId, connectionId, cwd, status: initial }: PopoutPaneSpec) {
+  let status: SessionStatus = initial;
   const statusListeners = new Set<(s: SessionStatus) => void>();
   const setStatus = (next: SessionStatus) => {
     status = next;
@@ -59,14 +50,13 @@ function startPopout({ paneId, connectionId, cwd }: PopoutTarget) {
   const fetchSnapshot = () => requestSnapshot(TO_POPOUT, paneId, () => sendToMain({ paneId, type: "snapshot-request" }));
   let ready: Promise<void> | null = null;
   // 터미널이 화면에 붙어 크기가 정해진 다음 출력을 넘겨받는다.
-  // 그사이 연결이 끊겼으면 넘겨받을 출력이 없으니 화면만 가져온다 (끊김 알림은 메인 창이 따로 보낸다).
+  // 끊긴 창이거나 그사이 연결이 끊겼으면 넘겨받을 출력이 없으니 화면만 가져온다 (끊김 알림은 메인 창이 따로 보낸다).
   const takeOver = () =>
     (ready ??= session
       .takeOutput(connectionId, fetchSnapshot)
       .catch(() => session.takeOutput(null, fetchSnapshot)));
 
-  void listenHere<ToPopout>(TO_POPOUT, (msg) => {
-    if (msg.paneId !== paneId) return;
+  function handle(msg: ToPopout) {
     if (msg.type === "snapshot-request") {
       // 되돌릴 때 메인 창이 이 창의 화면을 가져간다.
       session.snapshot().then(
@@ -97,15 +87,13 @@ function startPopout({ paneId, connectionId, cwd }: PopoutTarget) {
       // 다시 연결하는 동안 메인 창이 대신 받은 출력 (접속 안내, 서버 인사말).
       session.term.write(typeof msg.data === "string" ? msg.data : Uint8Array.from(msg.data));
     }
-  });
-  // 창을 닫아도 연결은 끊지 않고 원래 자리로 돌려보낸다. 메인 창이 화면을 가져간 뒤 이 창을 닫는다.
-  void getCurrentWebviewWindow().onCloseRequested((e) => {
-    e.preventDefault();
-    void sendToMain({ paneId, type: "return" });
-  });
+  }
+
   return {
+    id: paneId,
     session,
     takeOver,
+    handle,
     status: () => status,
     onStatus: (listener: (s: SessionStatus) => void) => {
       statusListeners.add(listener);
@@ -118,7 +106,31 @@ function startPopout({ paneId, connectionId, cwd }: PopoutTarget) {
   };
 }
 
-let started: ReturnType<typeof startPopout> | null = null;
+type PopPane = ReturnType<typeof startPane>;
+
+/** 원래 자리로 돌려놓아 달라고 메인 창에 알린다. 메인 창이 화면을 가져간 뒤 이 창을 닫는다. */
+function requestReturn(spec: PopoutSpec) {
+  return spec.kind === "tab"
+    ? sendToMain({ type: "return-tab", tabId: spec.key })
+    : sendToMain({ paneId: spec.key, type: "return" });
+}
+
+/**
+ * 띄운 창의 터미널들. React가 개발 모드에서 효과를 두 번 실행해도 연결을 두 번 넘겨받지 않도록
+ * 컴포넌트 밖에서 한 번만 만든다.
+ */
+function startWindow(spec: PopoutSpec) {
+  const panes = new Map<string, PopPane>(spec.panes.map((p) => [p.id, startPane(p)]));
+  void listenHere<ToPopout>(TO_POPOUT, (msg) => panes.get(msg.paneId)?.handle(msg));
+  // 창을 닫아도 연결은 끊지 않고 원래 자리로 돌려보낸다.
+  void getCurrentWebviewWindow().onCloseRequested((e) => {
+    e.preventDefault();
+    void requestReturn(spec);
+  });
+  return panes;
+}
+
+let started: Map<string, PopPane> | null = null;
 
 const FILES_HEIGHT_KEY = "popout.files.height";
 /** 파일 패널을 켰을 때 터미널에 남겨 둘 최소 높이. */
@@ -132,13 +144,24 @@ function loadFilesHeight() {
   }
 }
 
-export function PopoutApp({ target }: { target: PopoutTarget }) {
-  started ??= startPopout(target);
-  const popout = started;
-  const { session, takeOver } = popout;
-  const [status, setStatus] = useState(popout.status);
-  const [cwd, setCwd] = useState(session.cwd);
-  /** 이 창에 붙인 파일 패널. 창마다 따로이고 처음에는 꺼져 있다. */
+export function PopoutApp({ spec }: { spec: PopoutSpec }) {
+  started ??= startWindow(spec);
+  const panes = started;
+  const infos = new Map(spec.panes.map((p) => [p.id, p]));
+  const [layout, setLayout] = useState<Layout>(spec.layout);
+  const [activeId, setActiveId] = useState(spec.activePaneId);
+  const active = panes.get(activeId) ?? panes.values().next().value!;
+  const session = active.session;
+  const status = active.status();
+  // 창마다의 상태·현재 폴더가 바뀌면 다시 그린다.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const redraw = () => setTick((n) => n + 1);
+    const stops = [...panes.values()].flatMap((p) => [p.onStatus(redraw), p.onCwd(redraw)]);
+    return () => stops.forEach((stop) => stop());
+  }, [panes]);
+
+  /** 이 창에 붙인 파일 패널. 창마다 따로이고 처음에는 꺼져 있다. 탭이면 고른 창을 따라간다. */
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesHeight, setFilesHeight] = useState(loadFilesHeight);
   /** 파일 패널을 켜면서 창을 키웠으면 키우기 전 높이. 끌 때 되돌린다. */
@@ -155,9 +178,19 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
   const [onTop, setOnTop] = useState(false);
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const returnToApp = () => void sendToMain({ paneId: target.paneId, type: "return" });
+  const returnToApp = () => void requestReturn(spec);
   /** 다시 연결은 메인 창이 한다 (저장된 비밀번호, 잠금 해제, 호스트 키 확인). */
-  const reconnect = () => void sendToMain({ paneId: target.paneId, type: "reconnect" });
+  const reconnect = (paneId: string) => void sendToMain({ paneId, type: "reconnect" });
+
+  // 탭을 통째로 띄웠으면 분할 비율과 고른 창을 메인 창에도 알려 둔다 (되돌릴 때 그대로 쓴다).
+  useEffect(() => {
+    if (spec.kind !== "tab") return;
+    const timer = setTimeout(
+      () => void sendToMain({ type: "layout", tabId: spec.key, layout, activePaneId: activeId }),
+      200,
+    );
+    return () => clearTimeout(timer);
+  }, [spec, layout, activeId]);
 
   async function toggleOnTop() {
     const next = !onTop;
@@ -170,13 +203,10 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
     session.focus();
   }
 
-  useEffect(() => popout.onStatus(setStatus), [popout]);
-  useEffect(() => popout.onCwd(setCwd), [popout]);
-
   // 창을 옮기거나 크기를 바꾸면 기억해 둔다. 다음에 같은 대상을 띄우면 그 자리에서 열린다.
   // 최소화·최대화한 상태는 기억하지 않고, 파일 패널 때문에 키운 높이는 키우기 전 높이로 기억한다.
   useEffect(() => {
-    if (!target.place) return;
+    if (!spec.place) return;
     const win = getCurrentWebviewWindow();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const save = () => {
@@ -187,7 +217,7 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
           const scale = await win.scaleFactor();
           const position = await win.outerPosition();
           const size = await win.innerSize();
-          savePopoutPlace(target.place, {
+          savePopoutPlace(spec.place, {
             x: Math.round(position.x / scale),
             y: Math.round(position.y / scale),
             width: Math.round(size.width / scale),
@@ -204,14 +234,16 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
       clearTimeout(timer);
       stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
     };
-  }, [target.place]);
+  }, [spec.place]);
 
-  const connected = status.state === "connected";
-  const filePane: FilePaneInfo = {
-    id: target.paneId,
-    title: target.title,
-    connId: connected ? session.connectionId : null,
-    cwd: connected ? cwd : null,
+  const filePane = (pane: PopPane): FilePaneInfo => {
+    const connected = pane.status().state === "connected";
+    return {
+      id: pane.id,
+      title: infos.get(pane.id)?.title ?? "",
+      connId: connected ? pane.session.connectionId : null,
+      cwd: connected ? pane.session.cwd : null,
+    };
   };
 
   /** 파일 패널 켜고 끄기. 창이 낮으면 패널이 들어가도록 키우고, 끌 때 원래 높이로 돌린다. */
@@ -252,15 +284,19 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
   }
 
   useEffect(() => {
-    // TerminalView가 터미널을 붙인 다음 프레임에 넘겨받는다.
-    const frame = requestAnimationFrame(() =>
-      takeOver().then(
-        () => session.focus(),
-        (e) => setError(`이 창으로 가져오지 못했습니다: ${e}`),
-      ),
-    );
+    // 창들이 터미널을 붙인 다음 프레임에 넘겨받는다.
+    const frame = requestAnimationFrame(() => {
+      for (const pane of panes.values()) {
+        pane.takeOver().then(
+          () => {
+            if (pane.id === spec.activePaneId) pane.session.focus();
+          },
+          (e) => setError(`이 창으로 가져오지 못했습니다: ${e}`),
+        );
+      }
+    });
     return () => cancelAnimationFrame(frame);
-  }, [session, takeOver]);
+  }, [panes, spec.activePaneId]);
 
   // 메인 창과 같은 터미널 단축키: 글꼴 크기(Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+휠), 찾기(Ctrl+Shift+F).
   useEffect(() => {
@@ -306,18 +342,30 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
     };
   }, []);
 
+  const views = new Map<string, PaneInfo>(
+    paneIds(layout)
+      .filter((id) => panes.has(id))
+      .map((id) => {
+        const info = infos.get(id);
+        const pane = panes.get(id)!;
+        return [id, { id, title: info?.title ?? "", tooltip: info?.tooltip ?? "", session: pane.session, status: pane.status() }];
+      }),
+  );
+  const count = views.size;
+
   return (
     <div className="popout workspace">
       <div className="popout-header">
         <span className={`status-dot ${statusClass(status)}`} />
-        <span className="popout-title" title={target.title}>
-          {target.title}
+        <span className="popout-title" title={spec.title}>
+          {spec.title}
+          {count > 1 && <span className="hint"> · 창 {count}개</span>}
         </span>
         <button
           type="button"
           className={`popout-pin ${filesOpen ? "on" : ""}`}
           aria-pressed={filesOpen}
-          title={`파일 패널 ${filesOpen ? "닫기" : "열기"} (Alt+Shift+F) · 이 창의 서버와 내 PC 사이 파일 전송`}
+          title={`파일 패널 ${filesOpen ? "닫기" : "열기"} (Alt+Shift+F) · ${count > 1 ? "고른 창의" : "이 창의"} 서버와 내 PC 사이 파일 전송`}
           onClick={() => void toggleFiles()}
         >
           <FilesIcon />
@@ -337,30 +385,24 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
           title="앱 안의 원래 자리로 돌려놓습니다 (창을 닫아도 같습니다)"
           onClick={returnToApp}
         >
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-            <path d="M10 6.5H6v4M6 10.5l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-          </svg>
+          <ReturnIcon />
           <span className="popout-return-label">원래 자리로</span>
         </button>
       </div>
       {error && <div className="popout-error">{error}</div>}
-      {status.state === "closed" && (
-        <div className={`session-notice ${status.error ? "error" : ""}`}>
-          <span>
-            {statusText(status)}
-            {status.error && `: ${status.error}`}
-          </span>
-          <button type="button" onClick={reconnect}>
-            다시 연결
-          </button>
-        </div>
-      )}
       <div className="popout-body">
-        <TerminalView session={session} focused={!searchOpen} />
+        <PaneLayoutView
+          layout={layout}
+          panes={views}
+          activePaneId={active.id}
+          onFocusPane={setActiveId}
+          onReconnect={reconnect}
+          onResize={(path, ratio) => setLayout((l) => setRatio(l, path, ratio))}
+        />
       </div>
       {searchOpen && (
         <TerminalSearch
+          key={active.id}
           session={session}
           onClose={() => {
             setSearchOpen(false);
@@ -370,8 +412,11 @@ export function PopoutApp({ target }: { target: PopoutTarget }) {
       )}
       {filesOpen && (
         <FilePanel
-          pane={filePane}
-          paneInfo={(id) => (id === target.paneId ? filePane : null)}
+          pane={filePane(active)}
+          paneInfo={(id) => {
+            const pane = panes.get(id);
+            return pane ? filePane(pane) : null;
+          }}
           height={Math.max(180, Math.min(filesHeight, windowHeight - TERMINAL_MIN))}
           onResize={resizeFiles}
           onClose={() => void toggleFiles(false)}

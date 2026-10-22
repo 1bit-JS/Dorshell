@@ -219,6 +219,26 @@ export function KeyboardIcon({ size = 15 }: { size?: number }) {
   );
 }
 
+/** 앱 밖의 별도 창 (창에서 화살표가 빠져나간다). */
+export function PopoutIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path d="M7 2.5H3a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 3 13.5h9a1.5 1.5 0 0 0 1.5-1.5V9" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M9.5 1.8h4.7v4.7M14 2l-6 6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** 원래 자리로 (창 안으로 화살표가 들어온다). */
+export function ReturnIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M10 6.5H6v4M6 10.5l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** 압정: 항상 위에 두기. */
 export function PinIcon({ size = 13 }: { size?: number }) {
   return (

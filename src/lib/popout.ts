@@ -1,6 +1,7 @@
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
+import type { Layout } from "./paneLayout";
 import type { SessionStatus } from "./terminalSession";
 
 /**
@@ -24,7 +25,10 @@ export type ToMain =
   | { paneId: string; type: "cwd"; cwd: string }
   | { paneId: string; type: "command"; command: string; exitCode: number }
   | { paneId: string; type: "reconnect" }
-  | { paneId: string; type: "flush-request" };
+  | { paneId: string; type: "flush-request" }
+  /** 탭을 통째로 띄운 창: 원래 자리로, 분할 비율·활성 창이 바뀜. */
+  | { paneId?: undefined; type: "return-tab"; tabId: string }
+  | { paneId?: undefined; type: "layout"; tabId: string; layout: Layout; activePaneId: string };
 
 export type ToPopout =
   | { paneId: string; type: "snapshot-request" }
@@ -39,15 +43,49 @@ export const TO_POPOUT = "popout-to-window";
 const SNAPSHOT_TIMEOUT_MS = 3000;
 
 export const popoutLabel = (paneId: string) => `popout-${paneId}`;
+export const popoutTabLabel = (tabId: string) => `popout-tab-${tabId}`;
+
+/** 띄운 창에 들어 있는 터미널 하나. */
+export interface PopoutPaneSpec {
+  id: string;
+  /** 끊긴 창이면 `null` (화면만 가져온다). */
+  connectionId: string | null;
+  title: string;
+  tooltip: string;
+  /** 띄울 때의 터미널 위치 (파일 패널이 거기서 시작한다). */
+  cwd: string | null;
+  status: SessionStatus;
+}
 
 /**
- * 띄운 창 주소. `cwd`는 띄울 때의 터미널 위치 (그 창의 파일 패널이 거기서 시작한다).
- * `place`는 창 위치·크기를 기억하는 이름 (같은 접속 대상이면 같다).
+ * 띄운 창이 보여 줄 것. 창 하나만 띄우면 배치가 창 하나뿐이고(`pane`),
+ * 탭을 통째로 띄우면 그 탭의 분할 배치 그대로다(`tab`, `key`는 탭 ID).
  */
-export function popoutUrl(paneId: string, connectionId: string, title: string, cwd: string | null, place: string) {
-  const query = new URLSearchParams({ popout: paneId, conn: connectionId, title, place });
-  if (cwd) query.set("cwd", cwd);
-  return `index.html?${query}`;
+export interface PopoutSpec {
+  kind: "pane" | "tab";
+  key: string;
+  title: string;
+  /** 창 위치·크기를 기억하는 이름. */
+  place: string;
+  layout: Layout;
+  activePaneId: string;
+  panes: PopoutPaneSpec[];
+}
+
+/** 띄운 창 주소. 보여 줄 것을 주소에 담는다. */
+export function popoutUrl(spec: PopoutSpec) {
+  return `index.html?${new URLSearchParams({ popout: JSON.stringify(spec) })}`;
+}
+
+export function popoutSpec(search: string): PopoutSpec | null {
+  const value = new URLSearchParams(search).get("popout");
+  if (!value) return null;
+  try {
+    const spec = JSON.parse(value) as PopoutSpec;
+    return spec && Array.isArray(spec.panes) && spec.layout ? spec : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 띄운 창의 위치·크기 (논리 픽셀). */
@@ -79,7 +117,8 @@ export function savePopoutPlace(place: string, value: PopoutPlace) {
 
 export const sendToMain = (msg: ToMain) => emitTo("main", TO_MAIN, msg);
 
-export const sendToPopout = (msg: ToPopout) => emitTo(popoutLabel(msg.paneId), TO_POPOUT, msg);
+/** 띄운 창에 보낸다. 그 창(`label`)은 메인 창이 안다 (창 하나만 띄웠는지, 탭을 통째로 띄웠는지). */
+export const sendToPopout = (label: string, msg: ToPopout) => emitTo(label, TO_POPOUT, msg);
 
 /** 이 창으로 오는 메시지를 듣는다. 해제 함수를 돌려준다. */
 export function listenHere<T>(event: string, handler: (msg: T) => void) {

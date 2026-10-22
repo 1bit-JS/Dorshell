@@ -1,7 +1,7 @@
 import type { PointerEvent, ReactNode } from "react";
 
 import type { SessionStatus } from "../../lib/terminalSession";
-import { BroadcastIcon } from "../common/icons";
+import { BroadcastIcon, PopoutIcon } from "../common/icons";
 
 export interface TabInfo {
   id: string;
@@ -11,6 +11,8 @@ export interface TabInfo {
   status: SessionStatus;
   /** 동기 입력이 켜져 있다. */
   broadcast?: boolean;
+  /** 탭을 통째로 앱 밖의 창으로 띄웠다. */
+  popout?: boolean;
 }
 
 export function statusText(status: SessionStatus) {
@@ -70,6 +72,11 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onCon
           {tab.broadcast && (
             <span className="tab-broadcast" title="동기 입력 중">
               <BroadcastIcon size={12} />
+            </span>
+          )}
+          {tab.popout && (
+            <span className="tab-popout" title="앱 밖의 창에 띄워 둔 탭">
+              <PopoutIcon size={12} />
             </span>
           )}
           <button

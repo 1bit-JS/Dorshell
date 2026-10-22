@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
 import { ShortcutsDialog } from "./components/common/ShortcutsDialog";
-import { BroadcastIcon, FilesIcon, FloatIcon, KeyIcon, KeyboardIcon, ShieldIcon } from "./components/common/icons";
+import { BroadcastIcon, FilesIcon, FloatIcon, KeyIcon, KeyboardIcon, PopoutIcon, ShieldIcon } from "./components/common/icons";
 import { CommandSheet } from "./components/commands/CommandSheet";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
@@ -12,11 +12,15 @@ import { availableMonitors } from "@tauri-apps/api/window";
 import { WebviewWindow, getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { recordCommand } from "./lib/commands";
 import {
+  type PopoutPaneSpec,
+  type PopoutSpec,
   TO_MAIN,
   type ToMain,
+  type ToPopout,
   listenHere,
   loadPopoutPlace,
   popoutLabel,
+  popoutTabLabel,
   popoutUrl,
   requestSnapshot,
   sendToPopout,
@@ -108,6 +112,8 @@ interface Tab {
   broadcast: boolean;
   /** 동기 입력에서 뺀 창. */
   broadcastExcluded: string[];
+  /** 탭을 통째로 앱 밖의 창으로 띄웠다. 탭 줄에는 남고, 앱 안에는 그 안내만 보여 준다. */
+  popout?: boolean;
 }
 
 /** 작업 영역 위에 떠 있는 창. 탭에서 떼어 낸 것이라 원래 자리를 기억해 둔다. */
@@ -326,7 +332,7 @@ function App() {
 
   /** 띄운 창에서 다시 연결하다가 이 창이 물어볼 것(잠금 해제, 호스트 키)이 생기면 이 창을 앞으로 가져온다. */
   function bringMainForward() {
-    if (!floatsRef.current.some((f) => f.popout)) return;
+    if (!floatsRef.current.some((f) => f.popout) && !tabsRef.current.some((t) => t.popout)) return;
     const win = getCurrentWebviewWindow();
     void win
       .unminimize()
@@ -411,9 +417,9 @@ function App() {
    */
   function connectPane(pane: Pane) {
     const paneId = pane.id;
-    if (floatsRef.current.some((f) => f.paneId === paneId && f.popout)) {
+    if (popoutWindowOf(paneId)) {
       pane.session.outputHook = (data) =>
-        void sendToPopout({ paneId, type: "output", data: typeof data === "string" ? data : Array.from(data) });
+        void toPopout({ paneId, type: "output", data: typeof data === "string" ? data : Array.from(data) });
     } else {
       pane.session.outputHook = null;
     }
@@ -472,9 +478,7 @@ function App() {
       );
       // 앱 밖으로 띄운 창이면 그 창에도 알린다 (연결 종료 알림은 이 창으로만 온다).
       // 다시 연결되면 그 창이 새 연결의 출력을 넘겨받도록 연결 ID도 알려 준다.
-      if (floatsRef.current.some((f) => f.paneId === id && f.popout)) {
-        void sendToPopout({ paneId: id, type: "status", status, connectionId: session.connectionId });
-      }
+      void toPopout({ paneId: id, type: "status", status, connectionId: session.connectionId });
     });
     setPanes((ps) => ({
       ...ps,
@@ -517,7 +521,7 @@ function App() {
   /** 창 옆에 같은 서버로 창을 하나 더 연다 (같은 접속 정보, 새 SSH 연결). */
   async function splitFrom(tabId: string, paneId: string, dir: SplitDirection) {
     const pane = panes[paneId];
-    if (!pane) return;
+    if (!pane || tabsRef.current.find((t) => t.id === tabId)?.popout) return;
     try {
       const params = await freshParams(pane, "저장된 비밀번호로 창을 하나 더 열려면 잠금을 해제하세요.");
       if (!params) return;
@@ -552,6 +556,7 @@ function App() {
   function closeTab(id: string) {
     const index = tabs.findIndex((t) => t.id === id);
     if (index < 0) return;
+    if (tabs[index].popout) void closeWindow(popoutTabLabel(id));
     disposePanes(paneIds(tabs[index].layout));
     const rest = tabs.filter((t) => t.id !== id);
     setTabs(rest);
@@ -562,7 +567,7 @@ function App() {
   function closePane(paneId: string) {
     if (floatsRef.current.some((f) => f.paneId === paneId)) return closeFloat(paneId);
     const tab = tabs.find((t) => paneIds(t.layout).includes(paneId));
-    if (!tab) return;
+    if (!tab || tab.popout) return;
     const layout = removePane(tab.layout, paneId);
     if (!layout) return closeTab(tab.id);
     disposePanes([paneId]);
@@ -579,7 +584,7 @@ function App() {
   }
 
   function moveFocus(dir: Direction) {
-    if (!activeTab) return;
+    if (!activeTab || activeTab.popout) return;
     const next = neighborPane(activeTab.layout, activeTab.activePaneId, dir);
     if (next) focusPane(activeTab.id, next);
   }
@@ -632,7 +637,7 @@ function App() {
 
   /** 창을 다른 창의 한쪽에 붙인다 (같은 탭 안에서 자리 바꾸기도 된다). */
   function dropPaneBeside(paneId: string, targetPaneId: string, side: DropSide) {
-    if (paneId === targetPaneId) return;
+    if (paneId === targetPaneId || popoutWindowOf(paneId) || popoutWindowOf(targetPaneId)) return;
     const taken = takePane(paneId);
     if (!taken) return;
     const target = taken.tabs.find((t) => paneIds(t.layout).includes(targetPaneId));
@@ -649,7 +654,7 @@ function App() {
     const list = tabsRef.current;
     const source = list.find((t) => t.id === tabId);
     const target = list.find((t) => paneIds(t.layout).includes(targetPaneId));
-    if (!source || !target || source.id === target.id) return;
+    if (!source || !target || source.id === target.id || source.popout || target.popout) return;
     const layout = insertBeside(target.layout, [targetPaneId], source.layout, side);
     if (!layout) return;
     applyTabs(
@@ -732,16 +737,42 @@ function App() {
   }
 
   function closeFloat(paneId: string) {
-    if (floatsRef.current.some((f) => f.paneId === paneId && f.popout)) void closePopoutWindow(paneId);
+    if (floatsRef.current.some((f) => f.paneId === paneId && f.popout)) void closeWindow(popoutLabel(paneId));
     setFloats((fs) => fs.filter((f) => f.paneId !== paneId));
     setFocusedFloat((f) => (f === paneId ? null : f));
     disposePanes([paneId]);
   }
 
-  // ---- 앱 밖으로 띄우기: 별도 OS 창에 터미널 하나 ----
+  // ---- 앱 밖으로 띄우기: 별도 OS 창에 창 하나, 또는 탭 하나(분할 배치 그대로) ----
 
-  /** 되돌리는 중인 창 (닫기 단추를 여러 번 눌러도 한 번만). */
+  /** 되돌리는 중인 창·탭 (닫기 단추를 여러 번 눌러도 한 번만). */
   const returningPopouts = useRef(new Set<string>());
+
+  /** 이 창을 보여 주고 있는 띄운 창. 앱 안에 있으면 `null`. */
+  function popoutWindowOf(paneId: string) {
+    if (floatsRef.current.some((f) => f.paneId === paneId && f.popout)) return popoutLabel(paneId);
+    const tab = tabsRef.current.find((t) => t.popout && paneIds(t.layout).includes(paneId));
+    return tab ? popoutTabLabel(tab.id) : null;
+  }
+
+  /** 이 창을 보여 주는 띄운 창에 보낸다. 앱 안에 있는 창이면 보내지 않는다. */
+  function toPopout(msg: ToPopout) {
+    const label = popoutWindowOf(msg.paneId);
+    return label ? sendToPopout(label, msg) : Promise.resolve();
+  }
+
+  /** 띄운 창에 넘길 창 정보. */
+  function popoutPane(pane: Pane): PopoutPaneSpec {
+    const connected = pane.status.state === "connected";
+    return {
+      id: pane.id,
+      connectionId: connected ? pane.session.connectionId : null,
+      title: pane.title,
+      tooltip: address(pane.session.params),
+      cwd: connected ? pane.cwd : null,
+      status: pane.status,
+    };
+  }
 
   /**
    * 창을 앱 밖의 별도 창으로 띄운다. 연결은 그대로 두고 화면과 서버 출력만 그 창으로 옮긴다.
@@ -755,7 +786,7 @@ function App() {
       return;
     }
     const existing = floatsRef.current.find((f) => f.paneId === paneId);
-    if (existing?.popout) return void focusPopout(paneId);
+    if (existing?.popout) return void focusWindow(popoutLabel(paneId));
     // 띄운 창은 지금 창 크기에서 시작한다.
     const box = document.querySelector(`[data-pane-id="${paneId}"]`)?.getBoundingClientRect();
     if (existing) {
@@ -777,22 +808,66 @@ function App() {
       ]);
       applyTabs(detached.tabs, null, detached.index);
     }
-    void openPopoutWindow(pane, connectionId, box);
+    const spec: PopoutSpec = {
+      kind: "pane",
+      key: paneId,
+      title: pane.title,
+      place: popoutPlaceName(pane),
+      layout: paneLayout(paneId),
+      activePaneId: paneId,
+      panes: [popoutPane(pane)],
+    };
+    void openPopoutWindow(popoutLabel(paneId), spec, box, () => {
+      const float = floatsRef.current.find((f) => f.paneId === paneId);
+      if (float) restoreFloat(float);
+    });
   }
 
   /**
-   * 띄운 창을 연다. 같은 접속 대상을 전에 띄웠으면 그 위치·크기로 연다.
-   * 그 위치가 지금 모니터 밖이거나(모니터를 뺀 경우) 같은 대상이 이미 그 자리에 떠 있으면 크기만 쓴다.
+   * 탭을 통째로 앱 밖의 창으로 띄운다 (여러 서버를 한 창에 모아 지켜볼 때).
+   * 분할 배치는 그 창에서 그대로 쓰고, 탭 줄에는 탭이 남아 있어 원래 자리로 돌려놓을 수 있다.
+   * 끊긴 창도 함께 옮긴다 (그 창에서 다시 연결할 수 있다).
    */
-  async function openPopoutWindow(pane: Pane, connectionId: string, box: DOMRect | undefined) {
-    const paneId = pane.id;
-    const place = popoutPlaceName(pane);
-    const saved = loadPopoutPlace(place);
+  function popOutTab(tabId: string) {
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (!tab) return;
+    if (tab.popout) return void focusWindow(popoutTabLabel(tabId));
+    const ids = paneIds(tab.layout).filter((id) => panesRef.current[id]);
+    if (ids.length === 0) return;
+    const box = tabId === activeId ? document.querySelector(".pane-root")?.getBoundingClientRect() : undefined;
+    const list = ids.map((id) => panesRef.current[id]);
+    const active = panesRef.current[tab.activePaneId] ?? list[0];
+    const spec: PopoutSpec = {
+      kind: "tab",
+      key: tabId,
+      title: list.length > 1 ? `${active.title} +${list.length - 1}` : active.title,
+      // 같은 서버 묶음을 다시 띄우면 같은 자리에 연다.
+      place: `tab:${list.map(popoutPlaceName).sort().join("|")}`,
+      layout: tab.layout,
+      activePaneId: active.id,
+      panes: list.map(popoutPane),
+    };
+    setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: true } : t)));
+    void openPopoutWindow(popoutTabLabel(tabId), spec, box, () =>
+      setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: false } : t))),
+    );
+  }
+
+  /**
+   * 띄운 창을 연다. 같은 대상을 전에 띄웠으면 그 위치·크기로 연다.
+   * 그 위치가 지금 모니터 밖이거나(모니터를 뺀 경우) 같은 대상이 이미 떠 있으면 크기만 쓴다.
+   */
+  async function openPopoutWindow(label: string, spec: PopoutSpec, box: DOMRect | undefined, onFail: () => void) {
+    const saved = loadPopoutPlace(spec.place);
     let position: { x: number; y: number } | null = null;
     if (saved) {
-      const taken = floatsRef.current.some(
-        (f) => f.popout && f.paneId !== paneId && panesRef.current[f.paneId] && popoutPlaceName(panesRef.current[f.paneId]) === place,
-      );
+      const others = [
+        ...floatsRef.current.filter((f) => f.popout && f.paneId !== spec.key).map((f) => f.paneId),
+        ...tabsRef.current.filter((t) => t.popout && t.id !== spec.key).flatMap((t) => paneIds(t.layout)),
+      ];
+      const taken =
+        spec.kind === "pane" &&
+        others.some((id) => panesRef.current[id] && popoutPlaceName(panesRef.current[id]) === spec.place);
       const monitors = await availableMonitors().catch(() => []);
       const onScreen = monitors.some((m) => {
         const left = m.position.x / m.scaleFactor;
@@ -804,9 +879,9 @@ function App() {
       });
       if (onScreen && !taken) position = { x: saved.x, y: saved.y };
     }
-    const win = new WebviewWindow(popoutLabel(paneId), {
-      url: popoutUrl(paneId, connectionId, pane.title, pane.cwd, place),
-      title: `${pane.title} - SSH Project`,
+    const win = new WebviewWindow(label, {
+      url: popoutUrl(spec),
+      title: `${spec.title} - SSH Project`,
       width: saved?.width ?? Math.max(480, Math.round(box?.width ?? 900)),
       height: saved?.height ?? Math.max(280, Math.round(box?.height ?? 560)),
       ...(position ?? {}),
@@ -815,8 +890,7 @@ function App() {
     });
     void win.once("tauri://error", (e) => {
       setError(`창을 띄우지 못했습니다: ${JSON.stringify(e.payload)}`);
-      const float = floatsRef.current.find((f) => f.paneId === paneId);
-      if (float) restoreFloat(float);
+      onFail();
     });
   }
 
@@ -827,48 +901,78 @@ function App() {
     return `target:${username}@${host}:${port}`;
   }
 
+  /** 띄운 창의 서버 출력과 화면을 이 창으로 다시 가져온다. 연결이 끊긴 뒤라도 마지막 화면은 가져온다. */
+  async function takeBack(label: string, paneId: string) {
+    const session = panesRef.current[paneId]?.session;
+    if (!session) return;
+    session.outputHook = null;
+    await session
+      .takeOutput(session.connectionId, () =>
+        requestSnapshot(TO_MAIN, paneId, () => sendToPopout(label, { paneId, type: "snapshot-request" })),
+      )
+      .catch(() => {});
+  }
+
   /** 띄운 창을 원래 자리로 돌려놓는다. 서버 출력과 그 창의 화면을 다시 가져온 뒤 그 창을 닫는다. */
   async function returnPopout(paneId: string) {
     const float = floatsRef.current.find((f) => f.paneId === paneId && f.popout);
     if (!float || returningPopouts.current.has(paneId)) return;
     returningPopouts.current.add(paneId);
     try {
-      // 연결이 끊긴 뒤라도 띄운 창의 마지막 화면은 가져온다.
-      const session = panesRef.current[paneId]?.session;
-      if (session) session.outputHook = null;
-      await session
-        ?.takeOutput(session.connectionId, () =>
-          requestSnapshot(TO_MAIN, paneId, () => sendToPopout({ paneId, type: "snapshot-request" })),
-        )
-        .catch(() => {});
+      await takeBack(popoutLabel(paneId), paneId);
       restoreFloat(float);
-      await closePopoutWindow(paneId);
+      await closeWindow(popoutLabel(paneId));
     } finally {
       returningPopouts.current.delete(paneId);
     }
   }
 
-  async function closePopoutWindow(paneId: string) {
-    // 닫기 확인(원래 자리로 돌려보내기)을 거치지 않고 바로 닫는다.
-    await (await WebviewWindow.getByLabel(popoutLabel(paneId)))?.destroy().catch(() => {});
+  /** 통째로 띄운 탭을 앱 안으로 돌려놓는다. 배치는 띄운 창에서 바꾼 그대로다. */
+  async function returnPopoutTab(tabId: string) {
+    const tab = tabsRef.current.find((t) => t.id === tabId && t.popout);
+    if (!tab || returningPopouts.current.has(tabId)) return;
+    returningPopouts.current.add(tabId);
+    const label = popoutTabLabel(tabId);
+    try {
+      await Promise.all(paneIds(tab.layout).map((id) => takeBack(label, id)));
+      setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: false } : t)));
+      await closeWindow(label);
+      setActiveId(tabId);
+      setFocusedFloat(null);
+    } finally {
+      returningPopouts.current.delete(tabId);
+    }
   }
 
-  async function focusPopout(paneId: string) {
-    const win = await WebviewWindow.getByLabel(popoutLabel(paneId));
+  async function closeWindow(label: string) {
+    // 닫기 확인(원래 자리로 돌려보내기)을 거치지 않고 바로 닫는다.
+    await (await WebviewWindow.getByLabel(label))?.destroy().catch(() => {});
+  }
+
+  async function focusWindow(label: string) {
+    const win = await WebviewWindow.getByLabel(label);
     await win?.unminimize().catch(() => {});
     await win?.setFocus().catch(() => {});
   }
 
-  // 띄운 창이 보내는 요청·알림: 처음 화면 달라기, 원래 자리로 돌아가기, 셸 연동 신호(현재 폴더, 끝난 명령).
+  // 띄운 창이 보내는 요청·알림: 처음 화면 달라기, 원래 자리로 돌아가기, 셸 연동 신호(현재 폴더, 끝난 명령),
+  // 다시 연결, 통째로 띄운 탭의 배치.
   const popoutHandlers = useRef<(msg: ToMain) => void>(() => {});
   popoutHandlers.current = (msg) => {
+    if (msg.type === "return-tab") return void returnPopoutTab(msg.tabId);
+    if (msg.type === "layout") {
+      setTabs((ts) =>
+        ts.map((t) => (t.id === msg.tabId && t.popout ? { ...t, layout: msg.layout, activePaneId: msg.activePaneId } : t)),
+      );
+      return;
+    }
     const pane = panesRef.current[msg.paneId];
     if (msg.type === "snapshot-request") {
       const answer = (data: string | null) => {
-        void sendToPopout({ paneId: msg.paneId, type: "snapshot", data });
+        void toPopout({ paneId: msg.paneId, type: "snapshot", data });
         // 띄우는 사이에 연결이 끊겼으면 그 알림은 이미 지나갔으니 다시 알려 준다.
         if (pane?.status.state === "closed") {
-          void sendToPopout({ paneId: msg.paneId, type: "status", status: pane.status, connectionId: null });
+          void toPopout({ paneId: msg.paneId, type: "status", status: pane.status, connectionId: null });
         }
       };
       if (pane) pane.session.snapshot().then(answer, () => answer(null));
@@ -884,7 +988,7 @@ function App() {
     } else if (msg.type === "flush-request") {
       // 띄운 창이 새 연결의 출력을 넘겨받았다. 지금까지 보낸 출력 뒤에 답해서 순서를 맞춘다.
       if (pane) pane.session.outputHook = null;
-      void sendToPopout({ paneId: msg.paneId, type: "snapshot", data: null });
+      void toPopout({ paneId: msg.paneId, type: "snapshot", data: null });
     }
   };
   useEffect(() => {
@@ -911,7 +1015,8 @@ function App() {
       source.kind === "pane"
         ? source.paneId !== paneId
         : source.kind === "tab"
-          ? !paneIds(tabsRef.current.find((t) => t.id === source.tabId)?.layout ?? paneLayout("")).includes(paneId)
+          ? !tabsRef.current.find((t) => t.id === source.tabId)?.popout &&
+            !paneIds(tabsRef.current.find((t) => t.id === source.tabId)?.layout ?? paneLayout("")).includes(paneId)
           : false,
     onHoverTab: (tabId) => setActiveId(tabId),
     onDrop: (source: DragSource, target: DropTarget) => {
@@ -952,7 +1057,7 @@ function App() {
 
   function showTab(session: SavedSession) {
     const floating = floats.find((f) => panes[f.paneId]?.savedId === session.id && f.paneId !== focusedFloat);
-    if (floating?.popout) return void focusPopout(floating.paneId);
+    if (floating?.popout) return void focusWindow(popoutLabel(floating.paneId));
     if (floating) {
       focusFloat(floating.paneId);
       panes[floating.paneId]?.session.focus();
@@ -967,6 +1072,10 @@ function App() {
     const current = own.findIndex((o) => o.tabId === activeId && o.paneId === activeTab?.activePaneId);
     const next = own[(current + 1) % own.length];
     if (!next) return;
+    if (tabs.find((t) => t.id === next.tabId)?.popout) {
+      setActiveId(next.tabId);
+      return void focusWindow(popoutTabLabel(next.tabId));
+    }
     setActiveId(next.tabId);
     focusPane(next.tabId, next.paneId);
   }
@@ -1147,6 +1256,14 @@ function App() {
       const tab = n === 9 ? tabs[tabs.length - 1] : tabs[n - 1];
       if (!tab) return true;
       selectTab(tab.id);
+    } else if (
+      !focusedFloat &&
+      activeTab?.popout &&
+      ((only(true, true, false) && ["Equal", "Minus", "KeyI"].includes(e.code)) ||
+        (only(false, true, true) && ["KeyW", "KeyF"].includes(e.code)))
+    ) {
+      // 띄운 탭의 분할·창 닫기·동기 입력·찾기는 그 창에서 한다. 그 창을 앞으로 가져온다.
+      void focusWindow(popoutTabLabel(activeTab.id));
     } else if (only(true, true, false) && (e.code === "Equal" || e.code === "Minus")) {
       splitActive(e.code === "Equal" ? "row" : "column");
     } else if (only(false, true, true) && e.code === "KeyW" && activePane) {
@@ -1331,12 +1448,21 @@ function App() {
     const tab = tabs.find((t) => t.id === tabId);
     if (!tab || !pane) return [];
     const several = paneIds(tab.layout).length > 1;
+    if (tab.popout) {
+      return [
+        { label: "띄운 창 보기", onSelect: () => focusWindow(popoutTabLabel(tabId)) },
+        { label: "원래 자리로", onSelect: () => returnPopoutTab(tabId) },
+        null,
+        { label: "탭 닫기", onSelect: () => closeTab(tabId) },
+      ];
+    }
     return [
       { label: "연결 정보 수정...", onSelect: () => editConnection(paneId) },
       { label: "다시 연결", onSelect: () => reconnect(paneId) },
       null,
       { label: "떠 있는 창으로 띄우기", onSelect: () => floatPane(paneId) },
       { label: "앱 밖으로 띄우기", onSelect: () => popOut(paneId) },
+      ...(several ? [{ label: "탭 통째로 앱 밖으로 띄우기", onSelect: () => popOutTab(tabId) }] : []),
       ...(several ? [{ label: "새 탭으로 분리", onSelect: () => paneToNewTab(paneId) }] : []),
       null,
       { label: "오른쪽으로 분할", shortcut: "Alt+Shift+=", onSelect: () => splitFrom(tabId, paneId, "row") },
@@ -1497,6 +1623,7 @@ function App() {
                   tooltip: pane ? address(pane.session.params) : "",
                   status: pane?.status ?? { state: "closed", exitStatus: null, error: null },
                   broadcast: t.broadcast && count > 1,
+                  popout: t.popout,
                 };
               })}
               activeId={activeId}
@@ -1508,6 +1635,27 @@ function App() {
                 if (tab) setMenu({ x, y, tabId, paneId: tab.activePaneId });
               }}
               actions={
+                activeTab.popout ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`tab-action ${filePanel ? "on files" : ""}`}
+                      onClick={() => toggleFilePanel()}
+                      aria-pressed={filePanel}
+                      title={`파일 패널 ${filePanel ? "닫기" : "열기"} (Alt+Shift+F) · 띄운 탭에서 고른 창의 서버와 내 PC 사이 파일 전송`}
+                    >
+                      <FilesIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="tab-action"
+                      onClick={() => setShortcutsOpen(true)}
+                      title="단축키 목록 (Ctrl+Shift+/)"
+                    >
+                      <KeyboardIcon />
+                    </button>
+                  </>
+                ) : (
                 <>
                   <button
                     type="button"
@@ -1567,6 +1715,7 @@ function App() {
                     <SplitIcon dir="column" />
                   </button>
                 </>
+                )
               }
             />
             {searchOpen && (
@@ -1581,6 +1730,22 @@ function App() {
                 </button>
               </div>
             )}
+            {activeTab.popout ? (
+              <div className="empty popout-placeholder">
+                <p>
+                  <PopoutIcon size={14} /> 이 탭은 앱 밖의 창에 띄워 두었습니다.
+                </p>
+                <p className="hint">그 창을 닫거나 "원래 자리로"를 누르면 이 자리로 돌아옵니다.</p>
+                <p className="popout-placeholder-actions">
+                  <button type="button" className="secondary" onClick={() => focusWindow(popoutTabLabel(activeTab.id))}>
+                    띄운 창 보기
+                  </button>
+                  <button type="button" onClick={() => returnPopoutTab(activeTab.id)}>
+                    원래 자리로
+                  </button>
+                </p>
+              </div>
+            ) : (
             <PaneLayoutView
               key={activeTab.id}
               layout={activeTab.layout}
@@ -1613,6 +1778,7 @@ function App() {
               onHeaderPointerDown={(paneId, e) => dock.begin(e, { kind: "pane", paneId })}
               onFloatPane={floatPane}
             />
+            )}
           </>
         ) : (
           <div className="empty">
