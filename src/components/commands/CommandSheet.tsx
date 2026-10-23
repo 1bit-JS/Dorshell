@@ -20,6 +20,9 @@ interface Props {
   onInsert: (command: string) => void;
   /** 넣고 바로 실행한다. */
   onRun: (command: string) => void;
+  /** 펼쳐져 있는지. 프로그램을 켤 때는 항상 접힌 채로 시작한다 (기억하지 않는다). */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
 const HEIGHT_KEY = "commands.height";
@@ -44,9 +47,7 @@ function writeSetting(key: string, value: string) {
  * 사이드바 아래의 "자주 쓰는 명령어" 시트. 접혀 있다가 누르면 펼쳐진다.
  * 셸 연동이 켜진 서버에서 성공한(종료 코드 0) 명령이 저절로 모인다. 오타 등으로 실패한 명령은 오지 않는다.
  */
-export function CommandSheet({ version, target, onInsert, onRun }: Props) {
-  // 프로그램을 켤 때는 항상 접힌 채로 시작한다 (펼침 상태는 기억하지 않는다).
-  const [open, setOpen] = useState(false);
+export function CommandSheet({ version, target, onInsert, onRun, open, onOpenChange }: Props) {
   const [height, setHeight] = useState(() => Number(readSetting(HEIGHT_KEY)) || 280);
   const [commands, setCommands] = useState<CommandStat[]>([]);
   const [query, setQuery] = useState("");
@@ -66,7 +67,7 @@ export function CommandSheet({ version, target, onInsert, onRun }: Props) {
   useEffect(reload, [version]);
 
   function toggle() {
-    setOpen((v) => !v);
+    onOpenChange(!open);
   }
 
   async function act(action: () => Promise<unknown>) {

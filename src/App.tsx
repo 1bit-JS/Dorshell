@@ -4,12 +4,14 @@ import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
 import { ShortcutsDialog } from "./components/common/ShortcutsDialog";
 import {
   BroadcastIcon,
+  CommandsIcon,
   FilesIcon,
   FloatIcon,
   KeyIcon,
   KeyboardIcon,
   PopoutIcon,
   ShieldIcon,
+  SidebarIcon,
   TileIcon,
 } from "./components/common/icons";
 import { type Rect as ScreenRect, fitWindow, windowsLayout } from "./lib/windowPlacement";
@@ -273,6 +275,10 @@ function App() {
   /** 글꼴 크기를 바꿨을 때 잠깐 보여 준다. */
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** 왼쪽 패널 (세션 목록·자주 쓰는 명령어). 열림 여부는 기억해 둔다. */
+  const [sidebarOpen, setSidebarOpen] = useState(() => readSetting("sidebar.open") !== "0");
+  /** 왼쪽 패널 아래의 자주 쓰는 명령어. 프로그램을 켤 때는 항상 접혀 있다. */
+  const [commandsOpen, setCommandsOpen] = useState(false);
   /** 터미널 아래의 파일 패널 (내 PC / 서버 파일). 열림 여부와 높이는 기억해 둔다. */
   const [filePanel, setFilePanel] = useState(() => readSetting("files.open") === "1");
   const [filePanelHeight, setFilePanelHeight] = useState(() => Number(readSetting("files.height")) || 320);
@@ -1214,6 +1220,21 @@ function App() {
     focusPane(next.tabId, next.paneId);
   }
 
+  function toggleSidebar(open = !sidebarOpen) {
+    setSidebarOpen(open);
+    writeSetting("sidebar.open", open ? "1" : "0");
+  }
+
+  /** 자주 쓰는 명령어를 펼치거나 접는다. 왼쪽 패널이 닫혀 있으면 패널과 함께 펼친다. */
+  function toggleCommands() {
+    if (!sidebarOpen) {
+      toggleSidebar(true);
+      setCommandsOpen(true);
+    } else {
+      setCommandsOpen((v) => !v);
+    }
+  }
+
   function toggleFilePanel(open = !filePanel) {
     setFilePanel(open);
     writeSetting("files.open", open ? "1" : "0");
@@ -1408,6 +1429,10 @@ function App() {
       toggleBroadcast(activeTab.id);
     } else if (only(true, true, false) && e.code === "KeyF") {
       toggleFilePanel();
+    } else if (only(true, true, false) && e.code === "KeyB") {
+      toggleSidebar();
+    } else if (only(true, true, false) && e.code === "KeyC") {
+      toggleCommands();
     } else if (only(false, true, true) && e.code === "KeyF" && activePane) {
       setSearchOpen(true);
     } else if (only(false, false, true) && ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract", "Numpad0"].includes(e.code) && inTerminal()) {
@@ -1692,7 +1717,32 @@ function App() {
 
   return (
     <div className="app">
-      <aside className="sidebar">
+      {/* 왼쪽 끝 막대: 패널을 닫아도 늘 보여서 다시 열 수 있다. */}
+      <nav className="side-rail" aria-label="왼쪽 패널">
+        <button
+          type="button"
+          className={`side-rail-button ${sidebarOpen ? "on" : ""}`}
+          onClick={() => toggleSidebar()}
+          title={`왼쪽 패널 ${sidebarOpen ? "닫기" : "열기"} (Alt+Shift+B)`}
+          aria-pressed={sidebarOpen}
+        >
+          <SidebarIcon />
+        </button>
+        <span className="side-rail-spacer" />
+        <button
+          type="button"
+          className={`side-rail-button ${sidebarOpen && commandsOpen ? "on" : ""}`}
+          onClick={toggleCommands}
+          title={`자주 쓰는 명령어 ${sidebarOpen && commandsOpen ? "접기" : "펼치기"} (Alt+Shift+C)`}
+          aria-pressed={sidebarOpen && commandsOpen}
+        >
+          <CommandsIcon />
+        </button>
+        <button type="button" className="side-rail-button" onClick={() => setShortcutsOpen(true)} title="단축키 (Ctrl+Shift+/)">
+          <KeyboardIcon />
+        </button>
+      </nav>
+      <aside className="sidebar" hidden={!sidebarOpen}>
         <div className="sidebar-scroll">
           <VaultBar
             status={vault}
@@ -1741,6 +1791,8 @@ function App() {
           target={activePane && activePane.status.state === "connected" ? activePane.title : null}
           onInsert={(command) => insertCommand(command, false)}
           onRun={(command) => insertCommand(command, true)}
+          open={commandsOpen}
+          onOpenChange={setCommandsOpen}
         />
       </aside>
 

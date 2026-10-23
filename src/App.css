@@ -2372,6 +2372,50 @@ code {
   width: auto;
 }
 
+/* ---- 왼쪽 끝 막대: 왼쪽 패널·자주 쓰는 명령어 열기 ---- */
+.side-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  width: 36px;
+  padding: 8px 0;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+}
+
+.side-rail-spacer {
+  flex: 1;
+}
+
+.side-rail-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+}
+
+.side-rail-button:hover {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.side-rail-button.on {
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.sidebar[hidden] {
+  display: none;
+}
+
 /* ---- 사이드바: 위는 스크롤, 아래는 자주 쓰는 명령어 시트 ---- */
 .sidebar {
   display: flex;

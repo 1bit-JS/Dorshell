@@ -219,6 +219,27 @@ export function KeyboardIcon({ size = 15 }: { size?: number }) {
   );
 }
 
+/** 왼쪽 패널 열기·닫기 (왼쪽 칸이 있는 창). */
+export function SidebarIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M6 2.5v11" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M3 5h1.5M3 7h1.5M3 9h1.5" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** 자주 쓰는 명령어 (프롬프트와 줄 목록). */
+export function CommandsIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path d="M2 4l2.5 2L2 8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M7 4.5h7M7 8h7M2 11.5h12" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** 앱 밖의 별도 창 (창에서 화살표가 빠져나간다). */
 export function PopoutIcon({ size = 13 }: { size?: number }) {
   return (

@@ -57,6 +57,13 @@ export const SHORTCUTS: ShortcutGroup[] = [
     ],
   },
   {
+    title: "왼쪽 패널",
+    items: [
+      { keys: ["Alt+Shift+B"], label: "왼쪽 패널 열기·닫기", note: "왼쪽 끝 막대의 버튼으로도 연다" },
+      { keys: ["Alt+Shift+C"], label: "자주 쓰는 명령어 펼치기·접기", note: "왼쪽 패널이 닫혀 있으면 함께 연다" },
+    ],
+  },
+  {
     title: "편집기 · 기타",
     items: [
       { keys: ["Ctrl+S"], label: "편집기: 저장" },
