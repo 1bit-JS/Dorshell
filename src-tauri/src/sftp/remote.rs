@@ -138,15 +138,6 @@ pub async fn mkdir(sftp: &SftpSession, path: &str) -> anyhow::Result<()> {
         .with_context(|| format!("{path} 폴더를 만들 수 없습니다"))
 }
 
-/// 폴더가 이미 있으면 그대로 둔다. 같은 이름의 파일이 있으면 오류.
-pub async fn ensure_dir(sftp: &SftpSession, path: &str) -> anyhow::Result<()> {
-    match stat(sftp, path).await {
-        Some(meta) if is_dir(&meta) => Ok(()),
-        Some(_) => bail!("{path}: 같은 이름의 파일이 있어 폴더를 만들 수 없습니다"),
-        None => mkdir(sftp, path).await,
-    }
-}
-
 pub async fn rename(sftp: &SftpSession, from: &str, to: &str) -> anyhow::Result<()> {
     if stat(sftp, to).await.is_some() {
         bail!("{}: 같은 이름이 이미 있습니다", file_name(to));

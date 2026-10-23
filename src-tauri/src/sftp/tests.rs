@@ -321,6 +321,56 @@ async fn conflicts_are_asked_and_can_resume() {
 }
 
 #[tokio::test]
+async fn folder_with_many_files_is_sent_together_and_asks_once() {
+    let f = connect().await;
+    let sftp = f.manager.sftp(&f.id).await.unwrap();
+    let (transfers, events) = manager();
+
+    // build/{index.html, static/js/0..29.js, static/css/a.css}
+    let build = f.local.join("build");
+    std::fs::create_dir_all(build.join("static").join("js")).unwrap();
+    std::fs::create_dir_all(build.join("static").join("css")).unwrap();
+    std::fs::write(build.join("index.html"), b"<html>").unwrap();
+    std::fs::write(build.join("static").join("css").join("a.css"), b"a{}").unwrap();
+    for i in 0..30 {
+        let body = vec![b'x'; 1000 + i * 3000];
+        std::fs::write(build.join("static").join("js").join(format!("{i}.js")), body).unwrap();
+    }
+    let up = |t: &TransferManager| t.upload("pane", sftp.clone(), &build.display().to_string(), "/home/tester");
+
+    let id = up(&transfers);
+    let done = transfers.wait_finished(&id).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.error);
+    assert_eq!((done.files_done, done.files_total), (32, 32));
+    assert_eq!(done.done_bytes, done.total_bytes);
+    let uploaded = server_path(&f.root, "/home/tester/build");
+    for i in 0..30 {
+        let got = std::fs::read(uploaded.join("static").join("js").join(format!("{i}.js"))).unwrap();
+        assert_eq!(got.len(), 1000 + i * 3000);
+    }
+
+    // 다시 올리면 이미 있는 파일마다 충돌이 나는데, 한 번에 하나씩만 묻는다.
+    // 첫 질문에 "모두 덮어쓰기"로 답하면 나머지는 묻지 않는다.
+    std::fs::write(build.join("index.html"), b"<html>v2").unwrap();
+    events.lock().unwrap().clear();
+    let id = up(&transfers);
+    transfers.wait_state(&id, TransferState::Conflict).await;
+    transfers.resolve(&id, Resolution::Overwrite, true).unwrap();
+    let done = transfers.wait_finished(&id).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.error);
+    assert_eq!((done.files_done, done.files_total), (32, 32));
+    assert_eq!(std::fs::read(uploaded.join("index.html")).unwrap(), b"<html>v2");
+    // 묻는 동안에도 다른 파일은 계속 보내므로 진행 알림이 여럿일 수 있다. 질문(파일)으로 센다.
+    let asked: std::collections::HashSet<String> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e.conflict.as_ref().map(|c| c.path.clone()))
+        .collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+}
+
+#[tokio::test]
 async fn cancelled_download_resumes_on_retry() {
     let f = connect().await;
     let sftp = f.manager.sftp(&f.id).await.unwrap();

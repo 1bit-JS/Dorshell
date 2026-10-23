@@ -1,10 +1,12 @@
 //! 업로드·다운로드 전송 큐.
 //!
-//! 항목(파일 또는 폴더) 하나가 전송 하나다. 폴더는 안의 파일을 차례로 보낸다.
-//! 동시에 [`MAX_CONCURRENT`]개까지 돌리고, 나머지는 기다린다.
+//! 항목(파일 또는 폴더) 하나가 전송 하나다. 폴더는 하위 폴더를 먼저 만들고,
+//! 안의 파일을 [`PARALLEL_FILES`]개씩 함께 보낸다 (작은 파일이 많으면 왕복 시간이 대부분이라서).
+//! 전송은 동시에 [`MAX_CONCURRENT`]개까지 돌리고, 나머지는 기다린다.
 //! 받는 쪽에 같은 이름이 있으면 사용자에게 물어본다 ([`Resolution`]).
 //! 상태가 바뀔 때마다 [`Emit`]으로 [`TransferInfo`]를 알린다.
 
+use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
+use futures::TryStreamExt;
 use russh_sftp::client::SftpSession;
+use russh_sftp::client::fs::Metadata;
 use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -20,7 +24,9 @@ use tokio::sync::{Semaphore, oneshot};
 
 use super::{local, numbered_name, remote};
 
-pub const MAX_CONCURRENT: usize = 3;
+pub const MAX_CONCURRENT: usize = 6;
+/// 폴더 하나를 보낼 때 함께 보내는 파일 수.
+const PARALLEL_FILES: usize = 16;
 const CHUNK: usize = 256 * 1024;
 /// 진행률 알림 간격. 너무 자주 보내면 화면이 바빠진다.
 const EMIT_INTERVAL: Duration = Duration::from_millis(150);
@@ -109,6 +115,8 @@ struct Job {
     /// 이 전송 안에서 충돌이 나면 묻지 않고 쓸 답 ("모두 적용" 또는 다시 시도할 때의 이어 보내기).
     policy: Mutex<Option<Resolution>>,
     answer: Mutex<Option<oneshot::Sender<(Resolution, bool)>>>,
+    /// 파일을 함께 보내다 충돌이 여럿 나도 한 번에 하나씩 묻는다.
+    asking: tokio::sync::Mutex<()>,
     progress: Mutex<Progress>,
 }
 
@@ -276,6 +284,7 @@ impl TransferManager {
             cancel: AtomicBool::new(false),
             policy: Mutex::default(),
             answer: Mutex::default(),
+            asking: tokio::sync::Mutex::default(),
             progress: Mutex::new(Progress {
                 last_emit: now,
                 window_start: now,
@@ -400,43 +409,117 @@ async fn execute(inner: &Inner, job: &Job) -> anyhow::Result<()> {
     });
     (inner.emit)(&info);
 
-    for item in &items {
-        if job.cancelled() {
-            return Err(Cancelled.into());
-        }
-        let local = item
-            .rel
+    let local_of = |item: &Item| {
+        item.rel
             .iter()
             .fold(PathBuf::from(&info.local_path), |p, part| {
                 p.join(local::safe_file_name(part))
-            });
-        let remote = item
-            .rel
+            })
+    };
+    let remote_of = |item: &Item| {
+        item.rel
             .iter()
-            .fold(info.remote_path.clone(), |p, part| remote::join(&p, part));
-        if item.dir {
-            match info.direction {
-                Direction::Upload => remote::ensure_dir(&sftp, &remote).await?,
-                Direction::Download => std::fs::create_dir_all(&local)
-                    .with_context(|| format!("{} 폴더를 만들 수 없습니다", local.display()))?,
+            .fold(info.remote_path.clone(), |p, part| remote::join(&p, part))
+    };
+
+    // 폴더를 먼저 만든다 (목록에서 위 폴더가 언제나 먼저 나온다).
+    // 올릴 때는 받는 쪽에 무엇이 있는지 폴더마다 한 번만 읽어 두고, 파일마다 따로 묻지 않는다.
+    let mut existing: Option<Existing> = None;
+    if is_dir && info.direction == Direction::Upload {
+        let mut known = Existing::default();
+        for item in items.iter().filter(|i| i.dir) {
+            if job.cancelled() {
+                return Err(Cancelled.into());
             }
-            continue;
+            prepare_remote_dir(&sftp, &remote_of(item), item.rel.is_empty(), &mut known).await?;
         }
-        let current = (!item.rel.is_empty()).then(|| item.rel.join("/"));
-        let info = job.update(|i| i.current = current);
-        (inner.emit)(&info);
-        transfer_file(
-            inner,
-            job,
-            &sftp,
-            info.direction,
-            &local,
-            &remote,
-            item.size,
-        )
-        .await?;
-        let info = job.update(|i| i.files_done += 1);
-        (inner.emit)(&info);
+        existing = Some(known);
+    } else {
+        for item in items.iter().filter(|i| i.dir) {
+            let local = local_of(item);
+            std::fs::create_dir_all(&local)
+                .with_context(|| format!("{} 폴더를 만들 수 없습니다", local.display()))?;
+        }
+    }
+
+    let existing = existing.as_ref();
+    futures::stream::iter(files.iter().map(Ok::<_, anyhow::Error>))
+        .try_for_each_concurrent(PARALLEL_FILES, |item| {
+            let (local, remote) = (local_of(item), remote_of(item));
+            let sftp = &sftp;
+            async move {
+                if job.cancelled() {
+                    return Err(Cancelled.into());
+                }
+                // 함께 보내는 중에는 가장 최근에 시작한 파일을 보여 준다.
+                let current = (!item.rel.is_empty()).then(|| item.rel.join("/"));
+                let info = job.update(|i| i.current = current);
+                (inner.emit)(&info);
+                transfer_file(
+                    inner,
+                    job,
+                    sftp,
+                    info.direction,
+                    &local,
+                    &remote,
+                    item.size,
+                    existing,
+                )
+                .await?;
+                let info = job.update(|i| i.files_done += 1);
+                (inner.emit)(&info);
+                Ok(())
+            }
+        })
+        .await
+}
+
+/// 올리는 폴더 안에서 받는 쪽에 이미 있는 항목 (원격 전체 경로 → 정보).
+/// 새로 만든 폴더 안은 비어 있으니 읽지 않는다.
+#[derive(Default)]
+struct Existing {
+    entries: HashMap<String, Metadata>,
+    /// 이번에 새로 만든 폴더.
+    created: std::collections::HashSet<String>,
+}
+
+/// 올릴 폴더 하나를 받는 쪽에 준비한다. 없으면 만들고, 있으면 안에 무엇이 있는지 읽어 둔다.
+async fn prepare_remote_dir(
+    sftp: &SftpSession,
+    path: &str,
+    root: bool,
+    known: &mut Existing,
+) -> anyhow::Result<()> {
+    let parent_created = remote::parent(path).is_some_and(|p| known.created.contains(&p));
+    let meta = if parent_created {
+        None
+    } else if root {
+        remote::stat(sftp, path).await
+    } else {
+        match known.entries.get(path) {
+            // 링크는 가리키는 대상을 본다.
+            Some(m) if !remote::is_dir(m) && !remote::is_file(m) => remote::stat(sftp, path).await,
+            other => other.cloned(),
+        }
+    };
+    match meta {
+        Some(m) if remote::is_dir(&m) => {
+            for entry in sftp
+                .read_dir(path)
+                .await
+                .with_context(|| format!("{path} 폴더를 읽을 수 없습니다"))?
+            {
+                let name = entry.file_name();
+                if name != "." && name != ".." {
+                    known.entries.insert(remote::join(path, &name), entry.metadata());
+                }
+            }
+        }
+        Some(_) => bail!("{path}: 같은 이름의 파일이 있어 폴더를 만들 수 없습니다"),
+        None => {
+            remote::mkdir(sftp, path).await?;
+            known.created.insert(path.to_string());
+        }
     }
     Ok(())
 }
@@ -564,10 +647,19 @@ async fn target_info(
     direction: Direction,
     local: &Path,
     remote: &str,
+    existing: Option<&Existing>,
 ) -> Option<(u64, Option<u64>)> {
     match direction {
         Direction::Upload => {
-            let meta = remote::stat(sftp, remote).await?;
+            let meta = match existing {
+                // 폴더를 읽어 둔 목록에 없으면 없는 것이다. 링크면 대상을 따로 본다.
+                Some(known) => match known.entries.get(remote) {
+                    None => return None,
+                    Some(m) if remote::is_file(m) || remote::is_dir(m) => m.clone(),
+                    Some(_) => remote::stat(sftp, remote).await?,
+                },
+                None => remote::stat(sftp, remote).await?,
+            };
             Some((meta.size.unwrap_or(0), meta.mtime.map(u64::from)))
         }
         Direction::Download => {
@@ -584,6 +676,8 @@ async fn target_info(
 
 /// 충돌을 어떻게 처리할지. 정해 둔 답이 없으면 사용자에게 묻는다.
 async fn decide(inner: &Inner, job: &Job, conflict: Conflict) -> anyhow::Result<Resolution> {
+    // 앞의 질문에 "모두 적용"으로 답했으면 그 답을 쓴다.
+    let _asking = job.asking.lock().await;
     let preset = *job.policy.lock().unwrap();
     if let Some(r) = preset.or(*inner.global_policy.lock().unwrap()) {
         return Ok(r);
@@ -625,11 +719,12 @@ async fn transfer_file(
     local: &Path,
     remote: &str,
     size: u64,
+    existing: Option<&Existing>,
 ) -> anyhow::Result<()> {
     let (mut local, mut remote) = (local.to_path_buf(), remote.to_string());
     let mut offset = 0;
     if let Some((target_size, target_modified)) =
-        target_info(sftp, direction, &local, &remote).await
+        target_info(sftp, direction, &local, &remote, existing).await
     {
         let conflict = Conflict {
             path: match direction {

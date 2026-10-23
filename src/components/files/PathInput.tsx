@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type FileEntry, type Side, joinPath } from "../../lib/files";
 
@@ -58,6 +58,31 @@ export function PathInput(props: Props) {
   const busy = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const sep = side === "remote" ? "/" : "\\";
+  /** 바뀐 값이 사용자가 직접 친 것인지. 아니면(폴더 이동·자동 완성) 커서를 끝으로 옮긴다. */
+  const typed = useRef(false);
+
+  // 칸이 좁아도 경로의 끝(지금 폴더 이름, 치던 곳)이 보이게 한다.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    if (typed.current) {
+      typed.current = false;
+      return;
+    }
+    if (document.activeElement === input) input.setSelectionRange(input.value.length, input.value.length);
+    input.scrollLeft = input.scrollWidth;
+  }, [props.value]);
+
+  // 창 크기가 바뀌어도 끝이 보이게 한다 (치는 중이 아닐 때).
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const observer = new ResizeObserver(() => {
+      if (document.activeElement !== input) input.scrollLeft = input.scrollWidth;
+    });
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, []);
 
   function fail(text: string) {
     setMessage(text);
@@ -192,10 +217,16 @@ export function PathInput(props: Props) {
         onChange={(e) => {
           setCycle(null);
           setMessage(null);
+          typed.current = true;
           props.onChange(e.target.value);
         }}
         onKeyDown={onKeyDown}
-        onBlur={() => setCycle(null)}
+        onBlur={(e) => {
+          setCycle(null);
+          // 다른 곳을 누르면 맨 앞으로 돌아가 버리므로 다시 끝을 보여 준다.
+          const input = e.currentTarget;
+          requestAnimationFrame(() => (input.scrollLeft = input.scrollWidth));
+        }}
         placeholder={props.placeholder}
         spellCheck={false}
         disabled={props.disabled}
