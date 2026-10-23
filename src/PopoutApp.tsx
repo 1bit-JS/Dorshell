@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-import { BroadcastIcon, FilesIcon, PinIcon, ReturnIcon } from "./components/common/icons";
+import { BroadcastIcon, FilesIcon, PinIcon, ReturnIcon, TileIcon } from "./components/common/icons";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { type PaneInfo, PaneLayoutView } from "./components/terminal/PaneLayoutView";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
@@ -132,7 +132,9 @@ function requestReturn(spec: PopoutSpec) {
  */
 function startWindow(spec: PopoutSpec) {
   const panes = new Map<string, PopPane>(spec.panes.map((p) => [p.id, startPane(p)]));
-  void listenHere<ToPopout>(TO_POPOUT, (msg) => panes.get(msg.paneId)?.handle(msg));
+  void listenHere<ToPopout>(TO_POPOUT, (msg) => {
+    if (msg.paneId) panes.get(msg.paneId)?.handle(msg);
+  });
   // 창을 닫아도 연결은 끊지 않고 원래 자리로 돌려보낸다.
   void getCurrentWebviewWindow().onCloseRequested((e) => {
     e.preventDefault();
@@ -194,6 +196,16 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
   const [searchOpen, setSearchOpen] = useState(false);
   /** 다른 프로그램 위에 띄워 두기 (로그를 보면서 다른 일을 할 때). */
   const [onTop, setOnTop] = useState(false);
+  /** 지금 띄워 둔 창 수. 2개 이상이면 모으기 단추를 보여 준다. */
+  const [popoutCount, setPopoutCount] = useState(1);
+  const label = getCurrentWebviewWindow().label;
+  useEffect(() => {
+    const stop = listenHere<ToPopout>(TO_POPOUT, (msg) => {
+      if (msg.type === "popouts") setPopoutCount(msg.count);
+    });
+    void sendToMain({ type: "popouts-request", label });
+    return () => void stop.then((unlisten) => unlisten());
+  }, [label]);
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const returnToApp = () => void requestReturn(spec);
@@ -498,6 +510,16 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
             }}
           >
             <BroadcastIcon />
+          </button>
+        )}
+        {popoutCount > 1 && (
+          <button
+            type="button"
+            className="popout-pin"
+            title={`띄운 창 하나로 모으기 · 띄운 창 ${popoutCount}개를 이 창 자리 근처에 분할 창 하나로 묶습니다`}
+            onClick={() => void sendToMain({ type: "merge", label })}
+          >
+            <TileIcon />
           </button>
         )}
         <button

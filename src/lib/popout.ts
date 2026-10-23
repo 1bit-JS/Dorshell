@@ -28,6 +28,9 @@ export type ToMain =
   | { paneId: string; type: "flush-request" }
   /** 띄운 창에서 창을 닫았다. 메인 창이 연결을 끊고 탭 배치에서도 뺀다. */
   | { paneId: string; type: "close-pane" }
+  /** 띄운 창들을 창 하나로 모아 달라 (`label` 창이 있는 모니터에). 띄운 창이 몇 개인지 알려 달라. */
+  | { paneId?: undefined; type: "merge"; label: string }
+  | { paneId?: undefined; type: "popouts-request"; label: string }
   /** 탭을 통째로 띄운 창: 원래 자리로, 배치(분할·비율·고른 창·동기 입력)가 바뀜. */
   | { paneId?: undefined; type: "return-tab"; tabId: string }
   | ({ paneId?: undefined; type: "layout"; tabId: string } & PopoutTabState);
@@ -44,7 +47,9 @@ export type ToPopout =
   | { paneId: string; type: "snapshot-request" }
   | { paneId: string; type: "snapshot"; data: string | null }
   | { paneId: string; type: "status"; status: SessionStatus; connectionId: string | null }
-  | { paneId: string; type: "output"; data: string | number[] };
+  | { paneId: string; type: "output"; data: string | number[] }
+  /** 지금 띄워 둔 창 수 (2개 이상이면 모으기 단추를 보여 준다). */
+  | { paneId?: undefined; type: "popouts"; count: number };
 
 export const TO_MAIN = "popout-to-main";
 export const TO_POPOUT = "popout-to-window";

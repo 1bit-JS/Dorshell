@@ -2,7 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
 import { ShortcutsDialog } from "./components/common/ShortcutsDialog";
-import { BroadcastIcon, FilesIcon, FloatIcon, KeyIcon, KeyboardIcon, PopoutIcon, ShieldIcon } from "./components/common/icons";
+import {
+  BroadcastIcon,
+  FilesIcon,
+  FloatIcon,
+  KeyIcon,
+  KeyboardIcon,
+  PopoutIcon,
+  ShieldIcon,
+  TileIcon,
+} from "./components/common/icons";
+import { type Rect as ScreenRect, fitWindow, windowsLayout } from "./lib/windowPlacement";
 import { CommandSheet } from "./components/commands/CommandSheet";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
 import { TerminalSearch } from "./components/terminal/TerminalSearch";
@@ -65,6 +75,7 @@ import {
   type LayoutPath,
   type PanePlace,
   type SplitDirection,
+  gridLayout,
   insertBeside,
   neighborPane,
   paneIds,
@@ -756,7 +767,7 @@ function App() {
   }
 
   /** 이 창을 보여 주는 띄운 창에 보낸다. 앱 안에 있는 창이면 보내지 않는다. */
-  function toPopout(msg: ToPopout) {
+  function toPopout(msg: ToPopout & { paneId: string }) {
     const label = popoutWindowOf(msg.paneId);
     return label ? sendToPopout(label, msg) : Promise.resolve();
   }
@@ -834,14 +845,25 @@ function App() {
     const tab = tabsRef.current.find((t) => t.id === tabId);
     if (!tab) return;
     if (tab.popout) return void focusWindow(popoutTabLabel(tabId));
-    const ids = paneIds(tab.layout).filter((id) => panesRef.current[id]);
-    if (ids.length === 0) return;
+    const spec = tabSpec(tab);
+    if (!spec) return;
     const box = tabId === activeId ? document.querySelector(".pane-root")?.getBoundingClientRect() : undefined;
-    const list = ids.map((id) => panesRef.current[id]);
+    setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: true } : t)));
+    void openPopoutWindow(popoutTabLabel(tabId), spec, box, () =>
+      setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: false } : t))),
+    );
+  }
+
+  /** 탭을 통째로 띄울 때 그 창에 넘길 것. 창이 하나도 없으면 `null`. */
+  function tabSpec(tab: Tab): PopoutSpec | null {
+    const list = paneIds(tab.layout)
+      .map((id) => panesRef.current[id])
+      .filter((p): p is Pane => !!p);
+    if (list.length === 0) return null;
     const active = panesRef.current[tab.activePaneId] ?? list[0];
-    const spec: PopoutSpec = {
+    return {
       kind: "tab",
-      key: tabId,
+      key: tab.id,
       title: list.length > 1 ? `${active.title} +${list.length - 1}` : active.title,
       // 같은 서버 묶음을 다시 띄우면 같은 자리에 연다.
       place: `tab:${list.map(popoutPlaceName).sort().join("|")}`,
@@ -851,18 +873,82 @@ function App() {
       broadcastExcluded: tab.broadcastExcluded,
       panes: list.map(popoutPane),
     };
-    setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: true } : t)));
-    void openPopoutWindow(popoutTabLabel(tabId), spec, box, () =>
-      setTabs((ts) => ts.map((t) => (t.id === tabId ? { ...t, popout: false } : t))),
-    );
+  }
+
+  /** 모으는 중 (단추를 여러 번 눌러도 한 번만). */
+  const mergingPopouts = useRef(false);
+
+  /**
+   * 띄운 창들을 창 하나로 모은다: 모두 앱 안으로 불러들여 분할 탭 하나로 묶고, 그 탭을 통째로 다시 띄운다.
+   * 칸은 지금 화면에 놓인 순서(위→아래, 왼쪽→오른쪽)대로 바둑판처럼 나누고, 탭째 띄운 창은 그 배치를 한 칸에 넣는다.
+   * 모은 창은 `hint` 창(없으면 첫 창)이 있는 모니터에서 모으기 전 창들이 차지하던 영역에 연다.
+   * 창 하나씩 띄웠던 것의 원래 탭 자리는 잊는다 (되돌리면 모은 탭 하나로 돌아온다).
+   */
+  async function mergePopouts(hint?: string) {
+    if (mergingPopouts.current) return;
+    const items = [
+      ...floatsRef.current
+        .filter((f) => f.popout)
+        .map((f) => ({ label: popoutLabel(f.paneId), layout: paneLayout(f.paneId), active: f.paneId })),
+      ...tabsRef.current
+        .filter((t) => t.popout)
+        .map((t) => ({ label: popoutTabLabel(t.id), layout: t.layout, active: t.activePaneId })),
+    ];
+    if (items.length < 2) return;
+    mergingPopouts.current = true;
+    try {
+      const { order, area } = await windowsLayout(
+        items.map((i) => i.label),
+        hint,
+      ).catch(() => ({ order: items.map((i) => i.label), area: null as ScreenRect | null }));
+      const sorted = order.map((label) => items.find((i) => i.label === label)!);
+      const anchor = sorted.find((i) => i.label === hint) ?? sorted[0];
+      // 화면과 서버 출력을 모두 이 창으로 다시 가져온 뒤 그 창들을 닫는다.
+      await Promise.all(sorted.flatMap((item) => paneIds(item.layout).map((id) => takeBack(item.label, id))));
+      await Promise.all(sorted.map((item) => closeWindow(item.label)));
+
+      const merged = gridLayout(sorted.map((i) => i.layout));
+      if (!merged) return;
+      const tab: Tab = { ...newTab(anchor.active), layout: merged, popout: true };
+      // 탭째 띄웠던 탭들은 모은 탭 하나가 되어 탭 줄 맨 끝에 놓인다.
+      const next = [...tabsRef.current.filter((t) => !t.popout), tab];
+      const mergedIds = new Set(paneIds(merged));
+      // 바로 아래에서 새 탭 기준으로 창을 띄우므로 ref도 지금 바꿔 둔다.
+      tabsRef.current = next;
+      floatsRef.current = floatsRef.current.filter((f) => !mergedIds.has(f.paneId));
+      setTabs(next);
+      setFloats((fs) => fs.filter((f) => !mergedIds.has(f.paneId)));
+      setActiveId(tab.id);
+
+      const spec = tabSpec(tab);
+      if (!spec) return;
+      void openPopoutWindow(
+        popoutTabLabel(tab.id),
+        spec,
+        undefined,
+        () => setTabs((ts) => ts.map((t) => (t.id === tab.id ? { ...t, popout: false } : t))),
+        area,
+      );
+    } catch (e) {
+      setError(`띄운 창을 모으지 못했습니다: ${e}`);
+    } finally {
+      mergingPopouts.current = false;
+    }
   }
 
   /**
    * 띄운 창을 연다. 같은 대상을 전에 띄웠으면 그 위치·크기로 연다.
    * 그 위치가 지금 모니터 밖이거나(모니터를 뺀 경우) 같은 대상이 이미 떠 있으면 크기만 쓴다.
+   * `area`가 있으면 기억한 자리 대신 화면의 그 영역(실제 픽셀)에 딱 맞춘다 (창 모으기).
    */
-  async function openPopoutWindow(label: string, spec: PopoutSpec, box: DOMRect | undefined, onFail: () => void) {
-    const saved = loadPopoutPlace(spec.place);
+  async function openPopoutWindow(
+    label: string,
+    spec: PopoutSpec,
+    box: DOMRect | undefined,
+    onFail: () => void,
+    area: ScreenRect | null = null,
+  ) {
+    const saved = area ? null : loadPopoutPlace(spec.place);
     let position: { x: number; y: number } | null = null;
     if (saved) {
       const others = [
@@ -896,6 +982,7 @@ function App() {
       setError(`창을 띄우지 못했습니다: ${JSON.stringify(e.payload)}`);
       onFail();
     });
+    if (area) void win.once("tauri://created", () => void fitWindow(win, area).catch(() => {}));
   }
 
   /** 띄운 창 위치를 기억하는 이름. 저장된 세션은 세션마다, 빠른 접속은 접속 대상마다. */
@@ -970,6 +1057,18 @@ function App() {
     );
   }
 
+  /** 지금 띄워 둔 창들 (창 하나짜리, 탭 통째). */
+  const popoutLabels = [
+    ...floats.filter((f) => f.popout).map((f) => popoutLabel(f.paneId)),
+    ...tabs.filter((t) => t.popout).map((t) => popoutTabLabel(t.id)),
+  ];
+  const popoutKey = popoutLabels.join(",");
+  // 띄운 창들에 몇 개가 떠 있는지 알려 준다 (모으기 단추).
+  useEffect(() => {
+    const labels = popoutKey ? popoutKey.split(",") : [];
+    for (const label of labels) void sendToPopout(label, { type: "popouts", count: labels.length });
+  }, [popoutKey]);
+
   async function closeWindow(label: string) {
     // 닫기 확인(원래 자리로 돌려보내기)을 거치지 않고 바로 닫는다.
     await (await WebviewWindow.getByLabel(label))?.destroy().catch(() => {});
@@ -996,6 +1095,11 @@ function App() {
       return;
     }
     if (msg.type === "close-pane") return closePoppedPane(msg.paneId);
+    if (msg.type === "merge") return void mergePopouts(msg.label);
+    if (msg.type === "popouts-request") {
+      void sendToPopout(msg.label, { type: "popouts", count: popoutLabels.length });
+      return;
+    }
     const pane = panesRef.current[msg.paneId];
     if (msg.type === "snapshot-request") {
       const answer = (data: string | null) => {
@@ -1676,6 +1780,16 @@ function App() {
                     >
                       <FilesIcon />
                     </button>
+                    {popoutLabels.length > 1 && (
+                      <button
+                        type="button"
+                        className="tab-action"
+                        onClick={() => void mergePopouts()}
+                        title={`띄운 창 하나로 모으기 · 띄운 창 ${popoutLabels.length}개를 분할 창 하나로 묶습니다`}
+                      >
+                        <TileIcon size={14} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="tab-action"
@@ -1718,6 +1832,16 @@ function App() {
                   >
                     <FloatIcon size={14} />
                   </button>
+                  {popoutLabels.length > 1 && (
+                    <button
+                      type="button"
+                      className="tab-action"
+                      onClick={() => void mergePopouts()}
+                      title={`띄운 창 하나로 모으기 · 띄운 창 ${popoutLabels.length}개를 분할 창 하나로 묶습니다`}
+                    >
+                      <TileIcon size={14} />
+                    </button>
+                  )}
                   <ViewMenu onSearch={() => setSearchOpen(true)} />
                   <button
                     type="button"
@@ -1814,6 +1938,16 @@ function App() {
           <div className="empty">
             <p>열린 세션이 없습니다.</p>
             <p className="hint">왼쪽 목록에서 세션을 더블클릭하거나 "빠른 접속"을 누르세요.</p>
+            {popoutLabels.length > 0 && (
+              <p className="hint popout-placeholder-actions">
+                앱 밖에 띄운 창 {popoutLabels.length}개
+                {popoutLabels.length > 1 && (
+                  <button type="button" className="secondary" onClick={() => void mergePopouts()}>
+                    <TileIcon /> 하나로 모으기
+                  </button>
+                )}
+              </p>
+            )}
             <p className="hint">
               <button type="button" className="text-button" onClick={() => setShortcutsOpen(true)}>
                 단축키 목록 (F1)

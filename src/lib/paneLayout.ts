@@ -174,3 +174,22 @@ export function insertBeside(
   if (targetIds.length === 0) return null;
   return replace(layout, exact) ?? replace(layout, (l) => l.kind === "pane" && l.id === targetIds[0]);
 }
+
+/**
+ * 배치 여러 개를 바둑판처럼 한 배치로 합친다 (왼쪽 위부터 줄마다, 칸은 모두 같은 크기).
+ * 열 수는 √n을 올림한 값이고, 마지막 줄에 칸이 모자라면 그 줄의 칸들이 넓게 채운다.
+ * 2개는 좌우, 3개는 위 2개·아래 1개, 4개는 2×2.
+ */
+export function gridLayout(items: Layout[]): Layout | null {
+  if (items.length === 0) return null;
+  const cols = Math.ceil(Math.sqrt(items.length));
+  const rows: Layout[] = [];
+  for (let i = 0; i < items.length; i += cols) rows.push(chain(items.slice(i, i + cols), "row"));
+  return chain(rows, "column");
+}
+
+/** 같은 방향으로 이어 붙인다. 칸마다 같은 크기가 되도록 앞 칸 비율을 1/남은 수로 둔다. */
+function chain(list: Layout[], dir: SplitDirection): Layout {
+  if (list.length === 1) return list[0];
+  return { kind: "split", dir, ratio: 1 / list.length, a: list[0], b: chain(list.slice(1), dir) };
+}

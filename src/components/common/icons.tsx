@@ -229,6 +229,17 @@ export function PopoutIcon({ size = 13 }: { size?: number }) {
   );
 }
 
+/** 띄운 창 하나로 모으기 (바둑판). */
+export function TileIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <rect x="1.5" y="2" width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="9" y="2" width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="1.5" y="9.5" width="13" height="4.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
 /** 원래 자리로 (창 안으로 화살표가 들어온다). */
 export function ReturnIcon({ size = 13 }: { size?: number }) {
   return (
