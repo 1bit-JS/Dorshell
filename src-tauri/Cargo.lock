@@ -4455,6 +4455,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "shellfin"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "argon2",
+ "base64 0.22.1",
+ "futures",
+ "getrandom 0.4.3",
+ "rusqlite",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tokio",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4646,32 +4672,6 @@ dependencies = [
  "signature",
  "ssh-cipher",
  "ssh-encoding",
- "zeroize",
-]
-
-[[package]]
-name = "ssh-project"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "anyhow",
- "argon2",
- "base64 0.22.1",
- "futures",
- "getrandom 0.4.3",
- "rusqlite",
- "russh",
- "russh-sftp",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tokio",
- "uuid",
- "windows-sys 0.61.2",
  "zeroize",
 ]
 

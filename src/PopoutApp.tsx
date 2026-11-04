@@ -486,7 +486,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
   const title = spec.kind === "tab" ? (count > 1 ? `${activeTitle} +${count - 1}` : activeTitle) : spec.title;
   useEffect(() => {
     void getCurrentWebviewWindow()
-      .setTitle(`${title} - SSH Project`)
+      .setTitle(`${title} - Shellfin`)
       .catch(() => {});
   }, [title]);
 

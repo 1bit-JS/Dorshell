@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ssh-project",
+  "productName": "Shellfin",
   "version": "0.1.0",
   "identifier": "com.sshproject.app",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "SSH Project",
+        "title": "Shellfin",
         "width": 1280,
         "height": 800,
         "minWidth": 800,

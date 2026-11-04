@@ -1000,7 +1000,7 @@ function App() {
     }
     const win = new WebviewWindow(label, {
       url: popoutUrl(spec),
-      title: `${spec.title} - SSH Project`,
+      title: `${spec.title} - Shellfin`,
       width: saved?.width ?? Math.max(480, Math.round(box?.width ?? 900)),
       height: saved?.height ?? Math.max(280, Math.round(box?.height ?? 560)),
       ...(position ?? {}),
