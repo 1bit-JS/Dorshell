@@ -2,7 +2,8 @@
 //!
 //! 마스터 비밀번호 → Argon2id → 256비트 키 → AES-256-GCM.
 //! DB에는 솔트·KDF 파라미터와 키 확인용 암호문만 남고, 키는 잠금을 푼 동안 메모리에만 있다.
-//! 각 비밀 정보는 세션 ID를 AAD로 묶어서, 다른 세션 행으로 옮겨 붙이면 복호화되지 않는다.
+//! 각 비밀 정보는 세션(또는 계정) ID를 AAD로 묶어서, 다른 행으로 옮겨 붙이면 복호화되지 않는다.
+//! 계정을 쓰는 세션의 비밀 정보는 세션이 아니라 계정에 저장한다 ([`SecretOwner`]).
 //!
 //! "이 PC에서 자동 잠금 해제"를 켜면 키를 OS 보호(DPAPI)로 감싸 함께 저장하고, 앱을 시작할 때 그것으로 잠금을 푼다.
 
@@ -112,8 +113,43 @@ fn decrypt(
         .map(Zeroizing::new)
 }
 
-fn secret_aad(session_id: &str) -> Vec<u8> {
-    format!("session:{session_id}").into_bytes()
+/// 비밀 정보를 저장하는 곳: 세션 하나 또는 여러 세션이 함께 쓰는 계정 하나.
+#[derive(Clone, Debug, PartialEq)]
+enum SecretOwner {
+    Session(String),
+    Credential(String),
+}
+
+impl SecretOwner {
+    /// (테이블, ID 열)
+    fn table(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Session(_) => ("session_secrets", "session_id"),
+            Self::Credential(_) => ("credential_secrets", "credential_id"),
+        }
+    }
+
+    fn id(&self) -> &str {
+        match self {
+            Self::Session(id) | Self::Credential(id) => id,
+        }
+    }
+
+    fn aad(&self) -> Vec<u8> {
+        match self {
+            Self::Session(id) => format!("session:{id}").into_bytes(),
+            Self::Credential(id) => format!("credential:{id}").into_bytes(),
+        }
+    }
+
+    const ALL_TABLES: [Self; 2] = [Self::Session(String::new()), Self::Credential(String::new())];
+
+    fn with_id(&self, id: String) -> Self {
+        match self {
+            Self::Session(_) => Self::Session(id),
+            Self::Credential(_) => Self::Credential(id),
+        }
+    }
 }
 
 fn load_meta(conn: &Connection) -> anyhow::Result<Option<VaultMeta>> {
@@ -255,22 +291,26 @@ impl Store {
         let mut conn = self.conn.lock().unwrap();
         let remembered = load_meta(&conn)?.is_some_and(|m| m.os_wrapped_key.is_some());
         let tx = conn.transaction()?;
-        let rows: Vec<(String, Vec<u8>, Vec<u8>)> = tx
-            .prepare("SELECT session_id, nonce, ciphertext FROM session_secrets")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<Result<_, _>>()?;
+        let mut rows: Vec<(SecretOwner, Vec<u8>, Vec<u8>)> = Vec::new();
+        for kind in SecretOwner::ALL_TABLES {
+            let (table, column) = kind.table();
+            let mut stmt = tx.prepare(&format!("SELECT {column}, nonce, ciphertext FROM {table}"))?;
+            let found = stmt.query_map([], |r| Ok((kind.with_id(r.get(0)?), r.get(1)?, r.get(2)?)))?;
+            rows.extend(found.collect::<Result<Vec<_>, _>>()?);
+        }
         let new_key = write_new_meta(&tx, new)?;
         if remembered {
             write_wrapped_key(&tx, Some(&new_key))?;
         }
-        for (id, nonce, ciphertext) in rows {
-            let aad = secret_aad(&id);
+        for (owner, nonce, ciphertext) in rows {
+            let aad = owner.aad();
             let plain = decrypt(&old_key, &nonce, &ciphertext, &aad)
-                .with_context(|| format!("저장된 비밀 정보를 복호화할 수 없습니다 (세션 {id})"))?;
+                .with_context(|| format!("저장된 비밀 정보를 복호화할 수 없습니다 ({owner:?})"))?;
             let (nonce, ciphertext) = encrypt(&new_key, &plain, &aad)?;
+            let (table, column) = owner.table();
             tx.execute(
-                "UPDATE session_secrets SET nonce = ?1, ciphertext = ?2 WHERE session_id = ?3",
-                params![nonce, ciphertext, id],
+                &format!("UPDATE {table} SET nonce = ?1, ciphertext = ?2 WHERE {column} = ?3"),
+                params![nonce, ciphertext, owner.id()],
             )?;
         }
         tx.commit()?;
@@ -282,7 +322,7 @@ impl Store {
     pub fn vault_reset(&self) -> anyhow::Result<()> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        tx.execute_batch("DELETE FROM session_secrets; DELETE FROM vault;")?;
+        tx.execute_batch("DELETE FROM session_secrets; DELETE FROM credential_secrets; DELETE FROM vault;")?;
         tx.commit()?;
         self.vault_lock();
         Ok(())
@@ -296,30 +336,63 @@ impl Store {
             .context("비밀번호 저장소가 잠겨 있습니다")
     }
 
-    /// 세션의 비밀 정보를 저장한다. `None`이면 지운다 (지울 때는 잠금을 풀 필요가 없다).
-    pub fn set_session_secret(&self, session_id: &str, secret: Option<&str>) -> anyhow::Result<()> {
-        let Some(secret) = secret else {
-            let conn = self.conn.lock().unwrap();
-            conn.execute(
-                "DELETE FROM session_secrets WHERE session_id = ?1",
+    /// 세션의 비밀 정보를 어디에 두는지. 계정을 쓰는 세션이면 그 계정.
+    fn session_owner(&self, session_id: &str) -> anyhow::Result<SecretOwner> {
+        let credential: Option<Option<String>> = self
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT credential_id FROM sessions WHERE id = ?1",
                 [session_id],
-            )?;
-            return Ok(());
-        };
-        let key = self.unlocked_key()?;
-        let (nonce, ciphertext) = encrypt(&key, secret.as_bytes(), &secret_aad(session_id))?;
-        let conn = self.conn.lock().unwrap();
-        let exists: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
-            [session_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match credential {
+            None => bail!("세션이 존재하지 않습니다"),
+            Some(Some(id)) => Ok(SecretOwner::Credential(id)),
+            Some(None) => Ok(SecretOwner::Session(session_id.to_string())),
+        }
+    }
+
+    fn credential_owner(&self, credential_id: &str) -> anyhow::Result<SecretOwner> {
+        let exists: bool = self.conn.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM credentials WHERE id = ?1)",
+            [credential_id],
             |r| r.get(0),
         )?;
         if !exists {
-            bail!("세션이 존재하지 않습니다");
+            bail!("계정이 존재하지 않습니다");
         }
+        Ok(SecretOwner::Credential(credential_id.to_string()))
+    }
+
+    /// 세션의 비밀 정보를 저장한다. `None`이면 지운다 (지울 때는 잠금을 풀 필요가 없다).
+    /// 계정을 쓰는 세션이면 계정의 값을 바꾼다 (그 계정을 쓰는 다른 세션에도 반영된다).
+    pub fn set_session_secret(&self, session_id: &str, secret: Option<&str>) -> anyhow::Result<()> {
+        let owner = self.session_owner(session_id)?;
+        self.write_secret(&owner, secret)
+    }
+
+    /// 계정의 비밀번호·패스프레이즈를 저장한다. `None`이면 지운다.
+    pub fn set_credential_secret(&self, credential_id: &str, secret: Option<&str>) -> anyhow::Result<()> {
+        let owner = self.credential_owner(credential_id)?;
+        self.write_secret(&owner, secret)
+    }
+
+    fn write_secret(&self, owner: &SecretOwner, secret: Option<&str>) -> anyhow::Result<()> {
+        let (table, column) = owner.table();
+        let Some(secret) = secret else {
+            let conn = self.conn.lock().unwrap();
+            conn.execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [owner.id()])?;
+            return Ok(());
+        };
+        let key = self.unlocked_key()?;
+        let (nonce, ciphertext) = encrypt(&key, secret.as_bytes(), &owner.aad())?;
+        let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR REPLACE INTO session_secrets (session_id, nonce, ciphertext) VALUES (?1, ?2, ?3)",
-            params![session_id, nonce, ciphertext],
+            &format!("INSERT OR REPLACE INTO {table} ({column}, nonce, ciphertext) VALUES (?1, ?2, ?3)"),
+            params![owner.id(), nonce, ciphertext],
         )?;
         Ok(())
     }
@@ -327,7 +400,13 @@ impl Store {
     /// 저장된 비밀 정보. 없으면 `None`, 저장소가 잠겨 있으면 오류.
     pub fn session_secret(&self, session_id: &str) -> anyhow::Result<Option<String>> {
         let key = self.unlocked_key()?;
-        self.read_secret(&key, session_id)
+        self.read_secret(&key, &self.session_owner(session_id)?)
+    }
+
+    /// 계정에 저장된 비밀 정보 (빠른 접속에서 계정을 골랐을 때).
+    pub fn credential_secret(&self, credential_id: &str) -> anyhow::Result<Option<String>> {
+        let key = self.unlocked_key()?;
+        self.read_secret(&key, &self.credential_owner(credential_id)?)
     }
 
     /// 사용자에게 저장된 비밀번호를 보여 줄 때: 잠금이 풀려 있어도 마스터 비밀번호를 다시 확인한다.
@@ -338,24 +417,60 @@ impl Store {
         password: &str,
     ) -> anyhow::Result<Option<String>> {
         let key = self.verify_password(password)?;
-        self.read_secret(&key, session_id)
+        self.read_secret(&key, &self.session_owner(session_id)?)
     }
 
-    fn read_secret(&self, key: &VaultKey, session_id: &str) -> anyhow::Result<Option<String>> {
+    pub fn reveal_credential_secret(
+        &self,
+        credential_id: &str,
+        password: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let key = self.verify_password(password)?;
+        self.read_secret(&key, &self.credential_owner(credential_id)?)
+    }
+
+    /// 세션의 접속 정보로 계정을 만들고 그 세션이 계정을 쓰게 한다.
+    /// 세션에 저장된 비밀번호가 있으면 계정으로 옮긴다 (그때는 잠금이 풀려 있어야 한다).
+    pub fn credential_from_session(&self, session_id: &str, name: &str) -> anyhow::Result<String> {
+        let owner = self.session_owner(session_id)?;
+        if matches!(owner, SecretOwner::Credential(_)) {
+            bail!("이미 계정을 쓰는 세션입니다");
+        }
+        let has_secret: bool = self.conn.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM session_secrets WHERE session_id = ?1)",
+            [session_id],
+            |r| r.get(0),
+        )?;
+        let secret = if has_secret {
+            let key = self.unlocked_key()?;
+            self.read_secret(&key, &owner)?.map(Zeroizing::new)
+        } else {
+            None
+        };
+        // 계정을 만들고 세션을 연결한 다음 (세션에 있던 값은 이때 지워진다) 비밀번호를 계정에 둔다.
+        let id = self.create_credential_for_session(session_id, name)?;
+        if let Some(secret) = secret {
+            self.write_secret(&SecretOwner::Credential(id.clone()), Some(secret.as_str()))?;
+        }
+        Ok(id)
+    }
+
+    fn read_secret(&self, key: &VaultKey, owner: &SecretOwner) -> anyhow::Result<Option<String>> {
+        let (table, column) = owner.table();
         let row: Option<(Vec<u8>, Vec<u8>)> = self
             .conn
             .lock()
             .unwrap()
             .query_row(
-                "SELECT nonce, ciphertext FROM session_secrets WHERE session_id = ?1",
-                [session_id],
+                &format!("SELECT nonce, ciphertext FROM {table} WHERE {column} = ?1"),
+                [owner.id()],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
         let Some((nonce, ciphertext)) = row else {
             return Ok(None);
         };
-        let plain = decrypt(key, &nonce, &ciphertext, &secret_aad(session_id))
+        let plain = decrypt(key, &nonce, &ciphertext, &owner.aad())
             .context("저장된 비밀 정보를 복호화할 수 없습니다")?;
         let secret =
             String::from_utf8(plain.to_vec()).context("저장된 비밀 정보가 손상되었습니다")?;
@@ -386,6 +501,7 @@ mod tests {
                 jump_id: None,
                 last_connected_at: None,
                 has_secret: false,
+                credential_id: None,
             })
             .unwrap();
         (store, session)

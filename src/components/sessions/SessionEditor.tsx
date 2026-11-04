@@ -1,10 +1,13 @@
 import { type FormEvent, useState } from "react";
 
+import { type Credential, credentialLabel, emptyCredential, groupByUsername } from "../../lib/credentials";
 import type { KeyInfo } from "../../lib/keys";
 import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
 import { Combobox } from "../common/Combobox";
+import { type CredentialFormResult, CredentialEditor } from "../credentials/CredentialEditor";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { revealSessionSecret } from "../../lib/vault";
 import { RevealSecretDialog } from "../vault/RevealSecretDialog";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
@@ -21,6 +24,7 @@ export const emptySession: SavedSession = {
   jumpId: null,
   lastConnectedAt: null,
   hasSecret: false,
+  credentialId: null,
 };
 
 /** 저장할 때 비밀번호·패스프레이즈를 어떻게 할지. */
@@ -50,6 +54,10 @@ interface Props {
   sessions: SavedSession[];
   /** 키 관리에 등록된 키 (개인키 목록). */
   keys: KeyInfo[];
+  /** 계정 관리에 등록된 계정. 고르면 사용자 이름·비밀번호를 계정 것으로 쓴다. */
+  credentials: Credential[];
+  /** 이 창에서 새 계정을 만든다. 만든 계정을 돌려준다. */
+  onCreateCredential: (result: CredentialFormResult) => Promise<Credential>;
   onSubmit: (result: SessionFormResult) => Promise<void>;
   onClose: () => void;
   /** 열려 있는 창의 연결 정보를 고쳐 그 창에서 다시 접속한다. 버튼과 제목이 달라진다. */
@@ -58,8 +66,22 @@ interface Props {
   initialSecret?: string;
 }
 
+/** 계정 선택 상자의 "새 계정 만들기" 항목. */
+const NEW_CREDENTIAL = "__new__";
+
 /** 새 세션·세션 편집·빠른 접속이 함께 쓰는 접속 정보 입력 창. */
-export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose, reconnect, initialSecret }: Props) {
+export function SessionEditor({
+  mode,
+  initial,
+  sessions,
+  keys,
+  credentials,
+  onCreateCredential,
+  onSubmit,
+  onClose,
+  reconnect,
+  initialSecret,
+}: Props) {
   const quick = mode === "quick";
   const [draft, setDraft] = useState(initial);
   const [port, setPort] = useState(String(initial.port));
@@ -72,12 +94,26 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
   const [saveAsSession, setSaveAsSession] = useState(!quick);
   /** 저장된 비밀번호 보기 (마스터 비밀번호를 다시 확인한다). */
   const [revealing, setRevealing] = useState(false);
+  /** 이 창에서 새 계정 만들기. */
+  const [creatingCredential, setCreatingCredential] = useState(false);
+  /** 고른 계정. 방금 만든 계정은 목록이 다시 읽히기 전에도 보이도록 따로 둔다. */
+  const [justCreated, setJustCreated] = useState<Credential | null>(null);
+  const credential =
+    credentials.find((c) => c.id === draft.credentialId) ??
+    (justCreated && justCreated.id === draft.credentialId ? justCreated : null);
+
+  function chooseCredential(c: Credential | null) {
+    if (c) set({ credentialId: c.id, username: c.username, authType: c.authType, keyPath: c.keyPath });
+    else set({ credentialId: null });
+  }
 
   // 인증 방식이나 키가 바뀌면 저장된 값은 지워진다 (저장소에서도 지운다).
   const hasExistingSecret =
     initial.id !== "" &&
     initial.hasSecret &&
     draft.id === initial.id &&
+    !initial.credentialId &&
+    !draft.credentialId &&
     draft.authType === initial.authType &&
     (draft.keyPath ?? null) === (initial.keyPath ?? null);
   const secretLabel = draft.authType === "password" ? "비밀번호" : "패스프레이즈";
@@ -96,6 +132,8 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
     (draft.authType === "password" || !!draft.keyPath);
 
   function secretChange(): SecretChange {
+    // 계정을 쓰면 비밀번호는 계정에 있다 (세션 쪽 값은 저장하면서 지워진다).
+    if (draft.credentialId) return { kind: "keep" };
     if (!storeSecret) return { kind: "clear" };
     if (secret !== "") return { kind: "set", value: secret };
     return hasExistingSecret ? { kind: "keep" } : { kind: "clear" };
@@ -106,7 +144,12 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
     setBusy(true);
     setError(null);
     try {
-      await onSubmit({ session: { ...draft, port: portNumber }, action, secret: secretChange(), entered: secret });
+      await onSubmit({
+        session: { ...draft, port: portNumber },
+        action,
+        secret: secretChange(),
+        entered: draft.credentialId ? "" : secret,
+      });
     } catch (err) {
       setError(String(err));
       setBusy(false);
@@ -167,41 +210,77 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
             <input value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
           </Field>
         </div>
-        <Field label="사용자">
-          <input value={draft.username} onChange={(e) => set({ username: e.target.value })} placeholder="ec2-user" />
-        </Field>
-
-        <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} />
-        {draft.authType === "key" && (
-          <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} keys={keys} />
-        )}
-        <Field label={draft.authType === "password" ? "비밀번호" : "패스프레이즈 (있는 경우)"}>
-          <input
-            type="password"
-            value={secretEditable ? secret : ""}
-            onChange={(e) => setSecret(e.target.value)}
-            disabled={!secretEditable}
-            placeholder={
-              !secretEditable
-                ? "접속할 때마다 묻습니다"
-                : hasExistingSecret
-                  ? "저장됨 · 바꾸려면 새로 입력"
-                  : "비워 두면 접속할 때 묻습니다"
-            }
-          />
-          {hasExistingSecret && storeSecret && (
-            <button type="button" className="text-button reveal-link" onClick={() => setRevealing(true)}>
-              저장된 {secretLabel} 보기
-            </button>
+        <Field label="계정">
+          <select
+            value={draft.credentialId ?? ""}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value === NEW_CREDENTIAL) setCreatingCredential(true);
+              else chooseCredential(credentials.find((c) => c.id === value) ?? null);
+            }}
+          >
+            <option value="">직접 입력</option>
+            {groupByUsername(credentials).map(([username, list]) => (
+              <optgroup key={username} label={username}>
+                {list.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {credentialLabel(c)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {justCreated && !credentials.some((c) => c.id === justCreated.id) && (
+              <option value={justCreated.id}>{credentialLabel(justCreated)}</option>
+            )}
+            <option value={NEW_CREDENTIAL}>+ 새 계정 만들기…</option>
+          </select>
+          {credential && (
+            <span className="hint">
+              사용자 <strong>{credential.username}</strong> · {credential.authType === "password" ? "비밀번호" : "개인키"}{" "}
+              {credential.hasSecret ? "저장됨" : "(접속할 때 묻습니다)"} · 바꾸려면 계정 관리에서 고칩니다.
+            </span>
           )}
         </Field>
-        {saveAsSession && (
-          <label className="checkbox">
-            <input type="checkbox" checked={storeSecret} onChange={(e) => setStoreSecret(e.target.checked)} />
-            {secretLabel} 저장 (마스터 비밀번호로 암호화)
-          </label>
+
+        {!credential && (
+          <>
+            <Field label="사용자">
+              <input value={draft.username} onChange={(e) => set({ username: e.target.value })} placeholder="ec2-user" />
+            </Field>
+
+            <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} />
+            {draft.authType === "key" && (
+              <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} keys={keys} />
+            )}
+            <Field label={draft.authType === "password" ? "비밀번호" : "패스프레이즈 (있는 경우)"}>
+              <input
+                type="password"
+                value={secretEditable ? secret : ""}
+                onChange={(e) => setSecret(e.target.value)}
+                disabled={!secretEditable}
+                placeholder={
+                  !secretEditable
+                    ? "접속할 때마다 묻습니다"
+                    : hasExistingSecret
+                      ? "저장됨 · 바꾸려면 새로 입력"
+                      : "비워 두면 접속할 때 묻습니다"
+                }
+              />
+              {hasExistingSecret && storeSecret && (
+                <button type="button" className="text-button reveal-link" onClick={() => setRevealing(true)}>
+                  저장된 {secretLabel} 보기
+                </button>
+              )}
+            </Field>
+            {saveAsSession && (
+              <label className="checkbox">
+                <input type="checkbox" checked={storeSecret} onChange={(e) => setStoreSecret(e.target.checked)} />
+                {secretLabel} 저장 (마스터 비밀번호로 암호화)
+              </label>
+            )}
+            {!storeSecret && hasExistingSecret && <p className="hint">저장된 {secretLabel}는 삭제됩니다.</p>}
+          </>
         )}
-        {!storeSecret && hasExistingSecret && <p className="hint">저장된 {secretLabel}는 삭제됩니다.</p>}
 
         <Field label="점프 서버">
           <select value={draft.jumpId ?? ""} onChange={(e) => set({ jumpId: e.target.value || null })}>
@@ -238,10 +317,23 @@ export function SessionEditor({ mode, initial, sessions, keys, onSubmit, onClose
       </form>
       {revealing && (
         <RevealSecretDialog
-          sessionId={initial.id}
+          reveal={(password) => revealSessionSecret(initial.id, password)}
           sessionName={initial.name}
           label={secretLabel}
           onClose={() => setRevealing(false)}
+        />
+      )}
+      {creatingCredential && (
+        <CredentialEditor
+          initial={{ ...emptyCredential, username: draft.username.trim() }}
+          keys={keys}
+          onSubmit={async (result) => {
+            const created = await onCreateCredential(result);
+            setJustCreated(created);
+            chooseCredential(created);
+            setCreatingCredential(false);
+          }}
+          onClose={() => setCreatingCredential(false)}
         />
       )}
     </Modal>

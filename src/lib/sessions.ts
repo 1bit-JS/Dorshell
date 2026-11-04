@@ -17,8 +17,13 @@ export interface SavedSession {
   /** 점프 서버로 쓸 다른 세션의 ID. */
   jumpId: string | null;
   lastConnectedAt: number | null;
-  /** 암호화된 비밀번호·패스프레이즈가 저장되어 있는지. 저장할 때는 무시된다. */
+  /** 암호화된 비밀번호·패스프레이즈가 저장되어 있는지. 저장할 때는 무시된다. 계정을 쓰면 계정에 있는지. */
   hasSecret: boolean;
+  /**
+   * 쓰는 계정 (`credentials.ts`). 있으면 사용자 이름·인증 방식·키·비밀번호는 계정의 것이다
+   * (목록에도 계정의 값으로 온다).
+   */
+  credentialId: string | null;
 }
 
 export const listSessions = () => invoke<SavedSession[]>("sessions_list");

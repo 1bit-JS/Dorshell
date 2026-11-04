@@ -195,6 +195,7 @@ mod tests {
                 jump_id: None,
                 last_connected_at: None,
                 has_secret: false,
+                credential_id: None,
             })
             .unwrap()
     }

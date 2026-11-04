@@ -219,6 +219,16 @@ export function KeyboardIcon({ size = 15 }: { size?: number }) {
   );
 }
 
+/** 계정 (사람 모양). */
+export function UserIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <circle cx="8" cy="5.2" r="2.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M2.8 14c.4-2.9 2.6-4.6 5.2-4.6s4.8 1.7 5.2 4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** 왼쪽 패널 열기·닫기 (왼쪽 칸이 있는 창). */
 export function SidebarIcon({ size = 15 }: { size?: number }) {
   return (

@@ -16,7 +16,7 @@ use crate::sftp::transfer::{Resolution, TransferInfo, TransferManager};
 use crate::sftp::{Listing, local, remote};
 use crate::ssh::known_hosts::{self, KnownHost};
 use crate::ssh::{self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target};
-use crate::storage::{CommandStat, ExcludeRules, SavedSession, Store, VaultStatus};
+use crate::storage::{CommandStat, Credential, ExcludeRules, SavedSession, Store, VaultStatus};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -172,6 +172,71 @@ pub fn session_secret_set(
 ) -> CmdResult<()> {
     store
         .set_session_secret(&id, secret.as_deref())
+        .map_err(to_message)
+}
+
+#[tauri::command]
+pub fn credentials_list(store: State<'_, Store>) -> CmdResult<Vec<Credential>> {
+    store.list_credentials().map_err(to_message)
+}
+
+#[tauri::command]
+pub fn credential_save(store: State<'_, Store>, credential: Credential) -> CmdResult<Credential> {
+    store.save_credential(credential).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn credential_delete(store: State<'_, Store>, id: String) -> CmdResult<()> {
+    store.delete_credential(&id).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn credential_set_sessions(
+    store: State<'_, Store>,
+    id: String,
+    session_ids: Vec<String>,
+) -> CmdResult<Credential> {
+    store
+        .set_credential_sessions(&id, &session_ids)
+        .map_err(to_message)
+}
+
+#[tauri::command]
+pub fn credential_from_session(
+    store: State<'_, Store>,
+    session_id: String,
+    name: String,
+) -> CmdResult<String> {
+    store
+        .credential_from_session(&session_id, &name)
+        .map_err(to_message)
+}
+
+#[tauri::command]
+pub fn credential_secret_get(store: State<'_, Store>, id: String) -> CmdResult<Option<String>> {
+    store.credential_secret(&id).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn credential_secret_set(
+    store: State<'_, Store>,
+    id: String,
+    secret: Option<String>,
+) -> CmdResult<()> {
+    store
+        .set_credential_secret(&id, secret.as_deref())
+        .map_err(to_message)
+}
+
+/// 계정에 저장된 비밀번호·패스프레이즈를 보여 준다. 마스터 비밀번호를 다시 확인한다.
+#[tauri::command(async)]
+pub fn credential_reveal_secret(
+    store: State<'_, Store>,
+    credential_id: String,
+    password: String,
+) -> CmdResult<Option<String>> {
+    store
+        .reveal_credential_secret(&credential_id, &password)
         .map_err(to_message)
 }
 

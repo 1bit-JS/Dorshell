@@ -16,14 +16,14 @@ pub enum AuthType {
 }
 
 impl AuthType {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             AuthType::Password => "password",
             AuthType::Key => "key",
         }
     }
 
-    fn parse(s: &str) -> Self {
+    pub(super) fn parse(s: &str) -> Self {
         match s {
             "key" => AuthType::Key,
             _ => AuthType::Password,
@@ -50,13 +50,26 @@ pub struct SavedSession {
     #[serde(default)]
     pub last_connected_at: Option<i64>,
     /// 암호화된 비밀번호·패스프레이즈가 저장되어 있는지. 저장할 때 보낸 값은 무시한다.
+    /// 계정을 쓰는 세션이면 계정에 저장되어 있는지.
     #[serde(default)]
     pub has_secret: bool,
+    /// 쓰는 계정 ([`super::Credential`]). 있으면 사용자 이름·인증 방식·키·비밀번호는 계정의 것을 쓴다
+    /// (목록에도 계정의 값으로 나온다).
+    #[serde(default)]
+    pub credential_id: Option<String>,
 }
 
-const COLUMNS: &str =
-    "id, name, group_name, host, port, username, auth_type, key_path, jump_id, last_connected_at,
-     EXISTS(SELECT 1 FROM session_secrets WHERE session_id = sessions.id)";
+/// 계정을 쓰는 세션은 사용자 이름·인증 방식·키를 계정에서 가져온다.
+const COLUMNS: &str = "s.id, s.name, s.group_name, s.host, s.port,
+     COALESCE(c.username, s.username), COALESCE(c.auth_type, s.auth_type),
+     CASE WHEN c.id IS NULL THEN s.key_path ELSE c.key_path END,
+     s.jump_id, s.last_connected_at,
+     CASE WHEN c.id IS NULL
+          THEN EXISTS(SELECT 1 FROM session_secrets WHERE session_id = s.id)
+          ELSE EXISTS(SELECT 1 FROM credential_secrets WHERE credential_id = c.id) END,
+     s.credential_id";
+
+const FROM: &str = "sessions s LEFT JOIN credentials c ON c.id = s.credential_id";
 
 fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
     Ok(SavedSession {
@@ -71,6 +84,7 @@ fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
         jump_id: row.get(8)?,
         last_connected_at: row.get(9)?,
         has_secret: row.get(10)?,
+        credential_id: row.get(11)?,
     })
 }
 
@@ -90,8 +104,8 @@ impl Store {
     pub fn list_sessions(&self) -> anyhow::Result<Vec<SavedSession>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM sessions
-             ORDER BY group_name IS NOT NULL, group_name COLLATE NOCASE, name COLLATE NOCASE"
+            "SELECT {COLUMNS} FROM {FROM}
+             ORDER BY s.group_name IS NOT NULL, s.group_name COLLATE NOCASE, s.name COLLATE NOCASE"
         ))?;
         let rows = stmt.query_map([], from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -103,7 +117,7 @@ impl Store {
         let conn = self.conn.lock().unwrap();
         let session = conn
             .query_row(
-                &format!("SELECT {COLUMNS} FROM sessions WHERE id = ?1"),
+                &format!("SELECT {COLUMNS} FROM {FROM} WHERE s.id = ?1"),
                 [id],
                 from_row,
             )
@@ -113,6 +127,17 @@ impl Store {
 
     /// 새 세션이면 ID를 붙여 추가하고, 있으면 고친다. 저장된 결과를 반환한다.
     pub fn save_session(&self, mut s: SavedSession) -> anyhow::Result<SavedSession> {
+        s.credential_id = non_empty(s.credential_id);
+        // 계정을 쓰면 사용자 이름·인증 방식·키는 계정의 값으로 맞춰 둔다.
+        // 나중에 계정을 지우거나 연결을 끊어도 그 값으로 계속 접속할 수 있다.
+        if let Some(id) = &s.credential_id {
+            let (username, auth_type, key_path) = self
+                .credential_auth(id)?
+                .context("고른 계정이 없습니다. 계정 목록을 새로 고친 뒤 다시 고르세요.")?;
+            s.username = username;
+            s.auth_type = auth_type;
+            s.key_path = key_path;
+        }
         s.name = s.name.trim().to_string();
         s.host = s.host.trim().to_string();
         s.username = s.username.trim().to_string();
@@ -153,18 +178,20 @@ impl Store {
             }
         }
         // 인증 방식이나 키가 바뀌면 저장된 비밀번호·패스프레이즈는 더 이상 맞지 않는다.
+        // 계정을 쓰거나 계정을 바꾸면 세션에 따로 저장해 둔 값도 쓰지 않으므로 지운다.
         tx.execute(
             "DELETE FROM session_secrets WHERE session_id = ?1 AND EXISTS(
-                SELECT 1 FROM sessions WHERE id = ?1 AND (auth_type <> ?2 OR key_path IS NOT ?3))",
-            params![s.id, s.auth_type.as_str(), s.key_path],
+                SELECT 1 FROM sessions WHERE id = ?1
+                AND (auth_type <> ?2 OR key_path IS NOT ?3 OR ?4 IS NOT NULL OR credential_id IS NOT NULL))",
+            params![s.id, s.auth_type.as_str(), s.key_path, s.credential_id],
         )?;
         tx.execute(
-            "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at, credential_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name, group_name = excluded.group_name, host = excluded.host,
                 port = excluded.port, username = excluded.username, auth_type = excluded.auth_type,
-                key_path = excluded.key_path, jump_id = excluded.jump_id",
+                key_path = excluded.key_path, jump_id = excluded.jump_id, credential_id = excluded.credential_id",
             params![
                 s.id,
                 s.name,
@@ -176,10 +203,11 @@ impl Store {
                 s.key_path,
                 s.jump_id,
                 now_ms(),
+                s.credential_id,
             ],
         )?;
         let saved = tx.query_row(
-            &format!("SELECT {COLUMNS} FROM sessions WHERE id = ?1"),
+            &format!("SELECT {COLUMNS} FROM {FROM} WHERE s.id = ?1"),
             [&s.id],
             from_row,
         )?;
@@ -221,6 +249,7 @@ mod tests {
             jump_id: None,
             last_connected_at: None,
             has_secret: false,
+            credential_id: None,
         }
     }
 

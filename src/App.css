@@ -2372,6 +2372,35 @@ code {
   width: auto;
 }
 
+/* ---- 계정 관리 ---- */
+.credential-group + .credential-group {
+  margin-top: 14px;
+}
+
+.credential-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.credential-sessions {
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.credential-sessions .checkbox {
+  gap: 6px;
+  padding: 2px 0;
+}
+
 /* ---- 왼쪽 끝 막대: 왼쪽 패널·자주 쓰는 명령어 열기 ---- */
 .side-rail {
   display: flex;

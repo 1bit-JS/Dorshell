@@ -3,6 +3,7 @@
 //! 비밀번호·패스프레이즈는 사용자가 원할 때만 마스터 비밀번호로 암호화해 저장한다 ([`vault`]).
 
 mod commands;
+mod credentials;
 mod keys;
 mod os_protect;
 mod sessions;
@@ -16,6 +17,7 @@ use rusqlite::Connection;
 use zeroize::Zeroizing;
 
 pub use commands::{CommandStat, ExcludeRules};
+pub use credentials::Credential;
 pub use keys::{KeyDeployment, KeyRecord};
 pub use sessions::SavedSession;
 pub use vault::VaultStatus;
@@ -101,6 +103,21 @@ cd -
 # *는 아무 글자(없어도 됨), ?는 한 글자. !로 시작하면 위 규칙의 예외.
 # 예) cd *   → cd로 시작하는 모든 이동
 ', '');",
+    // 8: 계정 (사용자 이름 + 비밀번호 또는 키). 여러 세션이 같은 계정을 쓰면 비밀번호를 한 곳에서 바꾼다.
+    "CREATE TABLE credentials (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        username   TEXT NOT NULL,
+        auth_type  TEXT NOT NULL,
+        key_path   TEXT,
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE credential_secrets (
+        credential_id TEXT PRIMARY KEY REFERENCES credentials(id) ON DELETE CASCADE,
+        nonce         BLOB NOT NULL,
+        ciphertext    BLOB NOT NULL
+    );
+    ALTER TABLE sessions ADD COLUMN credential_id TEXT REFERENCES credentials(id) ON DELETE SET NULL;",
 ];
 
 pub struct Store {

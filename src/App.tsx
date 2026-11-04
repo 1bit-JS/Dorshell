@@ -13,7 +13,20 @@ import {
   ShieldIcon,
   SidebarIcon,
   TileIcon,
+  UserIcon,
 } from "./components/common/icons";
+import { CredentialManager } from "./components/credentials/CredentialManager";
+import type { CredentialFormResult } from "./components/credentials/CredentialEditor";
+import {
+  type Credential,
+  credentialFromSession,
+  deleteCredential,
+  getCredentialSecret,
+  listCredentials,
+  saveCredential,
+  setCredentialSecret,
+  setCredentialSessions,
+} from "./lib/credentials";
 import { type Rect as ScreenRect, fitWindow, windowsLayout } from "./lib/windowPlacement";
 import { CommandSheet } from "./components/commands/CommandSheet";
 import { type FilePaneInfo, FilePanel } from "./components/files/FilePanel";
@@ -265,6 +278,9 @@ function App() {
   const [pending, setPending] = useState<PendingSecrets | null>(null);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [keyManager, setKeyManager] = useState(false);
+  /** 계정 관리 창. */
+  const [credentialManager, setCredentialManager] = useState(false);
+  const [credentials, setCredentials] = useState<Credential[]>([]);
   const [hostKeyManager, setHostKeyManager] = useState(false);
   /** 자주 쓰는 명령어가 새로 기록되면 늘어난다 (시트가 목록을 다시 읽는다). */
   const [commandsVersion, setCommandsVersion] = useState(0);
@@ -288,9 +304,13 @@ function App() {
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [vaultPrompt, setVaultPrompt] = useState<VaultPrompt | null>(null);
 
+  // 세션과 계정은 서로 걸려 있어(계정을 쓰는 세션) 함께 읽는다.
   const reload = useCallback(() => {
     listSessions()
       .then(setSessions)
+      .catch((e) => setError(String(e)));
+    listCredentials()
+      .then(setCredentials)
       .catch((e) => setError(String(e)));
   }, []);
   useEffect(reload, [reload]);
@@ -391,7 +411,10 @@ function App() {
     ).filter((pair): pair is readonly ["target" | "jump", SavedSession] => !!pair[1]?.hasSecret);
     if (withSaved.length === 0) return known;
     if (!(await requestUnlock(reason))) return null;
-    for (const [role, s] of withSaved) known[role] = await getSessionSecret(s.id);
+    // 저장된 세션은 세션 ID로 꺼낸다 (계정을 쓰면 계정 값이 온다). 빠른 접속에서 계정을 골랐으면 계정에서 꺼낸다.
+    for (const [role, s] of withSaved) {
+      known[role] = s.id ? await getSessionSecret(s.id) : s.credentialId ? await getCredentialSecret(s.credentialId) : null;
+    }
     return known;
   }
 
@@ -1662,16 +1685,55 @@ function App() {
     return result;
   }
 
-  /** 배포한 키로 세션 인증 방식을 바꾼다. 저장된 비밀번호는 인증 방식이 바뀌면서 지워진다. */
+  /**
+   * 배포한 키로 세션 인증 방식을 바꾼다. 저장된 비밀번호는 인증 방식이 바뀌면서 지워진다.
+   * 계정을 쓰던 세션이면 이 세션만 계정에서 떼어 낸다 (같은 계정의 다른 서버에는 키가 없을 수 있다).
+   */
   async function switchSessionToKey(session: SavedSession, key: KeyInfo) {
-    await saveSession({ ...session, authType: "key", keyPath: key.path });
+    await saveSession({ ...session, credentialId: null, authType: "key", keyPath: key.path });
     reload();
   }
 
   /** 서버에서 키를 지운 뒤, 그 키로 접속하던 세션을 비밀번호 접속으로 되돌린다. */
   async function switchSessionToPassword(session: SavedSession) {
-    await saveSession({ ...session, authType: "password", keyPath: null });
+    await saveSession({ ...session, credentialId: null, authType: "password", keyPath: null });
     reload();
+  }
+
+  /** 계정 만들기·고치기. 비밀번호를 저장하려면 저장소 잠금을 풀어야 한다. */
+  async function persistCredential({ credential, secret, sessionIds }: CredentialFormResult) {
+    if (secret.kind === "set" && !(await requestUnlock("비밀번호를 저장하려면 비밀번호 저장소 잠금을 해제하세요."))) {
+      throw "비밀번호 저장소 잠금을 해제해야 비밀번호를 저장할 수 있습니다.";
+    }
+    let saved = await saveCredential(credential);
+    try {
+      if (secret.kind === "set") await setCredentialSecret(saved.id, secret.value);
+      else if (secret.kind === "clear" && saved.hasSecret) await setCredentialSecret(saved.id, null);
+      if (sessionIds) saved = await setCredentialSessions(saved.id, sessionIds);
+    } finally {
+      reload();
+    }
+    return { ...saved, hasSecret: secret.kind === "set" || (secret.kind === "keep" && saved.hasSecret) };
+  }
+
+  /** 세션의 사용자 이름·비밀번호로 계정을 만든다. 저장된 비밀번호를 옮기려면 잠금을 풀어야 한다. */
+  async function importCredential(session: SavedSession, name: string) {
+    if (session.hasSecret && !(await requestUnlock("저장된 비밀번호를 계정으로 옮기려면 잠금을 해제하세요."))) {
+      throw "비밀번호 저장소 잠금을 해제해야 저장된 비밀번호를 옮길 수 있습니다.";
+    }
+    try {
+      await credentialFromSession(session.id, name);
+    } finally {
+      reload();
+    }
+  }
+
+  async function removeCredential(credential: Credential) {
+    try {
+      await deleteCredential(credential.id);
+    } finally {
+      reload();
+    }
   }
 
   /** 세션을 저장한다. 비밀번호를 저장하려면 저장소 잠금을 풀어야 한다. */
@@ -1691,7 +1753,9 @@ function App() {
     const connect = (s: SavedSession) => (paneId ? retargetPane(paneId, s, entered) : connectTo(s, entered));
     if (action === "connect") {
       setForm(null);
-      await connect({ ...session, id: "", hasSecret: false });
+      // 빠른 접속에서 계정을 골랐으면 계정에 저장된 비밀번호를 쓴다.
+      const credential = session.credentialId ? credentials.find((c) => c.id === session.credentialId) : undefined;
+      await connect({ ...session, id: "", hasSecret: !!credential?.hasSecret });
       return;
     }
     const saved = await persistSession(session, secret);
@@ -1759,6 +1823,11 @@ function App() {
             <KeyIcon />
             SSH 키 관리
             {keys.length > 0 && <span className="session-group-count">{keys.length}</span>}
+          </button>
+          <button type="button" className="sidebar-tool-button" onClick={() => setCredentialManager(true)}>
+            <UserIcon />
+            계정 관리
+            {credentials.length > 0 && <span className="session-group-count">{credentials.length}</span>}
           </button>
           <button type="button" className="sidebar-tool-button" onClick={() => setHostKeyManager(true)}>
             <ShieldIcon />
@@ -2033,6 +2102,17 @@ function App() {
           onClose={() => setKeyManager(false)}
         />
       )}
+      {credentialManager && (
+        <CredentialManager
+          credentials={credentials}
+          sessions={sessions}
+          keys={keys}
+          onSave={persistCredential}
+          onDelete={removeCredential}
+          onImport={importCredential}
+          onClose={() => setCredentialManager(false)}
+        />
+      )}
       {hostKeyManager && <KnownHostsManager sessions={sessions} onClose={() => setHostKeyManager(false)} />}
       {form && (
         <SessionEditor
@@ -2040,6 +2120,8 @@ function App() {
           initial={form.initial}
           sessions={sessions}
           keys={keys}
+          credentials={credentials}
+          onCreateCredential={persistCredential}
           onSubmit={submitSessionForm}
           onClose={() => setForm(null)}
           reconnect={!!form.paneId}

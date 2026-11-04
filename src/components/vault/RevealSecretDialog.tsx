@@ -1,11 +1,12 @@
 import { type FormEvent, useEffect, useState } from "react";
 
-import { revealSessionSecret } from "../../lib/vault";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
 
 interface Props {
-  sessionId: string;
+  /** 마스터 비밀번호를 확인하고 저장된 값을 꺼낸다 (`revealSessionSecret` 또는 `revealCredentialSecret`). */
+  reveal: (password: string) => Promise<string | null>;
+  /** 어디에 저장된 값인지 (세션·계정 이름). */
   sessionName: string;
   /** 비밀번호 / 패스프레이즈 */
   label: string;
@@ -19,7 +20,7 @@ const SHOW_SECONDS = 30;
  * 저장된 비밀번호를 한 번 보여 준다. 저장소 잠금이 풀려 있어도 마스터 비밀번호를 다시 묻는다.
  * 값은 이 창이 열려 있는 동안만 메모리에 있고, 30초가 지나거나 창을 닫으면 지운다.
  */
-export function RevealSecretDialog({ sessionId, sessionName, label, onClose }: Props) {
+export function RevealSecretDialog({ reveal, sessionName, label, onClose }: Props) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +51,7 @@ export function RevealSecretDialog({ sessionId, sessionName, label, onClose }: P
     setBusy(true);
     setError(null);
     try {
-      const value = await revealSessionSecret(sessionId, password);
+      const value = await reveal(password);
       setPassword("");
       if (value === null) setError(`저장된 ${label}가 없습니다.`);
       else {
