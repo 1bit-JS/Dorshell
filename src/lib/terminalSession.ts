@@ -6,6 +6,7 @@ import { Terminal } from "@xterm/xterm";
 
 import { withHostKeyCheck } from "./hostKeys";
 import { LogHighlighter } from "./logHighlight";
+import { confirmPaste, pasteMayRun, sanitizePaste } from "./pasteGuard";
 import { type TerminalSettings, onTerminalSettings, terminalSettings } from "./terminalSettings";
 import { type ConnectParams, sshConnect, sshDisconnect, sshRedirect, sshResize, sshWrite } from "./ssh";
 
@@ -159,7 +160,19 @@ export class TerminalSession {
   async pasteClipboard() {
     // WebView의 navigator.clipboard는 읽을 때마다 권한 창을 띄워서 Tauri 플러그인으로 읽는다.
     const text = await readClipboard().catch(() => "");
-    if (text) this.term.paste(text);
+    await this.pasteGuarded(text);
+  }
+
+  /** 제어 문자를 지우고, 줄바꿈이 바로 실행될 수 있으면 물어본 뒤에 붙여 넣는다. */
+  async pasteGuarded(raw: string) {
+    const text = sanitizePaste(raw);
+    if (!text) return this.term.focus();
+    const broadcast = this.onInput !== null;
+    if (pasteMayRun(text, this.term.modes.bracketedPasteMode, broadcast) && !(await confirmPaste({ text, broadcast }))) {
+      return this.term.focus();
+    }
+    if (this.disposed) return;
+    this.term.paste(text);
     this.term.focus();
   }
 
