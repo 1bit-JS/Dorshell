@@ -348,7 +348,7 @@ pub fn make_root(dir: &Path, seed: bool) -> PathBuf {
         std::fs::create_dir_all(docs.join("notes")).unwrap();
         std::fs::write(
             docs.join("readme.txt"),
-            "Shellfin 개발용 SFTP 서버입니다.\n",
+            "Dorshell 개발용 SFTP 서버입니다.\n",
         )
         .unwrap();
         std::fs::write(docs.join("notes").join("todo.md"), "- 파일 전송 확인\n").unwrap();
