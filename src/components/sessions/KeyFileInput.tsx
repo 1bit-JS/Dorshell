@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 
 import type { KeyInfo } from "../../lib/keys";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   value: string;
@@ -17,10 +18,10 @@ export function KeyFileInput({ value, onChange, keys = [] }: Props) {
 
   async function pick() {
     const path = await open({
-      title: "개인키 파일 선택",
+      title: tr("개인키 파일 선택"),
       filters: [
-        { name: "개인키", extensions: ["pem", "key", "ppk"] },
-        { name: "모든 파일", extensions: ["*"] },
+        { name: tr("개인키"), extensions: ["pem", "key", "ppk"] },
+        { name: tr("모든 파일"), extensions: ["*"] },
       ],
     });
     if (typeof path === "string") onChange(path);
@@ -28,22 +29,22 @@ export function KeyFileInput({ value, onChange, keys = [] }: Props) {
 
   return (
     <div className="field">
-      개인키
+      {tr("개인키")}
       <div className="file-picker">
         <div className="key-select">
           <input
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onBlur={() => setListOpen(false)}
-            placeholder={keys.length > 0 ? "목록에서 고르거나 파일을 찾으세요" : "C:\\keys\\server.pem"}
+            placeholder={keys.length > 0 ? tr("목록에서 고르거나 파일을 찾으세요") : "C:\\keys\\server.pem"}
             title={value}
           />
           {keys.length > 0 && (
             <button
               type="button"
               className="combobox-toggle"
-              aria-label="등록된 키 목록"
-              title="등록된 키 목록"
+              aria-label={tr("등록된 키 목록")}
+              title={tr("등록된 키 목록")}
               onMouseDown={(e) => {
                 e.preventDefault();
                 setListOpen((o) => !o);
@@ -74,7 +75,7 @@ export function KeyFileInput({ value, onChange, keys = [] }: Props) {
                   <span className="key-option-name">{k.name}</span>
                   <span className="hint">
                     {k.algorithm}
-                    {k.encrypted ? " · 패스프레이즈" : ""}
+                    {k.encrypted ? tr(" · 패스프레이즈") : ""}
                   </span>
                 </li>
               ))}
@@ -82,12 +83,12 @@ export function KeyFileInput({ value, onChange, keys = [] }: Props) {
           )}
         </div>
         <button type="button" onClick={pick}>
-          찾기
+          {tr("찾기")}
         </button>
       </div>
       {selected && (
         <span className="hint">
-          등록된 키: {selected.name} ({selected.algorithm})
+          {tr("등록된 키: {{name}} ({{algorithm}})", { name: selected.name, algorithm: selected.algorithm })}
         </span>
       )}
     </div>

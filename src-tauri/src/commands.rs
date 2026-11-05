@@ -322,19 +322,17 @@ fn script_outcome(output: &ScriptOutput, yes: &str, no: &str, what: &str) -> any
     if output.stdout.contains(no) {
         return Ok(false);
     }
+    let no_output = tr!("출력 없음");
     let detail = [output.stderr.trim(), output.stdout.trim()]
         .into_iter()
         .find(|s| !s.is_empty())
-        .unwrap_or("출력 없음");
-    anyhow::bail!(
-        "서버에서 {what} 못했습니다 (종료 코드 {}): {detail}",
-        output.exit_status.map_or("없음".into(), |c| c.to_string())
-    )
+        .unwrap_or(&no_output);
+    anyhow::bail!(tr!("서버에서 {{what}} 못했습니다 (종료 코드 {{code}}): {{detail}}", what = what, code = output.exit_status.map_or(tr!("없음"), |c| c.to_string()), detail = detail))
 }
 
 fn stored_public_key(store: &Store, key_id: &str) -> anyhow::Result<PublicKey> {
     let record = store.get_key(key_id)?;
-    PublicKey::from_openssh(&record.public_key).context("저장된 공개키가 올바르지 않습니다")
+    PublicKey::from_openssh(&record.public_key).context(tr!("저장된 공개키가 올바르지 않습니다"))
 }
 
 /// 공개키를 서버의 `~/.ssh/authorized_keys`에 추가한다. `session_id`가 있으면 배포 기록을 남긴다.
@@ -356,7 +354,7 @@ pub async fn key_deploy(
             &output,
             keys::DEPLOY_ALREADY,
             keys::DEPLOY_ADDED,
-            "공개키를 추가하지",
+            &tr!("공개키를 추가하지"),
         )?;
         if let Some(session_id) = &session_id {
             store.record_deployment(&key_id, session_id)?;
@@ -392,7 +390,7 @@ pub async fn key_undeploy(
             &output,
             keys::UNDEPLOY_REMOVED,
             keys::UNDEPLOY_NOT_FOUND,
-            "공개키를 지우지",
+            &tr!("공개키를 지우지"),
         )?;
         if let Some(session_id) = &session_id {
             store.remove_deployment(&key_id, session_id)?;
@@ -439,7 +437,7 @@ pub fn known_hosts_trust(
 ) -> CmdResult<()> {
     let trust = || -> anyhow::Result<()> {
         let key =
-            PublicKey::from_openssh(&public_key).context("공개키 형식이 올바르지 않습니다")?;
+            PublicKey::from_openssh(&public_key).context(tr!("공개키 형식이 올바르지 않습니다"))?;
         known_hosts::trust(&ssh.known_hosts().app, &host, port, &key)
     };
     trust().map_err(to_message)

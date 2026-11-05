@@ -11,6 +11,7 @@ import { revealSessionSecret } from "../../lib/vault";
 import { RevealSecretDialog } from "../vault/RevealSecretDialog";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
+import { tr, trRich } from "../../lib/i18n";
 
 export const emptySession: SavedSession = {
   id: "",
@@ -116,7 +117,7 @@ export function SessionEditor({
     !draft.credentialId &&
     draft.authType === initial.authType &&
     (draft.keyPath ?? null) === (initial.keyPath ?? null);
-  const secretLabel = draft.authType === "password" ? "비밀번호" : "패스프레이즈";
+  const secretLabel = draft.authType === "password" ? tr("비밀번호") : tr("패스프레이즈");
   // 빠른 접속에서는 저장하지 않더라도 접속에 써야 하므로 입력란을 막지 않는다.
   const secretEditable = quick || storeSecret;
 
@@ -162,7 +163,7 @@ export function SessionEditor({
     submit(quick ? (saveAsSession ? "saveAndConnect" : "connect") : reconnect ? "saveAndConnect" : "save");
   }
 
-  const title = reconnect ? "연결 정보 수정" : quick ? "빠른 접속" : initial.id ? "세션 편집" : "새 세션";
+  const title = reconnect ? tr("연결 정보 수정") : quick ? tr("빠른 접속") : initial.id ? tr("세션 편집") : tr("새 세션");
 
   return (
     <Modal title={title} onClose={onClose}>
@@ -171,34 +172,34 @@ export function SessionEditor({
           <div className="save-as-session">
             <label className="checkbox">
               <input type="checkbox" checked={saveAsSession} onChange={(e) => setSaveAsSession(e.target.checked)} />
-              세션으로 저장 (저장된 세션 목록에 추가)
+              {tr("세션으로 저장 (저장된 세션 목록에 추가)")}
             </label>
           </div>
         )}
         {saveAsSession && (
           <>
-            <Field label="이름">
+            <Field label={tr("이름")}>
               <input
                 value={draft.name}
                 onChange={(e) => set({ name: e.target.value })}
-                placeholder={draft.host ? sessionAddress({ ...draft, port: portNumber || 22 }) : "비워 두면 사용자@호스트"}
+                placeholder={draft.host ? sessionAddress({ ...draft, port: portNumber || 22 }) : tr("비워 두면 사용자@호스트")}
                 autoFocus={!quick}
               />
             </Field>
-            <Field label="그룹">
+            <Field label={tr("그룹")}>
               <Combobox
                 value={draft.group ?? ""}
                 onChange={(group) => set({ group })}
                 options={groups}
-                placeholder="그룹 없음"
-                emptyLabel="그룹 없음"
-                newLabel={(g) => `새 그룹 "${g}"`}
+                placeholder={tr("그룹 없음")}
+                emptyLabel={tr("그룹 없음")}
+                newLabel={(g) => tr("새 그룹 \"{{g}}\"", { g })}
               />
             </Field>
           </>
         )}
         <div className="field-row">
-          <Field label="호스트" className="grow">
+          <Field label={tr("호스트")} className="grow">
             <input
               value={draft.host}
               onChange={(e) => set({ host: e.target.value })}
@@ -206,11 +207,11 @@ export function SessionEditor({
               autoFocus={quick}
             />
           </Field>
-          <Field label="포트" className="port">
+          <Field label={tr("포트")} className="port">
             <input value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
           </Field>
         </div>
-        <Field label="계정">
+        <Field label={tr("계정")}>
           <select
             value={draft.credentialId ?? ""}
             onChange={(e) => {
@@ -219,7 +220,7 @@ export function SessionEditor({
               else chooseCredential(credentials.find((c) => c.id === value) ?? null);
             }}
           >
-            <option value="">직접 입력</option>
+            <option value="">{tr("직접 입력")}</option>
             {groupByUsername(credentials).map(([username, list]) => (
               <optgroup key={username} label={username}>
                 {list.map((c) => (
@@ -232,19 +233,22 @@ export function SessionEditor({
             {justCreated && !credentials.some((c) => c.id === justCreated.id) && (
               <option value={justCreated.id}>{credentialLabel(justCreated)}</option>
             )}
-            <option value={NEW_CREDENTIAL}>+ 새 계정 만들기…</option>
+            <option value={NEW_CREDENTIAL}>{tr("+ 새 계정 만들기…")}</option>
           </select>
           {credential && (
             <span className="hint">
-              사용자 <strong>{credential.username}</strong> · {credential.authType === "password" ? "비밀번호" : "개인키"}{" "}
-              {credential.hasSecret ? "저장됨" : "(접속할 때 묻습니다)"} · 바꾸려면 계정 관리에서 고칩니다.
+              {trRich("사용자 <b>{{username}}</b> · {{auth}} {{saved}} · 바꾸려면 계정 관리에서 고칩니다.", {
+                username: credential.username,
+                auth: credential.authType === "password" ? tr("비밀번호") : tr("개인키"),
+                saved: credential.hasSecret ? tr("저장됨") : tr("(접속할 때 묻습니다)"),
+              })}
             </span>
           )}
         </Field>
 
         {!credential && (
           <>
-            <Field label="사용자">
+            <Field label={tr("사용자")}>
               <input value={draft.username} onChange={(e) => set({ username: e.target.value })} placeholder="ec2-user" />
             </Field>
 
@@ -252,7 +256,7 @@ export function SessionEditor({
             {draft.authType === "key" && (
               <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} keys={keys} />
             )}
-            <Field label={draft.authType === "password" ? "비밀번호" : "패스프레이즈 (있는 경우)"}>
+            <Field label={draft.authType === "password" ? tr("비밀번호") : tr("패스프레이즈 (있는 경우)")}>
               <input
                 type="password"
                 value={secretEditable ? secret : ""}
@@ -260,56 +264,56 @@ export function SessionEditor({
                 disabled={!secretEditable}
                 placeholder={
                   !secretEditable
-                    ? "접속할 때마다 묻습니다"
+                    ? tr("접속할 때마다 묻습니다")
                     : hasExistingSecret
-                      ? "저장됨 · 바꾸려면 새로 입력"
-                      : "비워 두면 접속할 때 묻습니다"
+                      ? tr("저장됨 · 바꾸려면 새로 입력")
+                      : tr("비워 두면 접속할 때 묻습니다")
                 }
               />
               {hasExistingSecret && storeSecret && (
                 <button type="button" className="text-button reveal-link" onClick={() => setRevealing(true)}>
-                  저장된 {secretLabel} 보기
+                  {tr("저장된 {{secretLabel}} 보기", { secretLabel })}
                 </button>
               )}
             </Field>
             {saveAsSession && (
               <label className="checkbox">
                 <input type="checkbox" checked={storeSecret} onChange={(e) => setStoreSecret(e.target.checked)} />
-                {secretLabel} 저장 (마스터 비밀번호로 암호화)
+                {tr("{{secretLabel}} 저장 (마스터 비밀번호로 암호화)", { secretLabel })}
               </label>
             )}
-            {!storeSecret && hasExistingSecret && <p className="hint">저장된 {secretLabel}는 삭제됩니다.</p>}
+            {!storeSecret && hasExistingSecret && <p className="hint">{tr("저장된 {{secretLabel}}는 삭제됩니다.", { secretLabel })}</p>}
           </>
         )}
 
-        <Field label="점프 서버">
+        <Field label={tr("점프 서버")}>
           <select value={draft.jumpId ?? ""} onChange={(e) => set({ jumpId: e.target.value || null })}>
-            <option value="">사용 안 함</option>
+            <option value="">{tr("사용 안 함")}</option>
             {jumpCandidates.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} ({sessionAddress(s)})
               </option>
             ))}
           </select>
-          {jumpCandidates.length === 0 && <span className="hint">점프 서버는 저장된 세션 중에서 고릅니다.</span>}
+          {jumpCandidates.length === 0 && <span className="hint">{tr("점프 서버는 저장된 세션 중에서 고릅니다.")}</span>}
         </Field>
 
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {tr("취소")}
           </button>
           {quick ? (
             <button type="submit" disabled={!valid || busy}>
-              {reconnect ? (saveAsSession ? "저장 후 다시 연결" : "다시 연결") : saveAsSession ? "저장 후 접속" : "접속"}
+              {reconnect ? (saveAsSession ? tr("저장 후 다시 연결") : tr("다시 연결")) : saveAsSession ? tr("저장 후 접속") : tr("접속")}
             </button>
           ) : (
             <>
               <button type="button" className="secondary" disabled={!valid || busy} onClick={() => submit("save")}>
-                저장
+                {tr("저장")}
               </button>
               <button type="button" disabled={!valid || busy} onClick={() => submit("saveAndConnect")}>
-                {reconnect ? "저장 후 다시 연결" : "저장 후 접속"}
+                {reconnect ? tr("저장 후 다시 연결") : tr("저장 후 접속")}
               </button>
             </>
           )}

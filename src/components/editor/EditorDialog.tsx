@@ -3,6 +3,7 @@ import { Component, type ReactNode, Suspense, lazy, useEffect, useRef, useState 
 import { type TextFile, dirName, formatMode, formatSize, joinPath, readText, writeText } from "../../lib/files";
 import { isComposing } from "../../lib/ime";
 import { Modal } from "../common/Modal";
+import { tr } from "../../lib/i18n";
 
 // 편집기 코드(CodeMirror)는 처음 열 때 불러온다.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -33,7 +34,7 @@ class LoadBoundary extends Component<{ children: ReactNode }, { error: string | 
   }
   render() {
     if (this.state.error) {
-      return <div className="editor-message error">편집기를 불러오지 못했습니다. 창을 닫고 다시 열어 보세요. ({this.state.error})</div>;
+      return <div className="editor-message error">{tr("편집기를 불러오지 못했습니다. 창을 닫고 다시 열어 보세요. ({{error}})", { error: this.state.error })}</div>;
     }
     return this.props.children;
   }
@@ -97,7 +98,7 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
   async function save(force: "overwrite" | null = null) {
     if (!file || saving) return;
     if (isNew && nameInvalid) {
-      setError("파일 이름을 입력하세요.");
+      setError(tr("파일 이름을 입력하세요."));
       nameRef.current?.focus();
       return;
     }
@@ -119,7 +120,7 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
       }
       setFile({ ...file, modified: result.modified, size: result.size, permissions: mode() ?? file.permissions });
       setDirty(false);
-      setNotice(`저장했습니다 · ${formatSize(result.size)}`);
+      setNotice(tr("저장했습니다 · {{size}}", { size: formatSize(result.size) }));
       setTimeout(() => setNotice(null), 2500);
       if (isNew) {
         // 한 번 저장한 새 파일은 이제 열린 파일처럼 다룬다 (다시 저장하면 덮어쓴다).
@@ -139,7 +140,7 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
   }
 
   const savedOnce = isNew && path !== "";
-  const title = isNew && !savedOnce ? "새 파일" : `편집 · ${name}`;
+  const title = isNew && !savedOnce ? tr("새 파일") : tr("편집 · {{name}}", { name });
   const perms = file?.permissions ?? null;
 
   return (
@@ -161,7 +162,7 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
                 className="mono"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="파일 이름 (예: deploy.sh)"
+                placeholder={tr("파일 이름 (예: deploy.sh)")}
                 spellCheck={false}
                 autoFocus
                 onKeyDown={(e) => {
@@ -180,7 +181,7 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
             </span>
           )}
           <span className="editor-options">
-            <label className="checkbox" title="저장할 때 chmod로 실행 권한(x)을 줍니다">
+            <label className="checkbox" title={tr("저장할 때 chmod로 실행 권한(x)을 줍니다")}>
               <input
                 type="checkbox"
                 checked={exec}
@@ -189,7 +190,7 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
                   setExecTouched(true);
                 }}
               />
-              실행 권한
+              {tr("실행 권한")}
             </label>
             <select
               value={crlf ? "crlf" : "lf"}
@@ -197,9 +198,9 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
                 setCrlf(e.target.value === "crlf");
                 setDirty(true);
               }}
-              title="저장할 때 줄바꿈 형식. 리눅스 스크립트는 LF여야 합니다."
+              title={tr("저장할 때 줄바꿈 형식. 리눅스 스크립트는 LF여야 합니다.")}
             >
-              <option value="lf">LF (리눅스)</option>
+              <option value="lf">{tr("LF (리눅스)")}</option>
               <option value="crlf">CRLF (Windows)</option>
             </select>
             <span className="hint">UTF-8{file?.bom ? " BOM" : ""}</span>
@@ -211,10 +212,10 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
           {loadError ? (
             <div className="editor-message error">{loadError}</div>
           ) : !file ? (
-            <div className="editor-message">불러오는 중...</div>
+            <div className="editor-message">{tr("불러오는 중...")}</div>
           ) : (
             <LoadBoundary>
-              <Suspense fallback={<div className="editor-message">편집기를 불러오는 중...</div>}>
+              <Suspense fallback={<div className="editor-message">{tr("편집기를 불러오는 중...")}</div>}>
                 <CodeEditor
                   initial={file.content}
                   fileName={name}
@@ -233,21 +234,21 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
         {confirm && (
           <div className="editor-confirm">
             <span>
-              {confirm === "exists" && "같은 이름의 파일이 이미 있습니다. 덮어쓸까요?"}
-              {confirm === "changed" && "편집하는 동안 서버에서 이 파일이 바뀌었습니다. 내 내용으로 덮어쓸까요?"}
-              {confirm === "discard" && "저장하지 않은 내용이 있습니다. 닫을까요?"}
+              {confirm === "exists" && tr("같은 이름의 파일이 이미 있습니다. 덮어쓸까요?")}
+              {confirm === "changed" && tr("편집하는 동안 서버에서 이 파일이 바뀌었습니다. 내 내용으로 덮어쓸까요?")}
+              {confirm === "discard" && tr("저장하지 않은 내용이 있습니다. 닫을까요?")}
             </span>
             {confirm === "discard" ? (
               <button type="button" className="danger" onClick={onClose}>
-                저장하지 않고 닫기
+                {tr("저장하지 않고 닫기")}
               </button>
             ) : (
               <button type="button" className="danger" onClick={() => save("overwrite")}>
-                덮어쓰기
+                {tr("덮어쓰기")}
               </button>
             )}
             <button type="button" className="secondary" onClick={() => setConfirm(null)}>
-              취소
+              {tr("취소")}
             </button>
           </div>
         )}
@@ -256,14 +257,14 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
           <span className={error ? "error-text" : "hint"}>
             {error ??
               notice ??
-              (dirty ? "저장하지 않은 변경이 있습니다" : "Ctrl+S 저장 · Ctrl+F 찾기·바꾸기 · Ctrl+클릭 여러 곳 편집 · Tab 들여쓰기")}
+              (dirty ? tr("저장하지 않은 변경이 있습니다") : tr("Ctrl+S 저장 · Ctrl+F 찾기·바꾸기 · Ctrl+클릭 여러 곳 편집 · Tab 들여쓰기"))}
           </span>
           <div className="modal-buttons">
             <button type="button" className="secondary" onClick={close}>
-              닫기
+              {tr("닫기")}
             </button>
             <button type="button" onClick={() => save()} disabled={!file || saving || !!loadError}>
-              {saving ? "저장 중..." : "저장"}
+              {saving ? tr("저장 중...") : tr("저장")}
             </button>
           </div>
         </div>

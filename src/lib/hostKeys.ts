@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { tr } from "./i18n";
 
 /** Rust `HostKeyIssue`와 같은 모양. */
 export interface HostKeyIssue {
@@ -81,11 +82,11 @@ export async function withHostKeyCheck<T>(run: () => Promise<T>): Promise<T> {
       const issue = hostKeyIssueOf(error);
       if (!issue) throw error;
       const label = hostLabel(issue.host, issue.port);
-      if (attempt >= 4) throw `${label} 호스트 키를 확인할 수 없습니다.`;
+      if (attempt >= 4) throw tr("{{label}} 호스트 키를 확인할 수 없습니다.", { label });
       if (!(await confirm(issue))) {
         throw issue.kind === "changed"
-          ? `${label}의 호스트 키가 기록과 달라 접속을 중단했습니다. 지문: ${issue.fingerprint}`
-          : `${label} 호스트 키를 신뢰하지 않아 접속을 취소했습니다.`;
+          ? tr("{{label}}의 호스트 키가 기록과 달라 접속을 중단했습니다. 지문: {{fingerprint}}", { label, fingerprint: issue.fingerprint })
+          : tr("{{label}} 호스트 키를 신뢰하지 않아 접속을 취소했습니다.", { label });
       }
       // 같은 대화 상자를 기다린 다른 창도 기록하므로, 같은 키를 두 번 써도 줄은 하나만 남는다.
       await trustHostKey(issue);

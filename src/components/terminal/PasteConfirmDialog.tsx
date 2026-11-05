@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type PasteRequest, setPasteConfirmer } from "../../lib/pasteGuard";
 import { Modal } from "../common/Modal";
+import { tr } from "../../lib/i18n";
 
 /** 미리 보여 줄 최대 줄 수. */
 const PREVIEW_LINES = 12;
@@ -39,20 +40,20 @@ export function PasteConfirmDialog() {
   const preview = lines.slice(0, PREVIEW_LINES).join("\n");
 
   return (
-    <Modal title="붙여넣기 확인" onClose={() => finish(false)} wide>
+    <Modal title={tr("붙여넣기 확인")} onClose={() => finish(false)} wide>
       <div className="connect-form">
         <p className="hint">
-          {lines.length > 1 ? `${lines.length}줄을 붙여 넣습니다. 줄마다 명령으로 바로 실행될 수 있습니다.` : "끝에 줄바꿈이 있어 붙여 넣는 즉시 실행될 수 있습니다."}
-          {request.broadcast && " 동기 입력이 켜져 있어 다른 창에도 들어갑니다."}
+          {lines.length > 1 ? tr("{{count}}줄을 붙여 넣습니다. 줄마다 명령으로 바로 실행될 수 있습니다.", { count: lines.length }) : tr("끝에 줄바꿈이 있어 붙여 넣는 즉시 실행될 수 있습니다.")}
+          {request.broadcast && tr(" 동기 입력이 켜져 있어 다른 창에도 들어갑니다.")}
         </p>
         <pre className="paste-preview mono">{preview}</pre>
-        {lines.length > PREVIEW_LINES && <p className="hint">외 {lines.length - PREVIEW_LINES}줄</p>}
+        {lines.length > PREVIEW_LINES && <p className="hint">{tr("외 {{value}}줄", { value: lines.length - PREVIEW_LINES })}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={() => finish(false)} autoFocus>
-            취소
+            {tr("취소")}
           </button>
           <button type="button" onClick={() => finish(true)}>
-            붙여넣기
+            {tr("붙여넣기")}
           </button>
         </div>
       </div>

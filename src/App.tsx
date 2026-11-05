@@ -113,6 +113,7 @@ import {
   vaultStatus,
 } from "./lib/vault";
 import "./App.css";
+import { language, setLanguage, tr } from "./lib/i18n";
 
 /** 터미널 창 하나 = SSH 세션 하나. 접속 정보(비밀번호 포함)는 창이 열려 있는 동안 메모리에만 있다. */
 interface Pane {
@@ -443,7 +444,7 @@ function App() {
     const pane = panesRef.current[paneId];
     if (!pane) return;
     try {
-      const params = await freshParams(pane, "저장된 비밀번호로 다시 연결하려면 잠금을 해제하세요.");
+      const params = await freshParams(pane, tr("저장된 비밀번호로 다시 연결하려면 잠금을 해제하세요."));
       if (!params) return;
       pane.session.params = params;
     } catch (e) {
@@ -477,7 +478,7 @@ function App() {
     try {
       await Promise.all(list.map(([id, secret]) => setSessionSecret(id, secret)));
     } catch (e) {
-      setError(`비밀번호 저장 실패: ${e}`);
+      setError(tr("비밀번호 저장 실패: {{e}}", { e }));
     }
     reload();
   }
@@ -486,7 +487,7 @@ function App() {
   async function prepareSecretsToStore(list: SecretsToStore): Promise<SecretsToStore> {
     if (list.length === 0) return [];
     const ok = await requestUnlock(
-      "입력한 값을 저장하려면 비밀번호 저장소 잠금을 해제하세요. 취소하면 저장하지 않고 접속합니다.",
+      tr("입력한 값을 저장하려면 비밀번호 저장소 잠금을 해제하세요. 취소하면 저장하지 않고 접속합니다."),
     ).catch(() => false);
     return ok ? list : [];
   }
@@ -565,7 +566,7 @@ function App() {
     const pane = panes[paneId];
     if (!pane || tabsRef.current.find((t) => t.id === tabId)?.popout) return;
     try {
-      const params = await freshParams(pane, "저장된 비밀번호로 창을 하나 더 열려면 잠금을 해제하세요.");
+      const params = await freshParams(pane, tr("저장된 비밀번호로 창을 하나 더 열려면 잠금을 해제하세요."));
       if (!params) return;
       openPane(
         params,
@@ -824,7 +825,7 @@ function App() {
     const pane = panesRef.current[paneId];
     const connectionId = pane?.session.connectionId;
     if (!pane || !connectionId || pane.status.state !== "connected") {
-      setError("연결된 창만 앱 밖으로 띄울 수 있습니다.");
+      setError(tr("연결된 창만 앱 밖으로 띄울 수 있습니다."));
       return;
     }
     const existing = floatsRef.current.find((f) => f.paneId === paneId);
@@ -961,7 +962,7 @@ function App() {
         area,
       );
     } catch (e) {
-      setError(`띄운 창을 모으지 못했습니다: ${e}`);
+      setError(tr("띄운 창을 모으지 못했습니다: {{e}}", { e }));
     } finally {
       mergingPopouts.current = false;
     }
@@ -1010,7 +1011,7 @@ function App() {
       minHeight: 180,
     });
     void win.once("tauri://error", (e) => {
-      setError(`창을 띄우지 못했습니다: ${JSON.stringify(e.payload)}`);
+      setError(tr("창을 띄우지 못했습니다: {{value}}", { value: JSON.stringify(e.payload) }));
       onFail();
     });
     if (area) void win.once("tauri://created", () => void fitWindow(win, area).catch(() => {}));
@@ -1213,8 +1214,8 @@ function App() {
       status: p.status,
       // 저장된 비밀번호로 인증하다 실패했을 때만 안내한다.
       errorHint:
-        p.usedSavedSecret && p.status.state === "closed" && /인증 실패/.test(p.status.error ?? "")
-          ? "저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요."
+        p.usedSavedSecret && p.status.state === "closed" && /인증 실패|authentication failed/i.test(p.status.error ?? "") /* 백엔드 문구: 양쪽 언어 */
+          ? tr("저장된 비밀번호가 바뀌었다면 세션 편집에서 다시 입력하세요.")
           : undefined,
       broadcast,
     };
@@ -1329,7 +1330,7 @@ function App() {
     cleanupIntegration(connId).then(
       (removed) =>
         removed.length > 0 &&
-        setCleanupNotice(`${target.username}@${target.host}에 남아 있던 예전 셸 연동 파일을 지웠습니다: ${removed.join(", ")}`),
+        setCleanupNotice(tr("{{username}}@{{host}}에 남아 있던 예전 셸 연동 파일을 지웠습니다: {{value}}", { username: target.username, host: target.host, value: removed.join(", ") })),
       () => {},
     );
   }
@@ -1508,12 +1509,12 @@ function App() {
   ): Promise<PreparedConnect | null> {
     const jump = session.jumpId ? (sessions.find((s) => s.id === session.jumpId) ?? null) : null;
     if (jump?.jumpId) {
-      throw `점프 서버 "${jump.name}"에도 점프 서버가 설정되어 있습니다. 다단계 점프는 아직 지원하지 않습니다.`;
+      throw tr("점프 서버 \"{{name}}\"에도 점프 서버가 설정되어 있습니다. 다단계 점프는 아직 지원하지 않습니다.", { name: jump.name });
     }
     const known = (await loadSavedSecrets(
       entered ? { ...session, hasSecret: false } : session,
       jump,
-      "저장된 비밀번호로 접속하려면 잠금을 해제하세요. 취소하면 직접 입력합니다.",
+      tr("저장된 비밀번호로 접속하려면 잠금을 해제하세요. 취소하면 직접 입력합니다."),
     )) ?? { target: null, jump: null };
     if (entered) known.target = entered;
     const requests = await secretRequests(session, jump, known);
@@ -1550,7 +1551,7 @@ function App() {
       split && activeTab ? { tabId: activeTab.id, paneId: activeTab.activePaneId, dir: "row" } : null;
     const title = session.name || `${session.username}@${session.host}`;
     try {
-      const prepared = await prepareConnect(session, `${title} 접속`, entered);
+      const prepared = await prepareConnect(session, tr("{{title}} 접속", { title }), entered);
       if (!prepared) return;
       const { params, toStore, usedSavedSecret } = prepared;
       const savedId = session.id || null;
@@ -1575,7 +1576,7 @@ function App() {
     setError(null);
     const title = session.name || `${session.username}@${session.host}`;
     try {
-      const prepared = await prepareConnect(session, `${title} 접속`, entered);
+      const prepared = await prepareConnect(session, tr("{{title}} 접속", { title }), entered);
       if (!prepared) return;
       const { params, toStore, usedSavedSecret } = prepared;
       const savedId = session.id || null;
@@ -1620,14 +1621,14 @@ function App() {
     const pane = panes[paneId];
     if (pane && floats.some((f) => f.paneId === paneId)) {
       return [
-        { label: "원래 자리로", onSelect: () => returnFloat(paneId) },
-        { label: "새 탭으로", onSelect: () => paneToNewTab(paneId) },
-        { label: "앱 밖으로 띄우기", onSelect: () => popOut(paneId) },
+        { label: tr("원래 자리로"), onSelect: () => returnFloat(paneId) },
+        { label: tr("새 탭으로"), onSelect: () => paneToNewTab(paneId) },
+        { label: tr("앱 밖으로 띄우기"), onSelect: () => popOut(paneId) },
         null,
-        { label: "연결 정보 수정...", onSelect: () => editConnection(paneId) },
-        { label: "다시 연결", onSelect: () => reconnect(paneId) },
+        { label: tr("연결 정보 수정..."), onSelect: () => editConnection(paneId) },
+        { label: tr("다시 연결"), onSelect: () => reconnect(paneId) },
         null,
-        { label: "창 닫기", shortcut: "Ctrl+Shift+W", onSelect: () => closeFloat(paneId) },
+        { label: tr("창 닫기"), shortcut: "Ctrl+Shift+W", onSelect: () => closeFloat(paneId) },
       ];
     }
     const tab = tabs.find((t) => t.id === tabId);
@@ -1635,29 +1636,29 @@ function App() {
     const several = paneIds(tab.layout).length > 1;
     if (tab.popout) {
       return [
-        { label: "띄운 창 보기", onSelect: () => focusWindow(popoutTabLabel(tabId)) },
-        { label: "원래 자리로", onSelect: () => returnPopoutTab(tabId) },
+        { label: tr("띄운 창 보기"), onSelect: () => focusWindow(popoutTabLabel(tabId)) },
+        { label: tr("원래 자리로"), onSelect: () => returnPopoutTab(tabId) },
         null,
-        { label: "탭 닫기", onSelect: () => closeTab(tabId) },
+        { label: tr("탭 닫기"), onSelect: () => closeTab(tabId) },
       ];
     }
     return [
-      { label: "연결 정보 수정...", onSelect: () => editConnection(paneId) },
-      { label: "다시 연결", onSelect: () => reconnect(paneId) },
+      { label: tr("연결 정보 수정..."), onSelect: () => editConnection(paneId) },
+      { label: tr("다시 연결"), onSelect: () => reconnect(paneId) },
       null,
-      { label: "떠 있는 창으로 띄우기", onSelect: () => floatPane(paneId) },
-      { label: "앱 밖으로 띄우기", onSelect: () => popOut(paneId) },
-      ...(several ? [{ label: "탭 통째로 앱 밖으로 띄우기", onSelect: () => popOutTab(tabId) }] : []),
-      ...(several ? [{ label: "새 탭으로 분리", onSelect: () => paneToNewTab(paneId) }] : []),
+      { label: tr("떠 있는 창으로 띄우기"), onSelect: () => floatPane(paneId) },
+      { label: tr("앱 밖으로 띄우기"), onSelect: () => popOut(paneId) },
+      ...(several ? [{ label: tr("탭 통째로 앱 밖으로 띄우기"), onSelect: () => popOutTab(tabId) }] : []),
+      ...(several ? [{ label: tr("새 탭으로 분리"), onSelect: () => paneToNewTab(paneId) }] : []),
       null,
-      { label: "오른쪽으로 분할", shortcut: "Alt+Shift+=", onSelect: () => splitFrom(tabId, paneId, "row") },
-      { label: "아래로 분할", shortcut: "Alt+Shift+-", onSelect: () => splitFrom(tabId, paneId, "column") },
+      { label: tr("오른쪽으로 분할"), shortcut: "Alt+Shift+=", onSelect: () => splitFrom(tabId, paneId, "row") },
+      { label: tr("아래로 분할"), shortcut: "Alt+Shift+-", onSelect: () => splitFrom(tabId, paneId, "column") },
       null,
-      ...(several ? [{ label: "창 닫기", shortcut: "Ctrl+Shift+W", onSelect: () => closePane(paneId) }] : []),
-      { label: "탭 닫기", onSelect: () => closeTab(tabId) },
+      ...(several ? [{ label: tr("창 닫기"), shortcut: "Ctrl+Shift+W", onSelect: () => closePane(paneId) }] : []),
+      { label: tr("탭 닫기"), onSelect: () => closeTab(tabId) },
       null,
       {
-        label: filePanel ? "파일 패널 닫기" : "파일 패널 열기",
+        label: filePanel ? tr("파일 패널 닫기") : tr("파일 패널 열기"),
         shortcut: "Alt+Shift+F",
         onSelect: () => {
           focusPane(tabId, paneId);
@@ -1669,7 +1670,7 @@ function App() {
 
   /** 키 관리 화면에서: 공개키를 저장된 세션의 서버에 배포한다. */
   async function deployKeyTo(key: KeyInfo, session: SavedSession) {
-    const prepared = await prepareConnect(session, `${session.name}에 키 배포`);
+    const prepared = await prepareConnect(session, tr("{{name}}에 키 배포", { name: session.name }));
     if (!prepared) return null;
     const { params, toStore } = prepared;
     const result = await deployKey({ keyId: key.id, target: params.target, jump: params.jump, sessionId: session.id });
@@ -1680,7 +1681,7 @@ function App() {
 
   /** 키 관리 화면에서: 서버의 authorized_keys에서 공개키를 지운다. */
   async function undeployKeyFrom(key: KeyInfo, session: SavedSession) {
-    const prepared = await prepareConnect(session, `${session.name}에서 키 제거`);
+    const prepared = await prepareConnect(session, tr("{{name}}에서 키 제거", { name: session.name }));
     if (!prepared) return null;
     const { params, toStore } = prepared;
     const result = await undeployKey({ keyId: key.id, target: params.target, jump: params.jump, sessionId: session.id });
@@ -1705,8 +1706,8 @@ function App() {
 
   /** 계정 만들기·고치기. 비밀번호를 저장하려면 저장소 잠금을 풀어야 한다. */
   async function persistCredential({ credential, secret, sessionIds }: CredentialFormResult) {
-    if (secret.kind === "set" && !(await requestUnlock("비밀번호를 저장하려면 비밀번호 저장소 잠금을 해제하세요."))) {
-      throw "비밀번호 저장소 잠금을 해제해야 비밀번호를 저장할 수 있습니다.";
+    if (secret.kind === "set" && !(await requestUnlock(tr("비밀번호를 저장하려면 비밀번호 저장소 잠금을 해제하세요.")))) {
+      throw tr("비밀번호 저장소 잠금을 해제해야 비밀번호를 저장할 수 있습니다.");
     }
     let saved = await saveCredential(credential);
     try {
@@ -1721,8 +1722,8 @@ function App() {
 
   /** 세션의 사용자 이름·비밀번호로 계정을 만든다. 저장된 비밀번호를 옮기려면 잠금을 풀어야 한다. */
   async function importCredential(session: SavedSession, name: string) {
-    if (session.hasSecret && !(await requestUnlock("저장된 비밀번호를 계정으로 옮기려면 잠금을 해제하세요."))) {
-      throw "비밀번호 저장소 잠금을 해제해야 저장된 비밀번호를 옮길 수 있습니다.";
+    if (session.hasSecret && !(await requestUnlock(tr("저장된 비밀번호를 계정으로 옮기려면 잠금을 해제하세요.")))) {
+      throw tr("비밀번호 저장소 잠금을 해제해야 저장된 비밀번호를 옮길 수 있습니다.");
     }
     try {
       await credentialFromSession(session.id, name);
@@ -1741,8 +1742,8 @@ function App() {
 
   /** 세션을 저장한다. 비밀번호를 저장하려면 저장소 잠금을 풀어야 한다. */
   async function persistSession(session: SavedSession, secret: SecretChange) {
-    if (secret.kind === "set" && !(await requestUnlock("비밀번호를 저장하려면 비밀번호 저장소 잠금을 해제하세요."))) {
-      throw "비밀번호 저장소 잠금을 해제해야 비밀번호를 저장할 수 있습니다.";
+    if (secret.kind === "set" && !(await requestUnlock(tr("비밀번호를 저장하려면 비밀번호 저장소 잠금을 해제하세요.")))) {
+      throw tr("비밀번호 저장소 잠금을 해제해야 비밀번호를 저장할 수 있습니다.");
     }
     const saved = await saveSession(session);
     if (secret.kind === "set") await setSessionSecret(saved.id, secret.value);
@@ -1785,12 +1786,12 @@ function App() {
   return (
     <div className="app">
       {/* 왼쪽 끝 막대: 패널을 닫아도 늘 보여서 다시 열 수 있다. */}
-      <nav className="side-rail" aria-label="왼쪽 패널">
+      <nav className="side-rail" aria-label={tr("왼쪽 패널")}>
         <button
           type="button"
           className={`side-rail-button ${sidebarOpen ? "on" : ""}`}
           onClick={() => toggleSidebar()}
-          title={`왼쪽 패널 ${sidebarOpen ? "닫기" : "열기"} (Alt+Shift+B)`}
+          title={tr("왼쪽 패널 {{value}} (Alt+Shift+B)", { value: sidebarOpen ? tr("닫기") : tr("열기") })}
           aria-pressed={sidebarOpen}
         >
           <SidebarIcon />
@@ -1798,14 +1799,22 @@ function App() {
         <span className="side-rail-spacer" />
         <button
           type="button"
+          className="side-rail-button side-rail-language"
+          onClick={() => setLanguage(language() === "ko" ? "en" : "ko")}
+          title={tr("언어 바꾸기")}
+        >
+          {language() === "ko" ? "KO" : "EN"}
+        </button>
+        <button
+          type="button"
           className={`side-rail-button ${sidebarOpen && commandsOpen ? "on" : ""}`}
           onClick={toggleCommands}
-          title={`자주 쓰는 명령어 ${sidebarOpen && commandsOpen ? "접기" : "펼치기"} (Alt+Shift+C)`}
+          title={tr("자주 쓰는 명령어 {{value}} (Alt+Shift+C)", { value: sidebarOpen && commandsOpen ? tr("접기") : tr("펼치기") })}
           aria-pressed={sidebarOpen && commandsOpen}
         >
           <CommandsIcon />
         </button>
-        <button type="button" className="side-rail-button" onClick={() => setShortcutsOpen(true)} title="단축키 (Ctrl+Shift+/)">
+        <button type="button" className="side-rail-button" onClick={() => setShortcutsOpen(true)} title={tr("단축키 (Ctrl+Shift+/)")}>
           <KeyboardIcon />
         </button>
       </nav>
@@ -1819,25 +1828,25 @@ function App() {
             onSetRemember={setRemember}
           />
           <button type="button" className="quick-connect-button" onClick={() => setForm({ mode: "quick", initial: emptySession })}>
-            빠른 접속
-            <span className="hint">주소를 입력해 바로 접속</span>
+            {tr("빠른 접속")}
+            <span className="hint">{tr("주소를 입력해 바로 접속")}</span>
           </button>
           <button type="button" className="sidebar-tool-button" onClick={() => setKeyManager(true)}>
             <KeyIcon />
-            SSH 키 관리
+            {tr("SSH 키 관리")}
             {keys.length > 0 && <span className="session-group-count">{keys.length}</span>}
           </button>
           <button type="button" className="sidebar-tool-button" onClick={() => setCredentialManager(true)}>
             <UserIcon />
-            계정 관리
+            {tr("계정 관리")}
             {credentials.length > 0 && <span className="session-group-count">{credentials.length}</span>}
           </button>
           <button type="button" className="sidebar-tool-button" onClick={() => setHostKeyManager(true)}>
             <ShieldIcon />
-            호스트 키 관리
+            {tr("호스트 키 관리")}
           </button>
           {error && (
-            <p className="error" onClick={() => setError(null)} title="클릭해서 닫기">
+            <p className="error" onClick={() => setError(null)} title={tr("클릭해서 닫기")}>
               {error}
             </p>
           )}
@@ -1852,7 +1861,7 @@ function App() {
             onDuplicate={(s) =>
               setForm({
                 mode: "edit",
-                initial: { ...s, id: "", name: `${s.name} (복사본)`, lastConnectedAt: null, hasSecret: false },
+                initial: { ...s, id: "", name: tr("{{name}} (복사본)", { name: s.name }), lastConnectedAt: null, hasSecret: false },
               })
             }
             onDelete={remove}
@@ -1900,7 +1909,7 @@ function App() {
                       className={`tab-action ${filePanel ? "on files" : ""}`}
                       onClick={() => toggleFilePanel()}
                       aria-pressed={filePanel}
-                      title={`파일 패널 ${filePanel ? "닫기" : "열기"} (Alt+Shift+F) · 띄운 탭에서 고른 창의 서버와 내 PC 사이 파일 전송`}
+                      title={tr("파일 패널 {{value}} (Alt+Shift+F) · 띄운 탭에서 고른 창의 서버와 내 PC 사이 파일 전송", { value: filePanel ? tr("닫기") : tr("열기") })}
                     >
                       <FilesIcon />
                     </button>
@@ -1909,7 +1918,7 @@ function App() {
                         type="button"
                         className="tab-action"
                         onClick={() => void mergePopouts()}
-                        title={`띄운 창 하나로 모으기 · 띄운 창 ${popoutLabels.length}개를 분할 창 하나로 묶습니다`}
+                        title={tr("띄운 창 하나로 모으기 · 띄운 창 {{count}}개를 분할 창 하나로 묶습니다", { count: popoutLabels.length })}
                       >
                         <TileIcon size={14} />
                       </button>
@@ -1918,7 +1927,7 @@ function App() {
                       type="button"
                       className="tab-action"
                       onClick={() => setShortcutsOpen(true)}
-                      title="단축키 목록 (Ctrl+Shift+/)"
+                      title={tr("단축키 목록 (Ctrl+Shift+/)")}
                     >
                       <KeyboardIcon />
                     </button>
@@ -1933,8 +1942,8 @@ function App() {
                     aria-pressed={activeTab.broadcast}
                     title={
                       paneIds(activeTab.layout).length < 2
-                        ? "동기 입력 · 창을 분할하면 쓸 수 있습니다"
-                        : `동기 입력 ${activeTab.broadcast ? "끄기" : "켜기"} (Alt+Shift+I) · 이 탭의 모든 창에 같은 내용을 입력`
+                        ? tr("동기 입력 · 창을 분할하면 쓸 수 있습니다")
+                        : tr("동기 입력 {{value}} (Alt+Shift+I) · 이 탭의 모든 창에 같은 내용을 입력", { value: activeTab.broadcast ? tr("끄기") : tr("켜기") })
                     }
                   >
                     <BroadcastIcon />
@@ -1944,7 +1953,7 @@ function App() {
                     className={`tab-action ${filePanel ? "on files" : ""}`}
                     onClick={() => toggleFilePanel()}
                     aria-pressed={filePanel}
-                    title={`파일 패널 ${filePanel ? "닫기" : "열기"} (Alt+Shift+F) · 이 창의 서버와 내 PC 사이 파일 전송`}
+                    title={tr("파일 패널 {{value}} (Alt+Shift+F) · 이 창의 서버와 내 PC 사이 파일 전송", { value: filePanel ? tr("닫기") : tr("열기") })}
                   >
                     <FilesIcon />
                   </button>
@@ -1952,7 +1961,7 @@ function App() {
                     type="button"
                     className="tab-action"
                     onClick={() => floatPane(activeTab.activePaneId)}
-                    title="지금 창을 떠 있는 창으로 띄우기 · 원래 자리로 버튼으로 돌려놓음"
+                    title={tr("지금 창을 떠 있는 창으로 띄우기 · 원래 자리로 버튼으로 돌려놓음")}
                   >
                     <FloatIcon size={14} />
                   </button>
@@ -1961,7 +1970,7 @@ function App() {
                       type="button"
                       className="tab-action"
                       onClick={() => void mergePopouts()}
-                      title={`띄운 창 하나로 모으기 · 띄운 창 ${popoutLabels.length}개를 분할 창 하나로 묶습니다`}
+                      title={tr("띄운 창 하나로 모으기 · 띄운 창 {{count}}개를 분할 창 하나로 묶습니다", { count: popoutLabels.length })}
                     >
                       <TileIcon size={14} />
                     </button>
@@ -1971,7 +1980,7 @@ function App() {
                     type="button"
                     className="tab-action"
                     onClick={() => setShortcutsOpen(true)}
-                    title="단축키 목록 (Ctrl+Shift+/)"
+                    title={tr("단축키 목록 (Ctrl+Shift+/)")}
                   >
                     <KeyboardIcon />
                   </button>
@@ -1980,7 +1989,7 @@ function App() {
                     type="button"
                     className="tab-action"
                     onClick={() => splitActive("row")}
-                    title="오른쪽으로 분할 (Alt+Shift+=) · 같은 서버에 하나 더 접속"
+                    title={tr("오른쪽으로 분할 (Alt+Shift+=) · 같은 서버에 하나 더 접속")}
                   >
                     <SplitIcon dir="row" />
                   </button>
@@ -1988,7 +1997,7 @@ function App() {
                     type="button"
                     className="tab-action"
                     onClick={() => splitActive("column")}
-                    title="아래로 분할 (Alt+Shift+-) · 같은 서버에 하나 더 접속"
+                    title={tr("아래로 분할 (Alt+Shift+-) · 같은 서버에 하나 더 접속")}
                   >
                     <SplitIcon dir="column" />
                   </button>
@@ -1999,27 +2008,27 @@ function App() {
             {searchOpen && (
               <TerminalSearch key={activePane.id} session={activePane.session} onClose={() => setSearchOpen(false)} />
             )}
-            {fontToast !== null && <div className="font-toast">글꼴 {fontToast}</div>}
+            {fontToast !== null && <div className="font-toast">{tr("글꼴 {{fontToast}}", { fontToast })}</div>}
             {cleanupNotice && (
               <div className="app-toast" role="status">
                 <span>{cleanupNotice}</span>
                 <button type="button" className="secondary" onClick={() => setCleanupNotice(null)}>
-                  닫기
+                  {tr("닫기")}
                 </button>
               </div>
             )}
             {activeTab.popout ? (
               <div className="empty popout-placeholder">
                 <p>
-                  <PopoutIcon size={14} /> 이 탭은 앱 밖의 창에 띄워 두었습니다.
+                  <PopoutIcon size={14} />{" "}{tr("이 탭은 앱 밖의 창에 띄워 두었습니다.")}
                 </p>
-                <p className="hint">그 창을 닫거나 "원래 자리로"를 누르면 이 자리로 돌아옵니다.</p>
+                <p className="hint">{tr("그 창을 닫거나 \"원래 자리로\"를 누르면 이 자리로 돌아옵니다.")}</p>
                 <p className="popout-placeholder-actions">
                   <button type="button" className="secondary" onClick={() => focusWindow(popoutTabLabel(activeTab.id))}>
-                    띄운 창 보기
+                    {tr("띄운 창 보기")}
                   </button>
                   <button type="button" onClick={() => returnPopoutTab(activeTab.id)}>
-                    원래 자리로
+                    {tr("원래 자리로")}
                   </button>
                 </p>
               </div>
@@ -2060,21 +2069,21 @@ function App() {
           </>
         ) : (
           <div className="empty">
-            <p>열린 세션이 없습니다.</p>
-            <p className="hint">왼쪽 목록에서 세션을 더블클릭하거나 "빠른 접속"을 누르세요.</p>
+            <p>{tr("열린 세션이 없습니다.")}</p>
+            <p className="hint">{tr("왼쪽 목록에서 세션을 더블클릭하거나 \"빠른 접속\"을 누르세요.")}</p>
             {popoutLabels.length > 0 && (
               <p className="hint popout-placeholder-actions">
-                앱 밖에 띄운 창 {popoutLabels.length}개
+                {tr("앱 밖에 띄운 창 {{count}}개", { count: popoutLabels.length })}
                 {popoutLabels.length > 1 && (
                   <button type="button" className="secondary" onClick={() => void mergePopouts()}>
-                    <TileIcon /> 하나로 모으기
+                    <TileIcon />{" "}{tr("하나로 모으기")}
                   </button>
                 )}
               </p>
             )}
             <p className="hint">
               <button type="button" className="text-button" onClick={() => setShortcutsOpen(true)}>
-                단축키 목록 (F1)
+                {tr("단축키 목록 (F1)")}
               </button>
             </p>
           </div>

@@ -132,7 +132,7 @@ impl Store {
             std::fs::create_dir_all(dir)?;
         }
         let conn = Connection::open(path)
-            .with_context(|| format!("데이터베이스를 열 수 없습니다: {}", path.display()))?;
+            .with_context(|| tr!("데이터베이스를 열 수 없습니다: {{path}}", path = path.display()))?;
         Self::init(conn)
     }
 
@@ -146,7 +146,7 @@ impl Store {
         let version: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let version = version as usize;
         if version > MIGRATIONS.len() {
-            anyhow::bail!("더 새로운 버전의 앱에서 만든 데이터베이스입니다 (스키마 {version})");
+            anyhow::bail!(tr!("더 새로운 버전의 앱에서 만든 데이터베이스입니다 (스키마 {{version}})", version = version));
         }
         let tx = conn.transaction()?;
         for sql in &MIGRATIONS[version..] {

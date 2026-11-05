@@ -108,7 +108,7 @@ pub fn list(path: &str) -> anyhow::Result<Listing> {
     };
     let dir = std::path::absolute(&dir).unwrap_or(dir);
     let read = std::fs::read_dir(&dir)
-        .with_context(|| format!("{} 폴더를 열 수 없습니다", dir.display()))?;
+        .with_context(|| tr!("{{dir}} 폴더를 열 수 없습니다", dir = dir.display()))?;
     let mut entries: Vec<FileEntry> = read
         .filter_map(Result::ok)
         .filter_map(|e| entry(e.path(), e.file_name().to_string_lossy().into_owned()))
@@ -123,28 +123,28 @@ pub fn list(path: &str) -> anyhow::Result<Listing> {
 
 pub fn mkdir(path: &str) -> anyhow::Result<()> {
     if Path::new(path).exists() {
-        bail!("같은 이름이 이미 있습니다");
+        bail!(tr!("같은 이름이 이미 있습니다"));
     }
-    std::fs::create_dir(path).with_context(|| format!("{path} 폴더를 만들 수 없습니다"))
+    std::fs::create_dir(path).with_context(|| tr!("{{path}} 폴더를 만들 수 없습니다", path = path))
 }
 
 pub fn rename(from: &str, to: &str) -> anyhow::Result<()> {
     if Path::new(to).exists() {
-        bail!("같은 이름이 이미 있습니다");
+        bail!(tr!("같은 이름이 이미 있습니다"));
     }
-    std::fs::rename(from, to).with_context(|| format!("{from} 이름을 바꿀 수 없습니다"))
+    std::fs::rename(from, to).with_context(|| tr!("{{from}} 이름을 바꿀 수 없습니다", from = from))
 }
 
 /// 파일이나 폴더(안의 내용까지)를 지운다.
 pub fn remove(path: &str) -> anyhow::Result<()> {
     let meta = std::fs::symlink_metadata(path)
-        .with_context(|| format!("{path}을(를) 찾을 수 없습니다"))?;
+        .with_context(|| tr!("{{path}}을(를) 찾을 수 없습니다", path = path))?;
     if meta.is_dir() {
         std::fs::remove_dir_all(path)
     } else {
         std::fs::remove_file(path)
     }
-    .with_context(|| format!("{path}을(를) 지울 수 없습니다"))
+    .with_context(|| tr!("{{path}}을(를) 지울 수 없습니다", path = path))
 }
 
 /// 탐색기에서 이 항목을 선택한 채로 연다.
@@ -154,13 +154,13 @@ pub fn reveal(path: &str) -> anyhow::Result<()> {
         std::process::Command::new("explorer")
             .arg(format!("/select,{path}"))
             .spawn()
-            .context("탐색기를 열 수 없습니다")?;
+            .context(tr!("탐색기를 열 수 없습니다"))?;
         Ok(())
     }
     #[cfg(not(windows))]
     {
         let _ = path;
-        bail!("이 운영체제에서는 아직 지원하지 않습니다")
+        bail!(tr!("이 운영체제에서는 아직 지원하지 않습니다"))
     }
 }
 

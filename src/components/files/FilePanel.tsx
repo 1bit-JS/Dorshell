@@ -34,6 +34,7 @@ import { EditorDialog, type EditorTarget } from "../editor/EditorDialog";
 import { type BrowserRequest, FileBrowser } from "./FileBrowser";
 import { ConflictDialog, DeleteDialog, NameDialog, PermissionsDialog } from "./FileDialogs";
 import { TransferList } from "./TransferList";
+import { tr } from "../../lib/i18n";
 
 /** 파일 패널이 알아야 하는 창 정보. */
 export interface FilePaneInfo {
@@ -201,7 +202,7 @@ export function FilePanel({
   }, [connId, cwd]);
   const followNotice =
     follow && connId && !cwd && cwdMissing === connId ? (
-      <span>이 창의 셸은 위치를 알려 주지 않아 따라갈 수 없습니다. (bash·zsh에서만 따라갑니다)</span>
+      <span>{tr("이 창의 셸은 위치를 알려 주지 않아 따라갈 수 없습니다. (bash·zsh에서만 따라갑니다)")}</span>
     ) : null;
 
   // 전송 목록: 처음 한 번 읽고, 이후에는 바뀔 때마다 알림을 받는다.
@@ -259,15 +260,15 @@ export function FilePanel({
   async function send(from: Side, entries: FileEntry[], targetDir?: string | null) {
     const items = entries.filter((e) => e.kind !== "other");
     if (items.length === 0 || !pane) return;
-    if (!connId) return setError("remote", "연결된 창이 없습니다.");
+    if (!connId) return setError("remote", tr("연결된 창이 없습니다."));
     try {
       if (from === "local") {
         const dir = targetDir ?? remote.listing?.path;
-        if (!dir) return setError("remote", "올릴 서버 폴더를 먼저 여세요.");
+        if (!dir) return setError("remote", tr("올릴 서버 폴더를 먼저 여세요."));
         await uploadFiles(connId, pane.id, items.map((e) => e.path), dir);
       } else {
         const dir = targetDir ?? local.listing?.path;
-        if (!dir) return setError("local", "받을 폴더를 먼저 여세요. 드라이브 목록에는 받을 수 없습니다.");
+        if (!dir) return setError("local", tr("받을 폴더를 먼저 여세요. 드라이브 목록에는 받을 수 없습니다."));
         await downloadFiles(connId, pane.id, items.map((e) => e.path), dir);
       }
     } catch (e) {
@@ -354,7 +355,7 @@ export function FilePanel({
           // WebView의 navigator.clipboard는 읽을 때마다 권한 창을 띄워서 Tauri 플러그인으로 읽는다.
           content = await readClipboard();
         } catch {
-          setError("remote", "클립보드를 읽을 수 없습니다. 편집기에서 Ctrl+V로 붙여 넣으세요.");
+          setError("remote", tr("클립보드를 읽을 수 없습니다. 편집기에서 Ctrl+V로 붙여 넣으세요."));
         }
       }
       return setEditor({ kind: "new", dir, content });
@@ -373,7 +374,7 @@ export function FilePanel({
     const { side, request } = dialog;
     const listing = side === "local" ? local.listing : remote.listing;
     const close = () => setDialog(null);
-    const where = side === "local" ? "내 PC" : "서버";
+    const where = side === "local" ? tr("내 PC") : tr("서버");
     if (!listing?.path) return null;
     if (side === "remote" && !connId) return null;
     const conn = connId!;
@@ -381,10 +382,10 @@ export function FilePanel({
       case "mkdir":
         return (
           <NameDialog
-            title="새 폴더"
-            label="폴더 이름"
+            title={tr("새 폴더")}
+            label={tr("폴더 이름")}
             initial=""
-            submitLabel="만들기"
+            submitLabel={tr("만들기")}
             onClose={close}
             onSubmit={(name) => {
               const path = joinPath(side, listing.path, name);
@@ -396,10 +397,10 @@ export function FilePanel({
         const entry = request.entry;
         return (
           <NameDialog
-            title="이름 바꾸기"
-            label="새 이름"
+            title={tr("이름 바꾸기")}
+            label={tr("새 이름")}
             initial={entry.name}
-            submitLabel="바꾸기"
+            submitLabel={tr("바꾸기")}
             onClose={close}
             onSubmit={(name) => {
               const to = joinPath(side, dirName(side, entry.path), name);
@@ -442,7 +443,7 @@ export function FilePanel({
     const owner = paneInfo(t.owner);
     if (!owner?.connId) {
       setTransfers((list) =>
-        list.map((x) => (x.id === t.id ? { ...x, error: "이 전송을 시작한 창이 닫혔거나 연결이 끊겼습니다." } : x)),
+        list.map((x) => (x.id === t.id ? { ...x, error: tr("이 전송을 시작한 창이 닫혔거나 연결이 끊겼습니다.") } : x)),
       );
       return;
     }
@@ -482,20 +483,20 @@ export function FilePanel({
   }
 
   const remotePlaceholder = !pane
-    ? "열린 창이 없습니다."
+    ? tr("열린 창이 없습니다.")
     : !connId
-      ? "이 창은 연결되어 있지 않습니다. 다시 연결하면 서버 파일을 볼 수 있습니다."
+      ? tr("이 창은 연결되어 있지 않습니다. 다시 연결하면 서버 파일을 볼 수 있습니다.")
       : undefined;
 
   return (
     <div className="file-panel" style={{ height }}>
-      <div className="file-panel-bar" onPointerDown={startResize} title="끌어서 높이 조절">
-        <span className="file-panel-title">파일</span>
-        <span className="hint">반대쪽으로 끌어다 놓거나 더블클릭해서 전송</span>
+      <div className="file-panel-bar" onPointerDown={startResize} title={tr("끌어서 높이 조절")}>
+        <span className="file-panel-title">{tr("파일")}</span>
+        <span className="hint">{tr("반대쪽으로 끌어다 놓거나 더블클릭해서 전송")}</span>
         <button
           type="button"
           className="pane-close"
-          title="파일 패널 닫기 (Alt+Shift+F)"
+          title={tr("파일 패널 닫기 (Alt+Shift+F)")}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={onClose}
         >
@@ -506,7 +507,7 @@ export function FilePanel({
         <div className="file-browsers">
           <FileBrowser
             side="local"
-            title="내 PC"
+            title={tr("내 PC")}
             listing={local.listing}
             loading={local.loading}
             error={local.error}
@@ -524,7 +525,7 @@ export function FilePanel({
           />
           <FileBrowser
             side="remote"
-            title={pane?.title ?? "서버"}
+            title={pane?.title ?? tr("서버")}
             listing={remote.listing}
             loading={remote.loading}
             error={remote.error}
@@ -546,8 +547,8 @@ export function FilePanel({
                 onClick={toggleFollow}
                 title={
                   follow
-                    ? `터미널 따라가기 켜짐${cwd ? ` · 터미널 위치: ${cwd}` : " · 터미널 위치를 아직 모릅니다"}`
-                    : "터미널 따라가기 (터미널에서 cd 하면 이 목록도 이동)"
+                    ? tr("터미널 따라가기 켜짐{{value}}", { value: cwd ? tr(" · 터미널 위치: {{cwd}}", { cwd }) : tr(" · 터미널 위치를 아직 모릅니다") })
+                    : tr("터미널 따라가기 (터미널에서 cd 하면 이 목록도 이동)")
                 }
               >
                 <FollowIcon />
@@ -556,7 +557,7 @@ export function FilePanel({
             extraMenu={
               connId
                 ? [
-                    ...(cwd ? [{ label: "터미널 위치로 이동", onSelect: () => pane && loadRemote(pane.id, connId, cwd) }] : []),
+                    ...(cwd ? [{ label: tr("터미널 위치로 이동"), onSelect: () => pane && loadRemote(pane.id, connId, cwd) }] : []),
                   ]
                 : undefined
             }
@@ -575,10 +576,10 @@ export function FilePanel({
 
       {drag && (
         <div className="drag-ghost" style={{ left: drag.x + 14, top: drag.y + 10 }}>
-          {drag.entries.length === 1 ? drag.entries[0].name : `${drag.entries.length}개 항목`}
+          {drag.entries.length === 1 ? drag.entries[0].name : tr("{{count}}개 항목", { count: drag.entries.length })}
           <span className="hint">
-            {dropSide ? (drag.side === "local" ? " → 업로드" : " → 다운로드") : ""}
-            {dropSide && dragOver?.dir ? ` (${dragOver.dir.split(/[\\/]/).pop()} 폴더에)` : ""}
+            {dropSide ? (drag.side === "local" ? tr(" → 업로드") : tr(" → 다운로드")) : ""}
+            {dropSide && dragOver?.dir ? tr(" ({{value}} 폴더에)", { value: dragOver.dir.split(/[\\/]/).pop() }) : ""}
           </span>
         </div>
       )}
@@ -586,7 +587,7 @@ export function FilePanel({
       {editor && connId && (
         <EditorDialog
           connId={connId}
-          serverTitle={pane?.title ?? "서버"}
+          serverTitle={pane?.title ?? tr("서버")}
           target={editor}
           onClose={() => setEditor(null)}
           onSaved={(path) => {

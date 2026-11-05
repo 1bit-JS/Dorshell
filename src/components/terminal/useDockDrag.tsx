@@ -1,6 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { DropSide } from "../../lib/paneLayout";
+import { tr } from "../../lib/i18n";
 
 /** 끄는 것: 분할된 창 하나, 탭 하나(그 안의 배치 전체), 떠 있는 창. */
 export type DragSource =
@@ -163,11 +164,11 @@ export function useDockDrag({ canDropOnPane, onHoverTab, onDrop, label }: Option
         {options.current.label(drag.source)}
         <span className="hint">
           {drag.target?.kind === "pane"
-            ? ` → ${SIDE_TEXT[drag.target.side]}에 분할`
+            ? tr(" → {{value}}에 분할", { value: sideText()[drag.target.side] })
             : drag.target?.kind === "tabbar"
               ? drag.source.kind === "tab"
-                ? " → 탭 순서 바꾸기"
-                : " → 새 탭으로"
+                ? tr(" → 탭 순서 바꾸기")
+                : tr(" → 새 탭으로")
               : ""}
         </span>
       </div>
@@ -184,7 +185,7 @@ export function useDockDrag({ canDropOnPane, onHoverTab, onDrop, label }: Option
   return { begin, overlay: overlay || floatMarker || null, dragging: drag !== null };
 }
 
-const SIDE_TEXT: Record<DropSide, string> = { left: "왼쪽", right: "오른쪽", top: "위", bottom: "아래" };
+const sideText = (): Record<DropSide, string> => ({ left: tr("왼쪽"), right: tr("오른쪽"), top: tr("위"), bottom: tr("아래") });
 
 function zoneStyle({ side, rect }: { side: DropSide; rect: DOMRect }) {
   const half = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };

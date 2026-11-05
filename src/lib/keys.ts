@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { withHostKeyCheck } from "./hostKeys";
 import type { Target } from "./ssh";
+import { tr } from "./i18n";
 
 export type KeyType = "ed25519" | "rsa4096" | "rsa3072" | "ecdsaP256";
 export type KeyFormat = "openssh" | "pem" | "ppk";
@@ -27,11 +28,11 @@ export interface KeyInfo {
 
 export type ImportResult = { status: "imported"; key: KeyInfo } | { status: "needsPassphrase" };
 
-export const KEY_TYPES: { value: KeyType; label: string; hint: string }[] = [
-  { value: "ed25519", label: "Ed25519", hint: "권장. 짧고 빠르며 안전합니다." },
-  { value: "rsa4096", label: "RSA 4096", hint: "Ed25519를 지원하지 않는 오래된 서버용." },
-  { value: "rsa3072", label: "RSA 3072", hint: "RSA가 필요하지만 조금 더 빠른 키가 필요할 때." },
-  { value: "ecdsaP256", label: "ECDSA P-256", hint: "ECDSA만 허용하는 환경용." },
+export const keyTypes = (): { value: KeyType; label: string; hint: string }[] => [
+  { value: "ed25519", label: "Ed25519", hint: tr("권장. 짧고 빠르며 안전합니다.") },
+  { value: "rsa4096", label: "RSA 4096", hint: tr("Ed25519를 지원하지 않는 오래된 서버용.") },
+  { value: "rsa3072", label: "RSA 3072", hint: tr("RSA가 필요하지만 조금 더 빠른 키가 필요할 때.") },
+  { value: "ecdsaP256", label: "ECDSA P-256", hint: tr("ECDSA만 허용하는 환경용.") },
 ];
 
 export const FORMAT_LABELS: Record<KeyFormat, string> = {

@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import type { PaneInfo } from "./PaneLayoutView";
 import { statusClass, statusText } from "./TerminalTabs";
 import { TerminalView } from "./TerminalView";
+import { tr } from "../../lib/i18n";
 
 /** 떠 있는 창의 위치·크기 (작업 영역 왼쪽 위 기준, px). */
 export interface FloatRect {
@@ -88,7 +89,7 @@ export function FloatingPane({
     >
       <div
         className="floating-header"
-        title={`${pane.tooltip} · ${statusText(status)} · 끌어서 옮기기, 탭 줄에 놓으면 탭으로`}
+        title={tr("{{tooltip}} · {{statusText}} · 끌어서 옮기기, 탭 줄에 놓으면 탭으로", { tooltip: pane.tooltip, statusText: statusText(status) })}
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest("button")) return;
           e.preventDefault();
@@ -103,13 +104,13 @@ export function FloatingPane({
       >
         <span className={`status-dot ${statusClass(status)}`} />
         <span className="pane-title">{pane.title}</span>
-        <button type="button" className="floating-return" title="원래 자리로 (머리줄 더블클릭)" onClick={onReturn}>
+        <button type="button" className="floating-return" title={tr("원래 자리로 (머리줄 더블클릭)")} onClick={onReturn}>
           <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
             <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
             <path d="M10 6.5H6v4M6 10.5l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
           </svg>
         </button>
-        <button type="button" className="pane-close" title="창 닫기 (연결 끊기)" onClick={onClose}>
+        <button type="button" className="pane-close" title={tr("창 닫기 (연결 끊기)")} onClick={onClose}>
           ×
         </button>
       </div>
@@ -121,7 +122,7 @@ export function FloatingPane({
           </span>
           <span className="session-notice-actions">
             <button type="button" onClick={onReconnect}>
-              다시 연결
+              {tr("다시 연결")}
             </button>
           </span>
         </div>
@@ -129,7 +130,7 @@ export function FloatingPane({
       <TerminalView session={pane.session} focused={focused} />
       <div
         className="floating-resize"
-        title="끌어서 크기 조절"
+        title={tr("끌어서 크기 조절")}
         onPointerDown={(e) => {
           e.preventDefault();
           e.stopPropagation();

@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { type KeyInfo, importKey } from "../../lib/keys";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   onImported: (key: KeyInfo) => void;
@@ -30,10 +31,10 @@ export function KeyImportDialog({ onImported, onClose }: Props) {
 
   async function pick() {
     const picked = await open({
-      title: "가져올 개인키 파일",
+      title: tr("가져올 개인키 파일"),
       filters: [
-        { name: "개인키", extensions: ["pem", "key", "ppk", "*"] },
-        { name: "모든 파일", extensions: ["*"] },
+        { name: tr("개인키"), extensions: ["pem", "key", "ppk", "*"] },
+        { name: tr("모든 파일"), extensions: ["*"] },
       ],
     });
     if (typeof picked !== "string") return;
@@ -59,10 +60,10 @@ export function KeyImportDialog({ onImported, onClose }: Props) {
   }
 
   return (
-    <Modal title="키 가져오기" onClose={onClose}>
+    <Modal title={tr("키 가져오기")} onClose={onClose}>
       <form className="connect-form" onSubmit={submit}>
         <div className="field">
-          개인키 파일
+          {tr("개인키 파일")}
           <div className="file-picker">
             <input
               value={path}
@@ -74,30 +75,30 @@ export function KeyImportDialog({ onImported, onClose }: Props) {
               title={path}
             />
             <button type="button" onClick={pick}>
-              찾기
+              {tr("찾기")}
             </button>
           </div>
           <span className="hint">
-            OpenSSH·PEM 키는 그 자리에 둔 채 등록하고, PuTTY(.ppk) 키는 OpenSSH 형식으로 변환해 앱 키 폴더에 저장합니다.
+            {tr("OpenSSH·PEM 키는 그 자리에 둔 채 등록하고, PuTTY(.ppk) 키는 OpenSSH 형식으로 변환해 앱 키 폴더에 저장합니다.")}
           </span>
         </div>
-        <Field label="이름">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="비워 두면 파일 이름" />
+        <Field label={tr("이름")}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("비워 두면 파일 이름")} />
         </Field>
         {needsPassphrase && (
-          <Field label="패스프레이즈">
+          <Field label={tr("패스프레이즈")}>
             <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoFocus />
-            <span className="hint">암호가 걸린 키입니다. 공개키를 읽으려면 패스프레이즈가 필요합니다.</span>
+            <span className="hint">{tr("암호가 걸린 키입니다. 공개키를 읽으려면 패스프레이즈가 필요합니다.")}</span>
           </Field>
         )}
 
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {tr("취소")}
           </button>
           <button type="submit" disabled={!path || busy || (needsPassphrase && !passphrase)}>
-            {busy ? "읽는 중..." : "가져오기"}
+            {busy ? tr("읽는 중...") : tr("가져오기")}
           </button>
         </div>
       </form>

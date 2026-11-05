@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type { Target } from "./ssh";
+import { tr } from "./i18n";
 
 export type AuthType = "password" | "key";
 
@@ -65,11 +66,11 @@ export async function secretRequests(
   const requests: SecretRequest[] = [];
   for (const [role, s] of [["jump", jump], ["target", target]] as const) {
     if (!s || known[role] !== null) continue;
-    const prefix = role === "jump" ? "점프 서버 " : "";
+    const prefix = role === "jump" ? tr("점프 서버 ") : "";
     if (s.authType === "password") {
-      requests.push({ role, kind: "password", label: `${prefix}${sessionAddress(s)} 비밀번호` });
+      requests.push({ role, kind: "password", label: tr("{{prefix}}{{sessionAddress}} 비밀번호", { prefix, sessionAddress: sessionAddress(s) }) });
     } else if (s.keyPath && (await keyNeedsPassphrase(s.keyPath))) {
-      requests.push({ role, kind: "passphrase", label: `${prefix}키 패스프레이즈 (${s.keyPath})` });
+      requests.push({ role, kind: "passphrase", label: tr("{{prefix}}키 패스프레이즈 ({{keyPath}})", { prefix, keyPath: s.keyPath }) });
     }
   }
   return requests;

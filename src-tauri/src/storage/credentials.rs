@@ -63,7 +63,7 @@ fn get(tx: &Transaction, id: &str) -> anyhow::Result<Credential> {
         from_row,
     )
     .optional()?
-    .context("계정이 존재하지 않습니다")
+    .context(tr!("계정이 존재하지 않습니다"))
 }
 
 /// 계정을 쓰던 세션의 연결을 끊는다. 세션은 계정의 사용자 이름·인증 방식·키를 그대로 갖고,
@@ -123,13 +123,13 @@ impl Store {
             .map(|k| k.trim().to_string())
             .filter(|k| !k.is_empty());
         if c.username.is_empty() {
-            bail!("사용자 이름을 입력하세요");
+            bail!(tr!("사용자 이름을 입력하세요"));
         }
         if c.name.is_empty() {
             c.name = c.username.clone();
         }
         match c.auth_type {
-            AuthType::Key if c.key_path.is_none() => bail!("개인키 파일을 선택하세요"),
+            AuthType::Key if c.key_path.is_none() => bail!(tr!("개인키 파일을 선택하세요")),
             AuthType::Password => c.key_path = None,
             AuthType::Key => {}
         }
@@ -192,7 +192,7 @@ impl Store {
                 params![id, session_id],
             )?;
             if n != 1 {
-                bail!("세션이 존재하지 않습니다");
+                bail!(tr!("세션이 존재하지 않습니다"));
             }
             tx.execute("DELETE FROM session_secrets WHERE session_id = ?1", [session_id])?;
         }
@@ -214,7 +214,7 @@ impl Store {
             params![id, name, now_ms(), session_id],
         )?;
         if n != 1 {
-            bail!("세션이 없거나 이미 계정을 쓰고 있습니다");
+            bail!(tr!("세션이 없거나 이미 계정을 쓰고 있습니다"));
         }
         tx.execute(
             "UPDATE sessions SET credential_id = ?1 WHERE id = ?2",

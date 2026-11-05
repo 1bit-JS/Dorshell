@@ -11,6 +11,7 @@ import {
   terminalSettings,
   updateTerminalSettings,
 } from "../../lib/terminalSettings";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   onSearch: () => void;
@@ -52,22 +53,22 @@ export function ViewMenu({ onSearch }: Props) {
           const r = e.currentTarget.getBoundingClientRect();
           setOpen(open ? null : { top: r.bottom + 4, right: window.innerWidth - r.right });
         }}
-        title="보기: 글꼴 크기, 로그 강조, 찾기"
+        title={tr("보기: 글꼴 크기, 로그 강조, 찾기")}
         aria-expanded={!!open}
       >
         <span className="view-menu-icon">Aa</span>
       </button>
       {open &&
         createPortal(
-          <div className="view-menu-panel" role="dialog" aria-label="보기 설정" style={open} ref={panelRef}>
+          <div className="view-menu-panel" role="dialog" aria-label={tr("보기 설정")} style={open} ref={panelRef}>
             <div className="view-row">
-              <span>글꼴 크기</span>
+              <span>{tr("글꼴 크기")}</span>
               <span className="view-stepper">
                 <button
                   type="button"
                   onClick={() => updateTerminalSettings({ fontSize: size - 1 })}
                   disabled={size <= FONT_MIN}
-                  title="작게 (Ctrl+-)"
+                  title={tr("작게 (Ctrl+-)")}
                 >
                   −
                 </button>
@@ -76,7 +77,7 @@ export function ViewMenu({ onSearch }: Props) {
                   type="button"
                   onClick={() => updateTerminalSettings({ fontSize: size + 1 })}
                   disabled={size >= FONT_MAX}
-                  title="크게 (Ctrl+=)"
+                  title={tr("크게 (Ctrl+=)")}
                 >
                   +
                 </button>
@@ -85,13 +86,13 @@ export function ViewMenu({ onSearch }: Props) {
                   className="text-button"
                   onClick={() => updateTerminalSettings({ fontSize: FONT_DEFAULT })}
                   disabled={size === FONT_DEFAULT}
-                  title="기본 크기 (Ctrl+0)"
+                  title={tr("기본 크기 (Ctrl+0)")}
                 >
-                  기본
+                  {tr("기본")}
                 </button>
               </span>
             </div>
-            <p className="hint view-hint">Ctrl+휠, Ctrl+= / Ctrl+- / Ctrl+0으로도 바꿉니다.</p>
+            <p className="hint view-hint">{tr("Ctrl+휠, Ctrl+= / Ctrl+- / Ctrl+0으로도 바꿉니다.")}</p>
 
             <label className="checkbox view-row">
               <input
@@ -99,24 +100,23 @@ export function ViewMenu({ onSearch }: Props) {
                 checked={settings.highlight}
                 onChange={(e) => updateTerminalSettings({ highlight: e.target.checked })}
               />
-              로그 강조
+              {tr("로그 강조")}
             </label>
             <p className="hint view-hint">
               <span className="hl-red">ERROR</span> <span className="hl-yellow">WARN</span> <span className="hl-green">INFO</span>{" "}
-              <span className="hl-gray">DEBUG</span>, <span className="hl-blue">시각</span>, HTTP <span className="hl-red">5xx</span>/
-              <span className="hl-yellow">4xx</span>, <span className="hl-purple">IP</span>를 색으로 칠합니다. 이미 색이 있는 출력과 vim 같은
-              전체 화면 프로그램은 그대로 둡니다.
+              <span className="hl-gray">DEBUG</span>, <span className="hl-blue">{tr("시각")}</span>, HTTP <span className="hl-red">5xx</span>/
+              <span className="hl-yellow">4xx</span>, <span className="hl-purple">IP</span>{tr("를 색으로 칠합니다. 이미 색이 있는 출력과 vim 같은 전체 화면 프로그램은 그대로 둡니다.")}
             </p>
 
             <div className="view-row">
-              <span>스크롤백</span>
+              <span>{tr("스크롤백")}</span>
               <select
                 value={settings.scrollback}
                 onChange={(e) => updateTerminalSettings({ scrollback: Number(e.target.value) })}
               >
                 {SCROLLBACK_CHOICES.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}줄
+                    {tr("{{value}}줄", { value: n.toLocaleString() })}
                   </option>
                 ))}
               </select>
@@ -130,7 +130,7 @@ export function ViewMenu({ onSearch }: Props) {
                 onSearch();
               }}
             >
-              터미널에서 찾기 <kbd>Ctrl+Shift+F</kbd>
+              {tr("터미널에서 찾기")}{" "}<kbd>Ctrl+Shift+F</kbd>
             </button>
           </div>,
           // 탭 버튼 영역(sticky)이 따로 쌓임 순서를 만들어 터미널 아래에 깔리므로 body에 띄운다.

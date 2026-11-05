@@ -61,17 +61,17 @@ impl VaultMeta {
 
 fn random<const N: usize>() -> anyhow::Result<[u8; N]> {
     let mut buf = [0u8; N];
-    getrandom::fill(&mut buf).map_err(|e| anyhow!("난수를 만들 수 없습니다: {e}"))?;
+    getrandom::fill(&mut buf).map_err(|e| anyhow!(tr!("난수를 만들 수 없습니다: {{e}}", e = e)))?;
     Ok(buf)
 }
 
 fn derive_key(password: &str, salt: &[u8], (m, t, p): (u32, u32, u32)) -> anyhow::Result<VaultKey> {
     let params =
-        Params::new(m, t, p, Some(32)).map_err(|e| anyhow!("KDF 설정이 올바르지 않습니다: {e}"))?;
+        Params::new(m, t, p, Some(32)).map_err(|e| anyhow!(tr!("KDF 설정이 올바르지 않습니다: {{e}}", e = e)))?;
     let mut key = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(password.as_bytes(), salt, key.as_mut())
-        .map_err(|e| anyhow!("키를 만들 수 없습니다: {e}"))?;
+        .map_err(|e| anyhow!(tr!("키를 만들 수 없습니다: {{e}}", e = e)))?;
     Ok(key)
 }
 
@@ -90,7 +90,7 @@ fn encrypt(key: &VaultKey, plaintext: &[u8], aad: &[u8]) -> anyhow::Result<(Vec<
                 aad,
             },
         )
-        .map_err(|_| anyhow!("암호화에 실패했습니다"))?;
+        .map_err(|_| anyhow!(tr!("암호화에 실패했습니다")))?;
     Ok((nonce.to_vec(), ciphertext))
 }
 
@@ -195,7 +195,7 @@ fn write_new_meta(conn: &Connection, password: &str) -> anyhow::Result<VaultKey>
 
 fn check_password_len(password: &str) -> anyhow::Result<()> {
     if password.chars().count() < MIN_PASSWORD_LEN {
-        bail!("마스터 비밀번호는 {MIN_PASSWORD_LEN}자 이상이어야 합니다");
+        bail!(tr!("마스터 비밀번호는 {{MIN_PASSWORD_LEN}}자 이상이어야 합니다", MIN_PASSWORD_LEN = MIN_PASSWORD_LEN));
     }
     Ok(())
 }
@@ -217,7 +217,7 @@ impl Store {
         check_password_len(password)?;
         let conn = self.conn.lock().unwrap();
         if load_meta(&conn)?.is_some() {
-            bail!("마스터 비밀번호가 이미 설정되어 있습니다");
+            bail!(tr!("마스터 비밀번호가 이미 설정되어 있습니다"));
         }
         let key = write_new_meta(&conn, password)?;
         if remember {
@@ -231,10 +231,10 @@ impl Store {
     fn verify_password(&self, password: &str) -> anyhow::Result<VaultKey> {
         // 키 유도는 오래 걸리므로 DB 잠금을 잡고 있지 않는다.
         let meta = load_meta(&self.conn.lock().unwrap())?
-            .context("마스터 비밀번호가 설정되어 있지 않습니다")?;
+            .context(tr!("마스터 비밀번호가 설정되어 있지 않습니다"))?;
         let key = derive_key(password, &meta.salt, meta.params)?;
         if !meta.accepts(&key) {
-            bail!("마스터 비밀번호가 올바르지 않습니다");
+            bail!(tr!("마스터 비밀번호가 올바르지 않습니다"));
         }
         Ok(key)
     }
@@ -305,7 +305,7 @@ impl Store {
         for (owner, nonce, ciphertext) in rows {
             let aad = owner.aad();
             let plain = decrypt(&old_key, &nonce, &ciphertext, &aad)
-                .with_context(|| format!("저장된 비밀 정보를 복호화할 수 없습니다 ({owner:?})"))?;
+                .with_context(|| tr!("저장된 비밀 정보를 복호화할 수 없습니다 ({{owner}})", owner = format!("{owner:?}")))?;
             let (nonce, ciphertext) = encrypt(&new_key, &plain, &aad)?;
             let (table, column) = owner.table();
             tx.execute(
@@ -333,7 +333,7 @@ impl Store {
             .lock()
             .unwrap()
             .clone()
-            .context("비밀번호 저장소가 잠겨 있습니다")
+            .context(tr!("비밀번호 저장소가 잠겨 있습니다"))
     }
 
     /// 세션의 비밀 정보를 어디에 두는지. 계정을 쓰는 세션이면 그 계정.
@@ -349,7 +349,7 @@ impl Store {
             )
             .optional()?;
         match credential {
-            None => bail!("세션이 존재하지 않습니다"),
+            None => bail!(tr!("세션이 존재하지 않습니다")),
             Some(Some(id)) => Ok(SecretOwner::Credential(id)),
             Some(None) => Ok(SecretOwner::Session(session_id.to_string())),
         }
@@ -362,7 +362,7 @@ impl Store {
             |r| r.get(0),
         )?;
         if !exists {
-            bail!("계정이 존재하지 않습니다");
+            bail!(tr!("계정이 존재하지 않습니다"));
         }
         Ok(SecretOwner::Credential(credential_id.to_string()))
     }
@@ -434,7 +434,7 @@ impl Store {
     pub fn credential_from_session(&self, session_id: &str, name: &str) -> anyhow::Result<String> {
         let owner = self.session_owner(session_id)?;
         if matches!(owner, SecretOwner::Credential(_)) {
-            bail!("이미 계정을 쓰는 세션입니다");
+            bail!(tr!("이미 계정을 쓰는 세션입니다"));
         }
         let has_secret: bool = self.conn.lock().unwrap().query_row(
             "SELECT EXISTS(SELECT 1 FROM session_secrets WHERE session_id = ?1)",
@@ -471,9 +471,9 @@ impl Store {
             return Ok(None);
         };
         let plain = decrypt(key, &nonce, &ciphertext, &owner.aad())
-            .context("저장된 비밀 정보를 복호화할 수 없습니다")?;
+            .context(tr!("저장된 비밀 정보를 복호화할 수 없습니다"))?;
         let secret =
-            String::from_utf8(plain.to_vec()).context("저장된 비밀 정보가 손상되었습니다")?;
+            String::from_utf8(plain.to_vec()).context(tr!("저장된 비밀 정보가 손상되었습니다"))?;
         Ok(Some(secret))
     }
 }

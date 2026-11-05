@@ -148,7 +148,7 @@ struct Cancelled;
 
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("취소했습니다")
+        f.write_str(&tr!("취소했습니다"))
     }
 }
 
@@ -204,7 +204,7 @@ impl TransferManager {
             .iter()
             .find(|j| j.info.lock().unwrap().id == id)
             .cloned()
-            .context("전송 항목을 찾을 수 없습니다")
+            .context(tr!("전송 항목을 찾을 수 없습니다"))
     }
 
     /// 내 PC의 파일·폴더를 원격 폴더로 올린다.
@@ -312,7 +312,7 @@ impl TransferManager {
         let job = self.job(id)?;
         let info = job.snapshot();
         if !matches!(info.state, TransferState::Failed | TransferState::Cancelled) {
-            bail!("진행 중인 전송은 다시 시작할 수 없습니다");
+            bail!(tr!("진행 중인 전송은 다시 시작할 수 없습니다"));
         }
         *job.sftp.lock().unwrap() = sftp;
         *job.policy.lock().unwrap() = Some(Resolution::Resume);
@@ -337,7 +337,7 @@ impl TransferManager {
             .lock()
             .unwrap()
             .take()
-            .context("답을 기다리는 전송이 아닙니다")?;
+            .context(tr!("답을 기다리는 전송이 아닙니다"))?;
         let _ = tx.send((resolution, apply_all));
         Ok(())
     }
@@ -438,7 +438,7 @@ async fn execute(inner: &Inner, job: &Job) -> anyhow::Result<()> {
         for item in items.iter().filter(|i| i.dir) {
             let local = local_of(item);
             std::fs::create_dir_all(&local)
-                .with_context(|| format!("{} 폴더를 만들 수 없습니다", local.display()))?;
+                .with_context(|| tr!("{{local}} 폴더를 만들 수 없습니다", local = local.display()))?;
         }
     }
 
@@ -507,7 +507,7 @@ async fn prepare_remote_dir(
             for entry in sftp
                 .read_dir(path)
                 .await
-                .with_context(|| format!("{path} 폴더를 읽을 수 없습니다"))?
+                .with_context(|| tr!("{{path}} 폴더를 읽을 수 없습니다", path = path))?
             {
                 let name = entry.file_name();
                 if name != "." && name != ".." {
@@ -515,7 +515,7 @@ async fn prepare_remote_dir(
                 }
             }
         }
-        Some(_) => bail!("{path}: 같은 이름의 파일이 있어 폴더를 만들 수 없습니다"),
+        Some(_) => bail!(tr!("{{path}}: 같은 이름의 파일이 있어 폴더를 만들 수 없습니다", path = path)),
         None => {
             remote::mkdir(sftp, path).await?;
             known.created.insert(path.to_string());
@@ -527,7 +527,7 @@ async fn prepare_remote_dir(
 /// 올릴 항목 목록. 첫 항목이 맨 위 (폴더면 `dir`, 파일이면 그 파일).
 fn plan_local(path: &Path) -> anyhow::Result<Vec<Item>> {
     let meta = std::fs::metadata(path)
-        .with_context(|| format!("{}을(를) 찾을 수 없습니다", path.display()))?;
+        .with_context(|| tr!("{{path}}을(를) 찾을 수 없습니다", path = path.display()))?;
     let mut items = Vec::new();
     if meta.is_dir() {
         items.push(Item {
@@ -548,7 +548,7 @@ fn plan_local(path: &Path) -> anyhow::Result<Vec<Item>> {
 
 fn walk_local(dir: &Path, rel: &mut Vec<String>, items: &mut Vec<Item>) -> anyhow::Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .with_context(|| format!("{} 폴더를 읽을 수 없습니다", dir.display()))?
+        .with_context(|| tr!("{{dir}} 폴더를 읽을 수 없습니다", dir = dir.display()))?
         .filter_map(Result::ok)
         .collect();
     entries.sort_by_key(|e| e.file_name());
@@ -580,7 +580,7 @@ fn walk_local(dir: &Path, rel: &mut Vec<String>, items: &mut Vec<Item>) -> anyho
 async fn plan_remote(sftp: &SftpSession, path: &str) -> anyhow::Result<Vec<Item>> {
     let meta = remote::stat(sftp, path)
         .await
-        .with_context(|| format!("{path}을(를) 찾을 수 없습니다"))?;
+        .with_context(|| tr!("{{path}}을(를) 찾을 수 없습니다", path = path))?;
     let mut items = Vec::new();
     if remote::is_dir(&meta) {
         items.push(Item {
@@ -594,7 +594,7 @@ async fn plan_remote(sftp: &SftpSession, path: &str) -> anyhow::Result<Vec<Item>
             let mut entries: Vec<_> = sftp
                 .read_dir(dir.as_str())
                 .await
-                .with_context(|| format!("{dir} 폴더를 읽을 수 없습니다"))?
+                .with_context(|| tr!("{{dir}} 폴더를 읽을 수 없습니다", dir = dir))?
                 .collect();
             entries.sort_by_key(|e| e.file_name());
             for entry in entries {
@@ -758,18 +758,18 @@ async fn transfer_file(
         Direction::Upload => {
             let mut src = tokio::fs::File::open(&local)
                 .await
-                .with_context(|| format!("{}을(를) 열 수 없습니다", local.display()))?;
+                .with_context(|| tr!("{{local}}을(를) 열 수 없습니다", local = local.display()))?;
             let mut dst = if offset > 0 {
                 let mut f = sftp
                     .open_with_flags(remote.as_str(), OpenFlags::WRITE)
                     .await
-                    .with_context(|| format!("{remote}에 쓸 수 없습니다"))?;
+                    .with_context(|| tr!("{{remote}}에 쓸 수 없습니다", remote = remote))?;
                 f.seek(SeekFrom::Start(offset)).await?;
                 f
             } else {
                 sftp.create(remote.as_str())
                     .await
-                    .with_context(|| format!("{remote}에 쓸 수 없습니다"))?
+                    .with_context(|| tr!("{{remote}}에 쓸 수 없습니다", remote = remote))?
             };
             src.seek(SeekFrom::Start(offset)).await?;
             copy(inner, job, &mut src, &mut dst).await?;
@@ -779,7 +779,7 @@ async fn transfer_file(
             let mut src = sftp
                 .open(remote.as_str())
                 .await
-                .with_context(|| format!("{remote}을(를) 열 수 없습니다"))?;
+                .with_context(|| tr!("{{remote}}을(를) 열 수 없습니다", remote = remote))?;
             let mut dst = if offset > 0 {
                 let mut f = tokio::fs::OpenOptions::new()
                     .write(true)
@@ -790,7 +790,7 @@ async fn transfer_file(
             } else {
                 tokio::fs::File::create(&local)
                     .await
-                    .with_context(|| format!("{}에 쓸 수 없습니다", local.display()))?
+                    .with_context(|| tr!("{{local}}에 쓸 수 없습니다", local = local.display()))?
             };
             src.seek(SeekFrom::Start(offset)).await?;
             copy(inner, job, &mut src, &mut dst).await?;

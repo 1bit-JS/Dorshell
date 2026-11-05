@@ -77,10 +77,10 @@ pub async fn connect(
                 verifier(j),
             ))
             .await
-            .with_context(|| format!("점프 서버 {} 접속 실패", j.label()))?;
+            .with_context(|| tr!("점프 서버 {{label}} 접속 실패", label = j.label()))?;
             authenticate(&mut session, j)
                 .await
-                .with_context(|| format!("점프 서버 {} 인증 실패", j.label()))?;
+                .with_context(|| tr!("점프 서버 {{label}} 인증 실패", label = j.label()))?;
             Some(session)
         }
         None => None,
@@ -93,10 +93,7 @@ pub async fn connect(
                 .channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0)
                 .await
                 .with_context(|| {
-                    format!(
-                        "점프 서버에서 {}:{}(으)로 연결할 수 없습니다",
-                        target.host, target.port
-                    )
+                    tr!("점프 서버에서 {{host}}:{{port}}(으)로 연결할 수 없습니다", host = target.host, port = target.port)
                 })?;
             with_timeout(client::connect_stream(config, tunnel.into_stream(), v)).await
         }
@@ -109,10 +106,10 @@ pub async fn connect(
             .await
         }
     };
-    let mut session = connecting.with_context(|| format!("{} 접속 실패", target.label()))?;
+    let mut session = connecting.with_context(|| tr!("{{label}} 접속 실패", label = target.label()))?;
     authenticate(&mut session, target)
         .await
-        .with_context(|| format!("{} 인증 실패", target.label()))?;
+        .with_context(|| tr!("{{label}} 인증 실패", label = target.label()))?;
 
     Ok(Connected {
         session,
@@ -125,7 +122,7 @@ pub fn key_needs_passphrase(key_path: &str) -> anyhow::Result<bool> {
     match load_secret_key(key_path, None) {
         Ok(_) => Ok(false),
         Err(keys::Error::KeyIsEncrypted) => Ok(true),
-        Err(e) => bail!("키 파일을 읽을 수 없습니다 ({key_path}): {e}"),
+        Err(e) => bail!(tr!("키 파일을 읽을 수 없습니다 ({{key_path}}): {{e}}", key_path = key_path, e = e)),
     }
 }
 
@@ -133,10 +130,7 @@ async fn with_timeout<T>(fut: impl Future<Output = anyhow::Result<T>>) -> anyhow
     tokio::time::timeout(CONNECT_TIMEOUT, fut)
         .await
         .map_err(|_| {
-            anyhow!(
-                "접속 시간({}초)이 초과되었습니다",
-                CONNECT_TIMEOUT.as_secs()
-            )
+            anyhow!(tr!("접속 시간({{seconds}}초)이 초과되었습니다", seconds = CONNECT_TIMEOUT.as_secs()))
         })?
 }
 
@@ -154,13 +148,11 @@ async fn authenticate(session: &mut Session, target: &Target) -> anyhow::Result<
             let passphrase = passphrase.as_deref().filter(|p| !p.is_empty());
             let key = load_secret_key(key_path, passphrase).map_err(|e| match e {
                 keys::Error::KeyIsEncrypted => {
-                    anyhow!("암호가 걸린 키입니다. 패스프레이즈를 입력하세요.")
+                    anyhow!(tr!("암호가 걸린 키입니다. 패스프레이즈를 입력하세요."))
                 }
                 // 패스프레이즈가 틀리면 복호화 단계에서 일반 암호 오류로 나온다.
-                _ if passphrase.is_some() && Path::new(key_path).is_file() => anyhow!(
-                    "키 패스프레이즈가 올바르지 않습니다. 저장해 둔 값이라면 세션 편집에서 다시 입력하세요."
-                ),
-                e => anyhow!("키 파일을 읽을 수 없습니다 ({key_path}): {e}"),
+                _ if passphrase.is_some() && Path::new(key_path).is_file() => anyhow!(tr!("키 패스프레이즈가 올바르지 않습니다. 저장해 둔 값이라면 세션 편집에서 다시 입력하세요.")),
+                e => anyhow!(tr!("키 파일을 읽을 수 없습니다 ({{key_path}}): {{e}}", key_path = key_path, e = e)),
             })?;
             let hash_alg = if key.algorithm().is_rsa() {
                 // 서버가 server-sig-algs를 알려 주지 않으면 요즘 서버가 지원하는 SHA-256을 시도한다.
@@ -179,9 +171,9 @@ async fn authenticate(session: &mut Session, target: &Target) -> anyhow::Result<
     };
     if !result.success() {
         bail!(match target.auth {
-            Auth::Password { .. } => "사용자 이름 또는 비밀번호가 올바르지 않습니다.",
+            Auth::Password { .. } => tr!("사용자 이름 또는 비밀번호가 올바르지 않습니다."),
             Auth::Key { .. } =>
-                "서버가 이 키를 허용하지 않았습니다. 사용자 이름과 키를 확인하세요.",
+                tr!("서버가 이 키를 허용하지 않았습니다. 사용자 이름과 키를 확인하세요."),
         });
     }
     Ok(())

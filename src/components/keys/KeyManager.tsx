@@ -9,6 +9,7 @@ import { KeyCreateDialog } from "./KeyCreateDialog";
 import { KeyDeployDialog } from "./KeyDeployDialog";
 import { KeyImportDialog } from "./KeyImportDialog";
 import { KeyPassphraseDialog } from "./KeyPassphraseDialog";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   keys: KeyInfo[];
@@ -71,36 +72,36 @@ export function KeyManager({
   async function copyPublicKey(key: KeyInfo) {
     try {
       await navigator.clipboard.writeText(key.publicKey);
-      setNotice(`"${key.name}" 공개키를 클립보드에 복사했습니다.`);
+      setNotice(tr("\"{{name}}\" 공개키를 클립보드에 복사했습니다.", { name: key.name }));
     } catch (err) {
-      setError(`클립보드에 복사할 수 없습니다: ${err}`);
+      setError(tr("클립보드에 복사할 수 없습니다: {{err}}", { err }));
     }
   }
 
   return (
-    <Modal title="SSH 키" onClose={onClose} wide>
+    <Modal title={tr("SSH 키")} onClose={onClose} wide>
       <div className="key-manager">
         <div className="key-manager-toolbar">
           <p className="hint">
-            키를 만들거나 기존 키를 가져와 서버에 배포하세요. 세션 편집에서 여기 등록된 키를 고를 수 있습니다.
+            {tr("키를 만들거나 기존 키를 가져와 서버에 배포하세요. 세션 편집에서 여기 등록된 키를 고를 수 있습니다.")}
           </p>
           <div className="key-manager-actions">
             <button type="button" className="secondary" onClick={() => setDialog({ kind: "import" })}>
-              가져오기
+              {tr("가져오기")}
             </button>
             <button type="button" onClick={() => setDialog({ kind: "create" })}>
-              + 새 키
+              {tr("+ 새 키")}
             </button>
           </div>
         </div>
 
         {notice && (
-          <p className="notice" onClick={() => setNotice(null)} title="클릭해서 닫기">
+          <p className="notice" onClick={() => setNotice(null)} title={tr("클릭해서 닫기")}>
             {notice}
           </p>
         )}
         {error && (
-          <p className="error" onClick={() => setError(null)} title="클릭해서 닫기">
+          <p className="error" onClick={() => setError(null)} title={tr("클릭해서 닫기")}>
             {error}
           </p>
         )}
@@ -108,8 +109,8 @@ export function KeyManager({
         {keys.length === 0 ? (
           <div className="key-empty">
             <KeyIcon size={28} />
-            <p>등록된 키가 없습니다.</p>
-            <p className="hint">"+ 새 키"로 Ed25519 키를 만들거나, 쓰던 키(OpenSSH, PEM, PuTTY .ppk)를 가져오세요.</p>
+            <p>{tr("등록된 키가 없습니다.")}</p>
+            <p className="hint">{tr("\"+ 새 키\"로 Ed25519 키를 만들거나, 쓰던 키(OpenSSH, PEM, PuTTY .ppk)를 가져오세요.")}</p>
           </div>
         ) : (
           <ul className="key-list">
@@ -143,26 +144,26 @@ export function KeyManager({
                           }}
                           autoFocus
                         />
-                        <button type="submit">저장</button>
+                        <button type="submit">{tr("저장")}</button>
                       </form>
                     ) : (
-                      <span className="key-name" title="더블클릭해서 이름 바꾸기" onDoubleClick={() => setRenaming({ id: key.id, name: key.name })}>
+                      <span className="key-name" title={tr("더블클릭해서 이름 바꾸기")} onDoubleClick={() => setRenaming({ id: key.id, name: key.name })}>
                         {key.name}
                       </span>
                     )}
-                    <span className="badge">{key.algorithm || "알 수 없음"}</span>
+                    <span className="badge">{key.algorithm || tr("알 수 없음")}</span>
                     {key.format && key.format !== "openssh" && <span className="badge">{FORMAT_LABELS[key.format]}</span>}
                     <span className={`badge ${key.encrypted ? "badge-ok" : "badge-muted"}`}>
-                      {key.encrypted ? "패스프레이즈 있음" : "암호 없음"}
+                      {key.encrypted ? tr("패스프레이즈 있음") : tr("암호 없음")}
                     </span>
-                    {key.fileMissing && <span className="badge badge-err">파일 없음</span>}
+                    {key.fileMissing && <span className="badge badge-err">{tr("파일 없음")}</span>}
                   </div>
 
                   <div className="key-meta">
-                    <span className="mono" title="SHA-256 지문">
+                    <span className="mono" title={tr("SHA-256 지문")}>
                       {key.fingerprint}
                     </span>
-                    {key.comment && <span>주석: {key.comment}</span>}
+                    {key.comment && <span>{tr("주석: {{comment}}", { comment: key.comment })}</span>}
                     <span className="key-path" title={key.path}>
                       {key.path}
                     </span>
@@ -172,7 +173,7 @@ export function KeyManager({
                     <div className="key-usage">
                       {deployedTo.length > 0 && (
                         <span>
-                          배포한 서버:{" "}
+                          {tr("배포한 서버:")}{" "}
                           {deployedTo.map((s) => (
                             <span key={s.id} className="chip">
                               {s.name}
@@ -182,7 +183,7 @@ export function KeyManager({
                       )}
                       {users.length > 0 && (
                         <span>
-                          이 키로 접속하는 세션:{" "}
+                          {tr("이 키로 접속하는 세션:")}{" "}
                           {users.map((s) => (
                             <span key={s.id} className="chip">
                               {s.name}
@@ -195,46 +196,46 @@ export function KeyManager({
 
                   {confirmDelete === key.id ? (
                     <div className="key-actions confirm">
-                      <span>목록에서 삭제할까요?</span>
+                      <span>{tr("목록에서 삭제할까요?")}</span>
                       {key.managed && (
                         <label className="checkbox">
                           <input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles(e.target.checked)} />
-                          키 파일도 지우기
+                          {tr("키 파일도 지우기")}
                         </label>
                       )}
                       <button
                         type="button"
                         className="danger"
                         onClick={() =>
-                          act(() => removeKey(key.id, key.managed && deleteFiles), `"${key.name}"을(를) 삭제했습니다.`).then(
+                          act(() => removeKey(key.id, key.managed && deleteFiles), tr("\"{{name}}\"을(를) 삭제했습니다.", { name: key.name })).then(
                             () => setConfirmDelete(null),
                           )
                         }
                       >
-                        삭제
+                        {tr("삭제")}
                       </button>
                       <button type="button" className="secondary" onClick={() => setConfirmDelete(null)}>
-                        취소
+                        {tr("취소")}
                       </button>
                     </div>
                   ) : (
                     <div className="key-actions">
                       <button type="button" onClick={() => setDialog({ kind: "deploy", key })} disabled={!key.publicKey}>
-                        서버에 배포
+                        {tr("서버에 배포")}
                       </button>
                       <button type="button" className="secondary" onClick={() => setDialog({ kind: "undeploy", key })}>
-                        서버에서 제거
+                        {tr("서버에서 제거")}
                       </button>
                       <button type="button" className="secondary" onClick={() => copyPublicKey(key)}>
-                        공개키 복사
+                        {tr("공개키 복사")}
                       </button>
                       {key.format === "openssh" && !key.fileMissing && (
                         <button type="button" className="secondary" onClick={() => setDialog({ kind: "passphrase", key })}>
-                          {key.encrypted ? "패스프레이즈 변경" : "패스프레이즈 설정"}
+                          {key.encrypted ? tr("패스프레이즈 변경") : tr("패스프레이즈 설정")}
                         </button>
                       )}
                       <button type="button" className="secondary" onClick={() => setRenaming({ id: key.id, name: key.name })}>
-                        이름 변경
+                        {tr("이름 변경")}
                       </button>
                       <button
                         type="button"
@@ -244,12 +245,12 @@ export function KeyManager({
                           setConfirmDelete(key.id);
                         }}
                       >
-                        삭제
+                        {tr("삭제")}
                       </button>
                     </div>
                   )}
                   {confirmDelete === key.id && users.length > 0 && (
-                    <p className="hint">이 키로 접속하는 세션이 있습니다. 파일을 지우면 그 세션은 접속할 수 없습니다.</p>
+                    <p className="hint">{tr("이 키로 접속하는 세션이 있습니다. 파일을 지우면 그 세션은 접속할 수 없습니다.")}</p>
                   )}
                 </li>
               );
@@ -259,15 +260,15 @@ export function KeyManager({
       </div>
 
       {dialog?.kind === "create" && (
-        <KeyCreateDialog onCreated={(k) => done(`"${k.name}" 키를 만들었습니다.`)} onClose={() => setDialog(null)} />
+        <KeyCreateDialog onCreated={(k) => done(tr("\"{{name}}\" 키를 만들었습니다.", { name: k.name }))} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "import" && (
-        <KeyImportDialog onImported={(k) => done(`"${k.name}" 키를 가져왔습니다.`)} onClose={() => setDialog(null)} />
+        <KeyImportDialog onImported={(k) => done(tr("\"{{name}}\" 키를 가져왔습니다.", { name: k.name }))} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "passphrase" && (
         <KeyPassphraseDialog
           keyInfo={dialog.key}
-          onChanged={(k) => done(`"${k.name}" 패스프레이즈를 바꿨습니다.`)}
+          onChanged={(k) => done(tr("\"{{name}}\" 패스프레이즈를 바꿨습니다.", { name: k.name }))}
           onClose={() => setDialog(null)}
         />
       )}

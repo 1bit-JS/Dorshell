@@ -117,7 +117,7 @@ fn read(path: &Path) -> anyhow::Result<String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(e).with_context(|| format!("{}을(를) 읽을 수 없습니다", path.display())),
+        Err(e) => Err(e).with_context(|| tr!("{{path}}을(를) 읽을 수 없습니다", path = path.display())),
     }
 }
 
@@ -240,7 +240,7 @@ fn rewrite(
     // 쓰다가 끊겨도 기존 파일이 깨지지 않도록 임시 파일에 쓰고 바꾼다.
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, out)?;
-    std::fs::rename(&tmp, path).with_context(|| format!("{}에 쓸 수 없습니다", path.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| tr!("{{path}}에 쓸 수 없습니다", path = path.display()))?;
     Ok(removed)
 }
 

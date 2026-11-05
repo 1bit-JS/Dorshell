@@ -4,6 +4,7 @@ import { type FileEntry, type TransferInfo, formatMode, formatSize, formatTime }
 import type { Resolution } from "../../lib/files";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { tr, trRich } from "../../lib/i18n";
 
 /** 이름 입력 (새 폴더, 이름 바꾸기). 실패하면 창에 오류를 보여 준다. */
 export function NameDialog({
@@ -55,11 +56,11 @@ export function NameDialog({
             }}
           />
         </Field>
-        {/[\\/]/.test(trimmed) && <p className="hint">이름에 / 나 \ 는 쓸 수 없습니다.</p>}
+        {/[\\/]/.test(trimmed) && <p className="hint">{tr("이름에 / 나 \\ 는 쓸 수 없습니다.")}</p>}
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {tr("취소")}
           </button>
           <button type="submit" disabled={invalid || busy || trimmed === initial}>
             {submitLabel}
@@ -97,32 +98,33 @@ export function DeleteDialog({
   }
 
   return (
-    <Modal title="삭제" onClose={onClose}>
+    <Modal title={tr("삭제")} onClose={onClose}>
       <div className="connect-form">
         <p className="delete-summary">
-          {where}에서{" "}
-          {entries.length === 1 ? <strong>{entries[0].name}</strong> : <strong>{entries.length}개 항목</strong>}을(를)
-          지울까요?
+          {trRich("{{where}}에서 <b>{{name}}</b>을(를) 지울까요?", {
+            where,
+            name: entries.length === 1 ? entries[0].name : tr("{{count}}개 항목", { count: entries.length }),
+          })}
         </p>
         {entries.length > 1 && (
           <ul className="delete-list">
             {entries.slice(0, 8).map((e) => (
               <li key={e.path}>{e.name}</li>
             ))}
-            {entries.length > 8 && <li className="hint">외 {entries.length - 8}개</li>}
+            {entries.length > 8 && <li className="hint">{tr("외 {{value}}개", { value: entries.length - 8 })}</li>}
           </ul>
         )}
         <p className="hint">
-          {dirs > 0 && "폴더는 안의 내용까지 모두 지워집니다. "}
-          휴지통으로 가지 않으며 되돌릴 수 없습니다.
+          {dirs > 0 && tr("폴더는 안의 내용까지 모두 지워집니다. ")}
+          {tr("휴지통으로 가지 않으며 되돌릴 수 없습니다.")}
         </p>
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose} autoFocus>
-            취소
+            {tr("취소")}
           </button>
           <button type="button" className="danger" onClick={confirm} disabled={busy}>
-            {busy ? "지우는 중..." : "삭제"}
+            {busy ? tr("지우는 중...") : tr("삭제")}
           </button>
         </div>
       </div>
@@ -130,15 +132,15 @@ export function DeleteDialog({
   );
 }
 
-const WHO = [
-  ["소유자", 6],
-  ["그룹", 3],
-  ["기타", 0],
+const who = () => [
+  [tr("소유자"), 6],
+  [tr("그룹"), 3],
+  [tr("기타"), 0],
 ] as const;
-const WHAT = [
-  ["읽기", 4],
-  ["쓰기", 2],
-  ["실행", 1],
+const what = () => [
+  [tr("읽기"), 4],
+  [tr("쓰기"), 2],
+  [tr("실행"), 1],
 ] as const;
 
 export function PermissionsDialog({
@@ -175,26 +177,26 @@ export function PermissionsDialog({
   }
 
   return (
-    <Modal title="권한 변경" onClose={onClose}>
+    <Modal title={tr("권한 변경")} onClose={onClose}>
       <form className="connect-form" onSubmit={submit}>
         <p className="hint">
-          {entries.length === 1 ? entries[0].name : `${entries.length}개 항목`}
-          {mixed && " · 항목마다 권한이 달라 첫 항목 기준으로 보여 줍니다."}
+          {entries.length === 1 ? entries[0].name : tr("{{count}}개 항목", { count: entries.length })}
+          {mixed && tr(" · 항목마다 권한이 달라 첫 항목 기준으로 보여 줍니다.")}
         </p>
         <table className="perm-table">
           <thead>
             <tr>
               <th />
-              {WHAT.map(([label]) => (
+              {what().map(([label]) => (
                 <th key={label}>{label}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {WHO.map(([who, shift]) => (
+            {who().map(([who, shift]) => (
               <tr key={who}>
                 <th>{who}</th>
-                {WHAT.map(([what, bit]) => {
+                {what().map(([what, bit]) => {
                   const flag = bit << shift;
                   return (
                     <td key={what}>
@@ -212,7 +214,7 @@ export function PermissionsDialog({
           </tbody>
         </table>
         <div className="field-row perm-octal">
-          <Field label="숫자 표기">
+          <Field label={tr("숫자 표기")}>
             <input
               className="mono"
               value={octal}
@@ -229,10 +231,10 @@ export function PermissionsDialog({
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {tr("취소")}
           </button>
           <button type="submit" disabled={busy || octal.length !== 3}>
-            변경
+            {tr("변경")}
           </button>
         </div>
       </form>
@@ -255,50 +257,50 @@ export function ConflictDialog({
   const answer = (r: Resolution) => onAnswer(r, applyAll && r !== "cancel");
 
   return (
-    <Modal title="같은 이름의 파일이 있습니다" onClose={() => answer("cancel")}>
+    <Modal title={tr("같은 이름의 파일이 있습니다")} onClose={() => answer("cancel")}>
       <div className="connect-form conflict-dialog">
         <p>
-          {upload ? "서버" : "내 PC"}에 <strong>{name}</strong>이(가) 이미 있습니다.
+          {upload ? trRich("서버에 <b>{{name}}</b>이(가) 이미 있습니다.", { name }) : trRich("내 PC에 <b>{{name}}</b>이(가) 이미 있습니다.", { name })}
         </p>
         <p className="hint conflict-path">{conflict.path}</p>
         <table className="conflict-table">
           <tbody>
             <tr>
-              <th>보내는 파일</th>
+              <th>{tr("보내는 파일")}</th>
               <td>{formatSize(conflict.sourceSize)}</td>
               <td />
             </tr>
             <tr>
-              <th>이미 있는 파일</th>
+              <th>{tr("이미 있는 파일")}</th>
               <td>{formatSize(conflict.targetSize)}</td>
               <td>{formatTime(conflict.targetModified)}</td>
             </tr>
           </tbody>
         </table>
         {conflict.canResume && (
-          <p className="hint">이미 있는 파일이 더 작습니다. 전에 받다가 끊긴 파일이면 이어서 받을 수 있습니다.</p>
+          <p className="hint">{tr("이미 있는 파일이 더 작습니다. 전에 받다가 끊긴 파일이면 이어서 받을 수 있습니다.")}</p>
         )}
         <label className="checkbox">
           <input type="checkbox" checked={applyAll} onChange={(e) => setApplyAll(e.target.checked)} />
-          남은 충돌에도 모두 같은 선택 적용
+          {tr("남은 충돌에도 모두 같은 선택 적용")}
         </label>
         <div className="conflict-buttons">
           <button type="button" onClick={() => answer("overwrite")} autoFocus>
-            덮어쓰기
+            {tr("덮어쓰기")}
           </button>
           {conflict.canResume && (
             <button type="button" onClick={() => answer("resume")}>
-              {upload ? "이어 올리기" : "이어 받기"}
+              {upload ? tr("이어 올리기") : tr("이어 받기")}
             </button>
           )}
           <button type="button" className="secondary" onClick={() => answer("rename")}>
-            이름 바꿔 저장
+            {tr("이름 바꿔 저장")}
           </button>
           <button type="button" className="secondary" onClick={() => answer("skip")}>
-            건너뛰기
+            {tr("건너뛰기")}
           </button>
           <button type="button" className="secondary" onClick={() => answer("cancel")}>
-            전송 취소
+            {tr("전송 취소")}
           </button>
         </div>
       </div>

@@ -14,6 +14,7 @@ import {
   RefreshIcon,
   UpIcon,
 } from "../common/icons";
+import { tr } from "../../lib/i18n";
 
 /** 파일 브라우저에서 사용자에게 무언가 물어봐야 하는 작업. 대화상자는 FilePanel이 띄운다. */
 export type BrowserRequest =
@@ -65,8 +66,8 @@ const DRAG_THRESHOLD = 5;
 
 function rowTooltip(entry: FileEntry, remote: boolean) {
   const lines = [entry.name];
-  if (entry.kind === "file") lines.push(`${formatSize(entry.size)} · 더블클릭: ${remote ? "다운로드" : "업로드"}`);
-  if (entry.symlink) lines.push("심볼릭 링크");
+  if (entry.kind === "file") lines.push(tr("{{size}} · 더블클릭: {{value}}", { size: formatSize(entry.size), value: remote ? tr("다운로드") : tr("업로드") }));
+  if (entry.symlink) lines.push(tr("심볼릭 링크"));
   return lines.join("\n");
 }
 
@@ -210,34 +211,34 @@ export function FileBrowser(props: Props) {
     const editable = !!listing?.path;
     const sendable = targets.filter((t) => t.kind !== "other");
     const items: MenuEntry[] = [];
-    if (one?.kind === "dir") items.push({ label: "열기", onSelect: () => props.onNavigate(one.path) });
+    if (one?.kind === "dir") items.push({ label: tr("열기"), onSelect: () => props.onNavigate(one.path) });
     if (remote && one?.kind === "file") {
-      items.push({ label: "편집", shortcut: "F4", onSelect: () => props.onRequest({ kind: "edit", entry: one }) });
+      items.push({ label: tr("편집"), shortcut: "F4", onSelect: () => props.onRequest({ kind: "edit", entry: one }) });
     }
     if (sendable.length > 0) {
       items.push({
-        label: `${remote ? "다운로드" : "업로드"}${sendable.length > 1 ? ` (${sendable.length}개)` : ""}`,
+        label: `${remote ? tr("다운로드") : tr("업로드")}${sendable.length > 1 ? tr(" ({{count}}개)", { count: sendable.length }) : ""}`,
         onSelect: () => props.onSend(sendable),
       });
     }
     if (targets.length > 0 && editable) {
       items.push(null);
-      if (one) items.push({ label: "이름 바꾸기", shortcut: "F2", onSelect: () => props.onRequest({ kind: "rename", entry: one }) });
-      if (remote) items.push({ label: "권한 변경...", onSelect: () => props.onRequest({ kind: "chmod", entries: targets }) });
-      items.push({ label: "삭제", shortcut: "Del", danger: true, onSelect: () => props.onRequest({ kind: "delete", entries: targets }) });
+      if (one) items.push({ label: tr("이름 바꾸기"), shortcut: "F2", onSelect: () => props.onRequest({ kind: "rename", entry: one }) });
+      if (remote) items.push({ label: tr("권한 변경..."), onSelect: () => props.onRequest({ kind: "chmod", entries: targets }) });
+      items.push({ label: tr("삭제"), shortcut: "Del", danger: true, onSelect: () => props.onRequest({ kind: "delete", entries: targets }) });
     }
     if (one) {
       items.push(null);
-      items.push({ label: "경로 복사", onSelect: () => navigator.clipboard.writeText(one.path).catch(() => {}) });
-      if (props.onReveal) items.push({ label: "탐색기에서 보기", onSelect: () => props.onReveal!(one) });
+      items.push({ label: tr("경로 복사"), onSelect: () => navigator.clipboard.writeText(one.path).catch(() => {}) });
+      if (props.onReveal) items.push({ label: tr("탐색기에서 보기"), onSelect: () => props.onReveal!(one) });
     }
     if (items.length > 0) items.push(null);
     if (editable && remote) {
-      items.push({ label: "새 파일...", onSelect: () => props.onRequest({ kind: "newFile", clipboard: false }) });
-      items.push({ label: "클립보드로 새 파일...", onSelect: () => props.onRequest({ kind: "newFile", clipboard: true }) });
+      items.push({ label: tr("새 파일..."), onSelect: () => props.onRequest({ kind: "newFile", clipboard: false }) });
+      items.push({ label: tr("클립보드로 새 파일..."), onSelect: () => props.onRequest({ kind: "newFile", clipboard: true }) });
     }
-    if (editable) items.push({ label: "새 폴더", onSelect: () => props.onRequest({ kind: "mkdir" }) });
-    items.push({ label: "새로 고침", shortcut: "F5", onSelect: props.onRefresh });
+    if (editable) items.push({ label: tr("새 폴더"), onSelect: () => props.onRequest({ kind: "mkdir" }) });
+    items.push({ label: tr("새로 고침"), shortcut: "F5", onSelect: props.onRefresh });
     if (!entry && props.extraMenu?.length) items.push(null, ...props.extraMenu);
     return items.filter((item, i, all) => item !== null || (i > 0 && all[i - 1] !== null && i < all.length - 1));
   }
@@ -261,7 +262,7 @@ export function FileBrowser(props: Props) {
   return (
     <section className={`file-browser ${props.dropActive ? "drop-active" : ""}`} data-drop-side={side}>
       <div className="file-browser-title">
-        <span className={`file-side-badge ${side}`}>{remote ? "서버" : "로컬"}</span>
+        <span className={`file-side-badge ${side}`}>{remote ? tr("서버") : tr("로컬")}</span>
         <span className="file-browser-name" title={props.title}>
           {props.title}
         </span>
@@ -270,7 +271,7 @@ export function FileBrowser(props: Props) {
         <button
           type="button"
           className="file-tool"
-          title="위 폴더 (Backspace)"
+          title={tr("위 폴더 (Backspace)")}
           disabled={listing?.parent == null}
           onClick={() => listing?.parent != null && props.onNavigate(listing.parent)}
         >
@@ -278,16 +279,16 @@ export function FileBrowser(props: Props) {
         </button>
         {props.homePath !== undefined && (
           <>
-            <button type="button" className="file-tool" title="홈 폴더" onClick={() => props.onNavigate(props.homePath!)}>
+            <button type="button" className="file-tool" title={tr("홈 폴더")} onClick={() => props.onNavigate(props.homePath!)}>
               <HomeIcon />
             </button>
-            <button type="button" className="file-tool" title="드라이브 목록" onClick={() => props.onNavigate("")}>
+            <button type="button" className="file-tool" title={tr("드라이브 목록")} onClick={() => props.onNavigate("")}>
               <DriveIcon />
             </button>
           </>
         )}
         {remote && (
-          <button type="button" className="file-tool" title="홈 폴더" onClick={() => props.onNavigate("~")}>
+          <button type="button" className="file-tool" title={tr("홈 폴더")} onClick={() => props.onNavigate("~")}>
             <HomeIcon />
           </button>
         )}
@@ -300,17 +301,17 @@ export function FileBrowser(props: Props) {
           currentPath={listing?.path ?? ""}
           listDir={props.listDir}
           showHidden={showHidden}
-          placeholder={remote ? "/home/user" : "드라이브 목록"}
+          placeholder={remote ? "/home/user" : tr("드라이브 목록")}
           disabled={!!props.placeholder}
         />
-        <button type="button" className="file-tool" title="새로 고침 (F5)" onClick={props.onRefresh} disabled={!!props.placeholder}>
+        <button type="button" className="file-tool" title={tr("새로 고침 (F5)")} onClick={props.onRefresh} disabled={!!props.placeholder}>
           <RefreshIcon />
         </button>
         {remote && (
           <button
             type="button"
             className="file-tool"
-            title="새 파일 (편집기에 붙여 넣고 저장)"
+            title={tr("새 파일 (편집기에 붙여 넣고 저장)")}
             onClick={() => props.onRequest({ kind: "newFile", clipboard: false })}
             disabled={!listing?.path || !!props.placeholder}
           >
@@ -320,7 +321,7 @@ export function FileBrowser(props: Props) {
         <button
           type="button"
           className="file-tool"
-          title="새 폴더"
+          title={tr("새 폴더")}
           onClick={() => props.onRequest({ kind: "mkdir" })}
           disabled={!listing?.path || !!props.placeholder}
         >
@@ -329,7 +330,7 @@ export function FileBrowser(props: Props) {
         <button
           type="button"
           className={`file-tool ${showHidden ? "on" : ""}`}
-          title={showHidden ? "숨김 파일 감추기" : "숨김 파일 보기"}
+          title={showHidden ? tr("숨김 파일 감추기") : tr("숨김 파일 보기")}
           aria-pressed={showHidden}
           onClick={props.onToggleHidden}
         >
@@ -344,10 +345,10 @@ export function FileBrowser(props: Props) {
       ) : (
         <>
           <div className={`file-header ${remote ? "remote" : ""}`}>
-            {header("name", "이름", "name")}
-            {header("size", "크기", "size")}
-            {header("modified", "수정한 날짜", "modified")}
-            {remote && <span className="file-col perms">권한</span>}
+            {header("name", tr("이름"), "name")}
+            {header("size", tr("크기"), "size")}
+            {header("modified", tr("수정한 날짜"), "modified")}
+            {remote && <span className="file-col perms">{tr("권한")}</span>}
           </div>
           <div
             ref={listRef}
@@ -395,7 +396,7 @@ export function FileBrowser(props: Props) {
                 <span className="file-col name">
                   <span className={`file-icon ${entry.kind}`}>{entry.kind === "dir" ? <FolderIcon /> : <FileIcon />}</span>
                   <span className="file-name">{entry.name}</span>
-                  {entry.symlink && <span className="file-link" title="심볼릭 링크">↪</span>}
+                  {entry.symlink && <span className="file-link" title={tr("심볼릭 링크")}>↪</span>}
                 </span>
                 <span className="file-col size">{entry.kind === "file" ? formatSize(entry.size) : ""}</span>
                 <span className="file-col modified">{formatTime(entry.modified)}</span>
@@ -404,10 +405,10 @@ export function FileBrowser(props: Props) {
             ))}
             {listing && entries.length === 0 && (
               <div className="file-empty">
-                {hiddenCount > 0 ? `숨김 파일 ${hiddenCount}개만 있습니다.` : "빈 폴더입니다."}
+                {hiddenCount > 0 ? tr("숨김 파일 {{hiddenCount}}개만 있습니다.", { hiddenCount }) : tr("빈 폴더입니다.")}
               </div>
             )}
-            {props.loading && !listing && <div className="file-empty">불러오는 중...</div>}
+            {props.loading && !listing && <div className="file-empty">{tr("불러오는 중...")}</div>}
           </div>
         </>
       )}
@@ -421,12 +422,12 @@ export function FileBrowser(props: Props) {
           <span />
         ) : (
           <span>
-            {entries.length}개 항목
+            {tr("{{count}}개 항목", { count: entries.length })}
             {selectedEntries.length > 0 &&
-              ` · ${selectedEntries.length}개 선택${totalSelected > 0 ? ` (${formatSize(totalSelected)})` : ""}`}
+              tr(" · {{count}}개 선택{{value}}", { count: selectedEntries.length, value: totalSelected > 0 ? ` (${formatSize(totalSelected)})` : "" })}
           </span>
         )}
-        {props.loading && listing && <span className="file-loading">불러오는 중...</span>}
+        {props.loading && listing && <span className="file-loading">{tr("불러오는 중...")}</span>}
       </div>
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.entry)} onClose={() => setMenu(null)} />}

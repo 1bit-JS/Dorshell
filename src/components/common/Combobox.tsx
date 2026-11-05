@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { isComposing } from "../../lib/ime";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   value: string;
@@ -92,7 +93,7 @@ export function Combobox({ value, onChange, options, placeholder, emptyLabel, ne
         type="button"
         className="combobox-toggle"
         tabIndex={-1}
-        aria-label="목록 열기"
+        aria-label={tr("목록 열기")}
         // 버튼을 눌러도 입력란의 포커스가 빠지지 않게 한다.
         onMouseDown={(e) => {
           e.preventDefault();

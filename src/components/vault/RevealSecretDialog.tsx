@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { tr, trRich } from "../../lib/i18n";
 
 interface Props {
   /** 마스터 비밀번호를 확인하고 저장된 값을 꺼낸다 (`revealSessionSecret` 또는 `revealCredentialSecret`). */
@@ -53,7 +54,7 @@ export function RevealSecretDialog({ reveal, sessionName, label, onClose }: Prop
     try {
       const value = await reveal(password);
       setPassword("");
-      if (value === null) setError(`저장된 ${label}가 없습니다.`);
+      if (value === null) setError(tr("저장된 {{label}}가 없습니다.", { label }));
       else {
         setSecret(value);
         setLeft(SHOW_SECONDS);
@@ -72,28 +73,27 @@ export function RevealSecretDialog({ reveal, sessionName, label, onClose }: Prop
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch (err) {
-      setError(`복사할 수 없습니다: ${err}`);
+      setError(tr("복사할 수 없습니다: {{err}}", { err }));
     }
   }
 
   return (
-    <Modal title={`저장된 ${label} 보기`} onClose={onClose}>
+    <Modal title={tr("저장된 {{label}} 보기", { label })} onClose={onClose}>
       {secret === null ? (
         <form className="connect-form" onSubmit={submit}>
           <p className="hint">
-            <strong>{sessionName}</strong>에 저장된 {label}를 보려면 마스터 비밀번호를 다시 입력하세요. 저장소가 열려 있어도
-            한 번 더 확인합니다.
+            {trRich("<b>{{sessionName}}</b>에 저장된 {{label}}를 보려면 마스터 비밀번호를 다시 입력하세요. 저장소가 열려 있어도 한 번 더 확인합니다.", { sessionName, label })}
           </p>
-          <Field label="마스터 비밀번호">
+          <Field label={tr("마스터 비밀번호")}>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
           </Field>
           {error && <p className="error">{error}</p>}
           <div className="modal-buttons">
             <button type="button" className="secondary" onClick={onClose}>
-              취소
+              {tr("취소")}
             </button>
             <button type="submit" disabled={!password || busy}>
-              {busy ? "확인 중..." : "확인"}
+              {busy ? tr("확인 중...") : tr("확인")}
             </button>
           </div>
         </form>
@@ -102,17 +102,17 @@ export function RevealSecretDialog({ reveal, sessionName, label, onClose }: Prop
           <div className="reveal-box">
             <input className="mono" readOnly type={visible ? "text" : "password"} value={secret} aria-label={label} />
             <button type="button" className="secondary" onClick={() => setVisible(!visible)}>
-              {visible ? "가리기" : "보이기"}
+              {visible ? tr("가리기") : tr("보이기")}
             </button>
             <button type="button" className="secondary" onClick={copy}>
-              {copied ? "복사됨" : "복사"}
+              {copied ? tr("복사됨") : tr("복사")}
             </button>
           </div>
-          <p className="hint">{left}초 뒤에 다시 가립니다. 복사한 값은 클립보드에 남으니 쓴 뒤에는 다른 것을 복사해 덮어 두세요.</p>
+          <p className="hint">{tr("{{left}}초 뒤에 다시 가립니다. 복사한 값은 클립보드에 남으니 쓴 뒤에는 다른 것을 복사해 덮어 두세요.", { left })}</p>
           {error && <p className="error">{error}</p>}
           <div className="modal-buttons">
             <button type="button" onClick={onClose}>
-              닫기
+              {tr("닫기")}
             </button>
           </div>
         </div>

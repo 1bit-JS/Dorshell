@@ -205,7 +205,7 @@ impl Store {
     pub fn add_command(&self, command: &str) -> anyhow::Result<()> {
         let command = command.trim();
         if command.is_empty() {
-            bail!("명령을 입력하세요");
+            bail!(tr!("명령을 입력하세요"));
         }
         let conn = self.conn.lock().unwrap();
         conn.execute(

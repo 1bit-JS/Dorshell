@@ -86,7 +86,7 @@ impl Store {
             from_row,
         )
         .optional()?
-        .context("키가 존재하지 않습니다")
+        .context(tr!("키가 존재하지 않습니다"))
     }
 
     /// 같은 경로가 이미 등록되어 있으면 그 키의 ID.
@@ -106,10 +106,10 @@ impl Store {
     ) -> anyhow::Result<KeyRecord> {
         let name = name.trim();
         if name.is_empty() {
-            bail!("키 이름을 입력하세요");
+            bail!(tr!("키 이름을 입력하세요"));
         }
         if self.key_id_by_path(path)?.is_some() {
-            bail!("이미 등록된 키 파일입니다: {path}");
+            bail!(tr!("이미 등록된 키 파일입니다: {{path}}", path = path));
         }
         let record = KeyRecord {
             id: uuid::Uuid::new_v4().to_string(),
@@ -137,11 +137,11 @@ impl Store {
     pub fn rename_key(&self, id: &str, name: &str) -> anyhow::Result<()> {
         let name = name.trim();
         if name.is_empty() {
-            bail!("키 이름을 입력하세요");
+            bail!(tr!("키 이름을 입력하세요"));
         }
         let conn = self.conn.lock().unwrap();
         let n = conn.execute("UPDATE keys SET name = ?1 WHERE id = ?2", params![name, id])?;
-        (n == 1).then_some(()).context("키가 존재하지 않습니다")
+        (n == 1).then_some(()).context(tr!("키가 존재하지 않습니다"))
     }
 
     /// 목록에서 지운다. 배포 기록도 함께 지워진다. 파일은 건드리지 않는다.

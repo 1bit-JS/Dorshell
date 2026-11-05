@@ -33,6 +33,7 @@ import { PasteConfirmDialog } from "./components/terminal/PasteConfirmDialog";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
 import "./App.css";
+import { tr } from "./lib/i18n";
 
 /**
  * 띄운 창의 터미널 하나. 이 창은 직접 접속하지 않으므로 접속 정보는 비워 둔다.
@@ -299,7 +300,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
       await getCurrentWebviewWindow().setAlwaysOnTop(next);
       setOnTop(next);
     } catch (e) {
-      setError(`항상 위에 두기를 바꾸지 못했습니다: ${e}`);
+      setError(tr("항상 위에 두기를 바꾸지 못했습니다: {{e}}", { e }));
     }
     session.focus();
   }
@@ -395,7 +396,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
           () => {
             if (pane.id === spec.activePaneId) pane.session.focus();
           },
-          (e) => setError(`이 창으로 가져오지 못했습니다: ${e}`),
+          (e) => setError(tr("이 창으로 가져오지 못했습니다: {{e}}", { e })),
         );
       }
     });
@@ -497,14 +498,14 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
         <span className={`status-dot ${statusClass(status)}`} />
         <span className="popout-title" title={title}>
           {title}
-          {count > 1 && <span className="hint"> · 창 {count}개</span>}
+          {count > 1 && <span className="hint">{" "}{tr("· 창 {{count}}개", { count })}</span>}
         </span>
         {count > 1 && (
           <button
             type="button"
             className={`popout-pin ${broadcast ? "on broadcast" : ""}`}
             aria-pressed={broadcast}
-            title={`동기 입력 ${broadcast ? "끄기" : "켜기"} (Alt+Shift+I) · 이 창의 모든 창에 같은 내용을 입력`}
+            title={tr("동기 입력 {{value}} (Alt+Shift+I) · 이 창의 모든 창에 같은 내용을 입력", { value: broadcast ? tr("끄기") : tr("켜기") })}
             onClick={() => {
               toggleBroadcast();
               session.focus();
@@ -517,7 +518,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
           <button
             type="button"
             className="popout-pin"
-            title={`띄운 창 하나로 모으기 · 띄운 창 ${popoutCount}개를 이 창 자리 근처에 분할 창 하나로 묶습니다`}
+            title={tr("띄운 창 하나로 모으기 · 띄운 창 {{popoutCount}}개를 이 창 자리 근처에 분할 창 하나로 묶습니다", { popoutCount })}
             onClick={() => void sendToMain({ type: "merge", label })}
           >
             <TileIcon />
@@ -527,7 +528,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
           type="button"
           className={`popout-pin ${filesOpen ? "on" : ""}`}
           aria-pressed={filesOpen}
-          title={`파일 패널 ${filesOpen ? "닫기" : "열기"} (Alt+Shift+F) · ${count > 1 ? "고른 창의" : "이 창의"} 서버와 내 PC 사이 파일 전송`}
+          title={tr("파일 패널 {{value}} (Alt+Shift+F) · {{value2}} 서버와 내 PC 사이 파일 전송", { value: filesOpen ? tr("닫기") : tr("열기"), value2: count > 1 ? tr("고른 창의") : tr("이 창의") })}
           onClick={() => void toggleFiles()}
         >
           <FilesIcon />
@@ -536,7 +537,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
           type="button"
           className={`popout-pin ${onTop ? "on" : ""}`}
           aria-pressed={onTop}
-          title={onTop ? "항상 위에 두기 끄기" : "항상 위에 두기 · 다른 프로그램을 써도 이 창이 위에 보입니다"}
+          title={onTop ? tr("항상 위에 두기 끄기") : tr("항상 위에 두기 · 다른 프로그램을 써도 이 창이 위에 보입니다")}
           onClick={() => void toggleOnTop()}
         >
           <PinIcon />
@@ -544,11 +545,11 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
         <button
           type="button"
           className="secondary popout-return"
-          title="앱 안의 원래 자리로 돌려놓습니다 (창을 닫아도 같습니다)"
+          title={tr("앱 안의 원래 자리로 돌려놓습니다 (창을 닫아도 같습니다)")}
           onClick={returnToApp}
         >
           <ReturnIcon />
-          <span className="popout-return-label">원래 자리로</span>
+          <span className="popout-return-label">{tr("원래 자리로")}</span>
         </button>
       </div>
       {error && <div className="popout-error">{error}</div>}
@@ -588,7 +589,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
           onClose={() => void toggleFiles(false)}
         />
       )}
-      {fontToast !== null && <div className="font-toast">글꼴 {fontToast}</div>}
+      {fontToast !== null && <div className="font-toast">{tr("글꼴 {{fontToast}}", { fontToast })}</div>}
       <PasteConfirmDialog />
     </div>
   );
