@@ -170,7 +170,7 @@ impl SshManager {
             let mut exit_status = None;
             let mut error = None;
             let mut boot = if integrate {
-                Boot::new(std::time::Instant::now())
+                Boot::new(std::time::Instant::now(), session_id.clone())
             } else {
                 Boot::done()
             };

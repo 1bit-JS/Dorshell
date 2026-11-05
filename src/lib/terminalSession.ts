@@ -64,13 +64,15 @@ export class TerminalSession {
     this.highlighter = new LogHighlighter(this.term);
     this.highlighter.setEnabled(settings.highlight);
     this.stopSettings = onTerminalSettings((s) => this.applySettings(s));
-    // 셸 연동: 명령이 끝날 때마다 `ESC ] 1337 ; SshProjectCommand=<종료 코드>;<명령 base64> ESC \`
+    // 셸 연동: 명령이 끝날 때마다 `ESC ] 1337 ; SshProjectCommand=<연결 ID>;<종료 코드>;<명령 base64> ESC \`
+    // 로그 파일 내용 등 화면에 찍히는 글자로 가짜 명령을 넣지 못하게, 이 연결의 ID가 맞는 신호만 받는다.
     this.term.parser.registerOscHandler(1337, (data) => {
-      const match = /^SshProjectCommand=(\d+);([A-Za-z0-9+/=]*)$/.exec(data);
+      const match = /^SshProjectCommand=([^;]*);(\d+);([A-Za-z0-9+/=]*)$/.exec(data);
       if (!match) return false;
+      if (match[1] !== this.id) return true;
       try {
-        const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
-        this.onCommand?.(new TextDecoder().decode(bytes), Number(match[1]));
+        const bytes = Uint8Array.from(atob(match[3]), (c) => c.charCodeAt(0));
+        this.onCommand?.(new TextDecoder().decode(bytes), Number(match[2]));
       } catch {
         // 깨진 신호는 버린다.
       }
