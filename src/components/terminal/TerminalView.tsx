@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { TerminalSession } from "../../lib/terminalSession";
 import { ContextMenu } from "../common/ContextMenu";
 import "@xterm/xterm/css/xterm.css";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   session: TerminalSession;
@@ -51,15 +52,15 @@ export function TerminalView({ session, focused }: Props) {
             }}
             items={[
               {
-                label: "복사",
+                label: tr("복사"),
                 shortcut: "Ctrl+C",
                 disabled: !menu.selection,
                 onSelect: () => void session.copySelection(),
               },
-              { label: "붙여넣기", shortcut: "Ctrl+V", onSelect: () => void session.pasteClipboard() },
+              { label: tr("붙여넣기"), shortcut: "Ctrl+V", onSelect: () => void session.pasteClipboard() },
               null,
-              { label: "모두 선택", onSelect: () => session.selectAll() },
-              { label: "스크롤 기록 지우기", onSelect: () => session.clearScrollback() },
+              { label: tr("모두 선택"), onSelect: () => session.selectAll() },
+              { label: tr("스크롤 기록 지우기"), onSelect: () => session.clearScrollback() },
             ]}
           />,
           document.body,

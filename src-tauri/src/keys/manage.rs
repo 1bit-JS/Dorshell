@@ -90,7 +90,7 @@ fn info(store: &Store, id: &str) -> anyhow::Result<KeyInfo> {
     list(store)?
         .into_iter()
         .find(|k| k.record.id == id)
-        .context("키가 존재하지 않습니다")
+        .context(tr!("키가 존재하지 않습니다"))
 }
 
 fn path_string(path: &Path) -> String {
@@ -107,10 +107,10 @@ pub fn create(
     passphrase: Option<&str>,
 ) -> anyhow::Result<KeyInfo> {
     if name.trim().is_empty() {
-        bail!("키 이름을 입력하세요");
+        bail!(tr!("키 이름을 입력하세요"));
     }
     std::fs::create_dir_all(keys_dir)
-        .with_context(|| format!("키 폴더를 만들 수 없습니다: {}", keys_dir.display()))?;
+        .with_context(|| tr!("키 폴더를 만들 수 없습니다: {{keys_dir}}", keys_dir = keys_dir.display()))?;
     let (private, public) = generate(key_type, comment.trim(), passphrase)?;
     let path = unused_path(keys_dir, key_type.file_stem());
     write_private(&path, &private)?;
@@ -135,7 +135,7 @@ pub fn import(
         "" => path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "키".into()),
+            .unwrap_or_else(|| tr!("키")),
         n => n.to_string(),
     };
     let public_line = public.to_openssh()?;
@@ -157,7 +157,7 @@ pub fn import(
 
     let path = path_string(&registered);
     if let Some(existing) = store.key_id_by_path(&path)? {
-        bail!("이미 등록된 키입니다 ({})", store.get_key(&existing)?.name);
+        bail!(tr!("이미 등록된 키입니다 ({{name}})", name = store.get_key(&existing)?.name));
     }
     let record = store.add_key(&name, &path, &public_line, managed)?;
     Ok(ImportResult::Imported {
@@ -185,7 +185,7 @@ pub fn remove(store: &Store, id: &str, delete_files: bool) -> anyhow::Result<()>
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => {
                     return Err(e)
-                        .with_context(|| format!("파일을 지울 수 없습니다: {}", p.display()));
+                        .with_context(|| tr!("파일을 지울 수 없습니다: {{path}}", path = p.display()));
                 }
             }
         }

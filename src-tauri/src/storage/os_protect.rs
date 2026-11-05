@@ -48,10 +48,7 @@ mod imp {
             )
         };
         if ok == 0 {
-            bail!(
-                "Windows 데이터 보호(DPAPI) 암호화에 실패했습니다: {}",
-                std::io::Error::last_os_error()
-            );
+            bail!(tr!("Windows 데이터 보호(DPAPI) 암호화에 실패했습니다: {{error}}", error = std::io::Error::last_os_error()));
         }
         Ok(unsafe { take(out) })
     }
@@ -71,10 +68,7 @@ mod imp {
             )
         };
         if ok == 0 {
-            bail!(
-                "Windows 데이터 보호(DPAPI) 복호화에 실패했습니다: {}",
-                std::io::Error::last_os_error()
-            );
+            bail!(tr!("Windows 데이터 보호(DPAPI) 복호화에 실패했습니다: {{error}}", error = std::io::Error::last_os_error()));
         }
         Ok(Zeroizing::new(unsafe { take(out) }))
     }
@@ -85,11 +79,11 @@ mod imp {
     use zeroize::Zeroizing;
 
     pub fn protect(_: &[u8]) -> anyhow::Result<Vec<u8>> {
-        anyhow::bail!("이 OS에서는 자동 잠금 해제를 지원하지 않습니다")
+        anyhow::bail!(tr!("이 OS에서는 자동 잠금 해제를 지원하지 않습니다"))
     }
 
     pub fn unprotect(_: &[u8]) -> anyhow::Result<Zeroizing<Vec<u8>>> {
-        anyhow::bail!("이 OS에서는 자동 잠금 해제를 지원하지 않습니다")
+        anyhow::bail!(tr!("이 OS에서는 자동 잠금 해제를 지원하지 않습니다"))
     }
 }
 

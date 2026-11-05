@@ -1,14 +1,15 @@
-import { SHORTCUTS, type ShortcutGroup } from "../../lib/shortcuts";
+import { shortcuts, type ShortcutGroup } from "../../lib/shortcuts";
 import { Modal } from "./Modal";
+import { tr } from "../../lib/i18n";
 
 /** 단축키 목록 (Ctrl+Shift+/, 터미널 밖에서는 F1). */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
-    <Modal title="단축키" onClose={onClose} wide>
+    <Modal title={tr("단축키")} onClose={onClose} wide>
       <div className="shortcuts">
         {/* 탭·분할 창은 왼쪽, 나머지는 오른쪽 */}
-        <div className="shortcuts-column">{SHORTCUTS.slice(0, 2).map(renderGroup)}</div>
-        <div className="shortcuts-column">{SHORTCUTS.slice(2).map(renderGroup)}</div>
+        <div className="shortcuts-column">{shortcuts().slice(0, 2).map(renderGroup)}</div>
+        <div className="shortcuts-column">{shortcuts().slice(2).map(renderGroup)}</div>
       </div>
     </Modal>
   );

@@ -1,4 +1,5 @@
 import type { VaultStatus } from "../../lib/vault";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   status: VaultStatus | null;
@@ -18,28 +19,28 @@ export function VaultBar({ status, onUnlock, onLock, onChangePassword, onSetReme
   return (
     <div className="vault-bar">
       <div className="vault-bar-row">
-        <span title="비밀번호 저장소: 저장한 비밀번호·패스프레이즈는 마스터 비밀번호로 암호화됩니다">
-          암호 저장소 ·{" "}
-          <span className={status.unlocked ? "vault-unlocked" : "vault-locked"}>{status.unlocked ? "열림" : "잠김"}</span>
+        <span title={tr("비밀번호 저장소: 저장한 비밀번호·패스프레이즈는 마스터 비밀번호로 암호화됩니다")}>
+          {tr("암호 저장소 ·")}{" "}
+          <span className={status.unlocked ? "vault-unlocked" : "vault-locked"}>{status.unlocked ? tr("열림") : tr("잠김")}</span>
         </span>
         <span className="vault-bar-actions">
           {status.unlocked ? (
             <>
-              <button type="button" className="link-button" onClick={onChangePassword} title="마스터 비밀번호 변경">
-                변경
+              <button type="button" className="link-button" onClick={onChangePassword} title={tr("마스터 비밀번호 변경")}>
+                {tr("변경")}
               </button>
               <button
                 type="button"
                 className="link-button"
                 onClick={onLock}
-                title="저장된 비밀번호로 접속하거나 다시 연결할 때 마스터 비밀번호를 다시 묻습니다"
+                title={tr("저장된 비밀번호로 접속하거나 다시 연결할 때 마스터 비밀번호를 다시 묻습니다")}
               >
-                잠그기
+                {tr("잠그기")}
               </button>
             </>
           ) : (
             <button type="button" className="link-button" onClick={onUnlock}>
-              잠금 해제
+              {tr("잠금 해제")}
             </button>
           )}
         </span>
@@ -47,7 +48,7 @@ export function VaultBar({ status, onUnlock, onLock, onChangePassword, onSetReme
       {status.rememberSupported && (
         <label
           className="checkbox vault-remember"
-          title={status.unlocked ? "같은 Windows 계정이면 앱을 켤 때 마스터 비밀번호를 묻지 않습니다" : "잠금을 해제해야 켤 수 있습니다"}
+          title={status.unlocked ? tr("같은 Windows 계정이면 앱을 켤 때 마스터 비밀번호를 묻지 않습니다") : tr("잠금을 해제해야 켤 수 있습니다")}
         >
           <input
             type="checkbox"
@@ -55,7 +56,7 @@ export function VaultBar({ status, onUnlock, onLock, onChangePassword, onSetReme
             disabled={!status.unlocked && !status.remembered}
             onChange={(e) => onSetRemember(e.target.checked)}
           />
-          앱을 켤 때 자동으로 잠금 해제
+          {tr("앱을 켤 때 자동으로 잠금 해제")}
         </label>
       )}
     </div>

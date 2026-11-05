@@ -9,6 +9,7 @@ import { LogHighlighter } from "./logHighlight";
 import { confirmPaste, pasteMayRun, sanitizePaste } from "./pasteGuard";
 import { type TerminalSettings, onTerminalSettings, terminalSettings } from "./terminalSettings";
 import { type ConnectParams, sshConnect, sshDisconnect, sshRedirect, sshResize, sshWrite } from "./ssh";
+import { tr } from "./i18n";
 
 export type SessionStatus =
   | { state: "connecting" }
@@ -222,9 +223,9 @@ export class TerminalSession {
     }
 
     const { target, jump } = this.params;
-    const via = jump ? ` (점프 서버 ${jump.username}@${jump.host}:${jump.port} 경유)` : "";
+    const via = jump ? tr(" (점프 서버 {{username}}@{{host}}:{{port}} 경유)", { username: jump.username, host: jump.host, port: jump.port }) : "";
     this.onStatus({ state: "connecting" });
-    this.output(`\x1b[90m${target.username}@${target.host}:${target.port}${via} 에 접속하는 중...\x1b[0m\r\n`);
+    this.output(tr("\u001b[90m{{username}}@{{host}}:{{port}}{{via}} 에 접속하는 중...\u001b[0m\r\n", { username: target.username, host: target.host, port: target.port, via }));
     try {
       const id = await withHostKeyCheck(() =>
         sshConnect(
@@ -272,8 +273,8 @@ export class TerminalSession {
    */
   closed(exitStatus: number | null, error: string | null) {
     this.id = null;
-    const reason = error ?? (exitStatus != null ? `종료 코드 ${exitStatus}` : "");
-    this.term.writeln(`\r\n\x1b[90m[연결 종료${reason ? `: ${reason}` : ""}]\x1b[0m`);
+    const reason = error ?? (exitStatus != null ? tr("종료 코드 {{exitStatus}}", { exitStatus }) : "");
+    this.term.writeln(tr("\r\n\u001b[90m[연결 종료{{value}}]\u001b[0m", { value: reason ? `: ${reason}` : "" }));
     this.onStatus({ state: "closed", exitStatus, error });
   }
 

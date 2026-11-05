@@ -59,21 +59,18 @@ pub struct SaveOptions {
 pub async fn read(sftp: &SftpSession, path: &str) -> anyhow::Result<TextFile> {
     let meta = remote::stat(sftp, path)
         .await
-        .with_context(|| format!("{path}을(를) 찾을 수 없습니다"))?;
+        .with_context(|| tr!("{{path}}을(를) 찾을 수 없습니다", path = path))?;
     if !remote::is_file(&meta) {
-        bail!("파일이 아니라서 편집할 수 없습니다");
+        bail!(tr!("파일이 아니라서 편집할 수 없습니다"));
     }
     let size = meta.size.unwrap_or(0);
     if size > MAX_EDIT_SIZE {
-        bail!(
-            "파일이 너무 큽니다 ({}MB까지 편집할 수 있습니다). 내려받아서 여세요.",
-            MAX_EDIT_SIZE / 1024 / 1024
-        );
+        bail!(tr!("파일이 너무 큽니다 ({{mb}}MB까지 편집할 수 있습니다). 내려받아서 여세요.", mb = MAX_EDIT_SIZE / 1024 / 1024));
     }
     let data = sftp
         .read(path)
         .await
-        .with_context(|| format!("{path}을(를) 읽을 수 없습니다"))?;
+        .with_context(|| tr!("{{path}}을(를) 읽을 수 없습니다", path = path))?;
     let text = decode(data)?;
     let bom = text.starts_with(BOM);
     let text = text.strip_prefix(BOM).unwrap_or(&text);
@@ -90,12 +87,10 @@ pub async fn read(sftp: &SftpSession, path: &str) -> anyhow::Result<TextFile> {
 /// 텍스트로 열 수 있는지 확인하고 UTF-8로 읽는다. 바이너리나 다른 인코딩을 편집기로 열었다가 저장하면 깨진다.
 fn decode(data: Vec<u8>) -> anyhow::Result<String> {
     if data.iter().take(8192).any(|&b| b == 0) {
-        bail!("텍스트 파일이 아닙니다 (바이너리 파일은 편집할 수 없습니다)");
+        bail!(tr!("텍스트 파일이 아닙니다 (바이너리 파일은 편집할 수 없습니다)"));
     }
     String::from_utf8(data).map_err(|_| {
-        anyhow::anyhow!(
-            "UTF-8 텍스트가 아니라서 편집할 수 없습니다. 깨지지 않도록 열지 않았습니다."
-        )
+        anyhow::anyhow!(tr!("UTF-8 텍스트가 아니라서 편집할 수 없습니다. 깨지지 않도록 열지 않았습니다."))
     })
 }
 
@@ -131,7 +126,7 @@ pub async fn write(
     let current = remote::stat(sftp, path).await;
     match &current {
         Some(_) if opts.create_new => return Ok(SaveResult::Exists),
-        Some(meta) if !remote::is_file(meta) => bail!("같은 이름의 폴더가 있어 저장할 수 없습니다"),
+        Some(meta) if !remote::is_file(meta) => bail!(tr!("같은 이름의 폴더가 있어 저장할 수 없습니다")),
         Some(meta) => {
             let now = meta.mtime.map(u64::from);
             if opts.expected_modified.is_some() && now != opts.expected_modified {
@@ -151,7 +146,7 @@ pub async fn write(
     if !replaced {
         // 새 파일이거나 바꿔치기할 수 없는 경우. 기존 파일이면 그 자리에 덮어써서 소유자·권한을 유지한다.
         let mut file = sftp.create(path).await.with_context(|| {
-            format!("{path}에 쓸 수 없습니다. 이 사용자에게 쓰기 권한이 있는지 확인하세요.")
+            tr!("{{path}}에 쓸 수 없습니다. 이 사용자에게 쓰기 권한이 있는지 확인하세요.", path = path)
         })?;
         file.write_all(&data).await?;
         file.shutdown().await?;
@@ -161,7 +156,7 @@ pub async fn write(
     }
     let meta = remote::stat(sftp, path)
         .await
-        .context("저장한 파일을 확인할 수 없습니다")?;
+        .context(tr!("저장한 파일을 확인할 수 없습니다"))?;
     Ok(SaveResult::Saved {
         modified: meta.mtime.map(u64::from),
         size: meta.size.unwrap_or(0),
@@ -243,20 +238,20 @@ async fn fill_and_swap(
 ) -> anyhow::Result<bool> {
     file.write_all(data)
         .await
-        .with_context(|| format!("{target}을(를) 저장할 수 없습니다. 원본은 그대로입니다."))?;
+        .with_context(|| tr!("{{target}}을(를) 저장할 수 없습니다. 원본은 그대로입니다.", target = target))?;
     // 서버가 지원하면 디스크에 내린 뒤에 바꾼다 (전원이 나가도 빈 파일로 바뀌지 않게).
     file.sync_all()
         .await
-        .with_context(|| format!("{target}을(를) 저장할 수 없습니다. 원본은 그대로입니다."))?;
+        .with_context(|| tr!("{{target}}을(를) 저장할 수 없습니다. 원본은 그대로입니다.", target = target))?;
     file.shutdown()
         .await
-        .with_context(|| format!("{target}을(를) 저장할 수 없습니다. 원본은 그대로입니다."))?;
+        .with_context(|| tr!("{{target}}을(를) 저장할 수 없습니다. 원본은 그대로입니다.", target = target))?;
 
     let written = remote::stat(sftp, temp)
         .await
-        .context("임시 파일을 확인할 수 없습니다. 원본은 그대로입니다.")?;
+        .context(tr!("임시 파일을 확인할 수 없습니다. 원본은 그대로입니다."))?;
     if written.size != Some(data.len() as u64) {
-        bail!("{target}을(를) 끝까지 쓰지 못했습니다. 원본은 그대로입니다.");
+        bail!(tr!("{{target}}을(를) 끝까지 쓰지 못했습니다. 원본은 그대로입니다.", target = target));
     }
     if (written.uid, written.gid) != (current.uid, current.gid) {
         let owner = FileAttributes {
@@ -340,7 +335,7 @@ pub async fn remove_legacy_integration(sftp: &SftpSession) -> anyhow::Result<Vec
         let mut file = sftp
             .create(path.as_str())
             .await
-            .with_context(|| format!("{path}에 쓸 수 없습니다"))?;
+            .with_context(|| tr!("{{path}}에 쓸 수 없습니다", path = path))?;
         file.write_all(&updated).await?;
         file.shutdown().await?;
         removed.push(rc.to_string());

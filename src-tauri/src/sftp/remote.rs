@@ -83,7 +83,7 @@ pub async fn resolve(sftp: &SftpSession, path: &str) -> anyhow::Result<String> {
     };
     sftp.canonicalize(path.as_str())
         .await
-        .with_context(|| format!("{path} 경로를 찾을 수 없습니다"))
+        .with_context(|| tr!("{{path}} 경로를 찾을 수 없습니다", path = path))
 }
 
 pub async fn list(sftp: &SftpSession, path: &str) -> anyhow::Result<Listing> {
@@ -92,7 +92,7 @@ pub async fn list(sftp: &SftpSession, path: &str) -> anyhow::Result<Listing> {
     let dir = sftp
         .read_dir(path.as_str())
         .await
-        .with_context(|| format!("{path} 폴더를 열 수 없습니다"))?;
+        .with_context(|| tr!("{{path}} 폴더를 열 수 없습니다", path = path))?;
     for entry in dir {
         let name = entry.file_name();
         if name == "." || name == ".." {
@@ -135,16 +135,16 @@ pub async fn stat(sftp: &SftpSession, path: &str) -> Option<Metadata> {
 pub async fn mkdir(sftp: &SftpSession, path: &str) -> anyhow::Result<()> {
     sftp.create_dir(path)
         .await
-        .with_context(|| format!("{path} 폴더를 만들 수 없습니다"))
+        .with_context(|| tr!("{{path}} 폴더를 만들 수 없습니다", path = path))
 }
 
 pub async fn rename(sftp: &SftpSession, from: &str, to: &str) -> anyhow::Result<()> {
     if stat(sftp, to).await.is_some() {
-        bail!("{}: 같은 이름이 이미 있습니다", file_name(to));
+        bail!(tr!("{{name}}: 같은 이름이 이미 있습니다", name = file_name(to)));
     }
     sftp.rename(from, to)
         .await
-        .with_context(|| format!("{} 이름을 바꿀 수 없습니다", file_name(from)))
+        .with_context(|| tr!("{{name}} 이름을 바꿀 수 없습니다", name = file_name(from)))
 }
 
 /// 파일이나 폴더(안의 내용까지)를 지운다. 링크는 링크만 지운다.
@@ -156,7 +156,7 @@ pub fn remove<'a>(
         let meta = sftp
             .symlink_metadata(path)
             .await
-            .with_context(|| format!("{path}을(를) 찾을 수 없습니다"))?;
+            .with_context(|| tr!("{{path}}을(를) 찾을 수 없습니다", path = path))?;
         if is_dir(&meta) {
             for entry in sftp.read_dir(path).await? {
                 let name = entry.file_name();
@@ -166,11 +166,11 @@ pub fn remove<'a>(
             }
             sftp.remove_dir(path)
                 .await
-                .with_context(|| format!("{path} 폴더를 지울 수 없습니다"))
+                .with_context(|| tr!("{{path}} 폴더를 지울 수 없습니다", path = path))
         } else {
             sftp.remove_file(path)
                 .await
-                .with_context(|| format!("{path}을(를) 지울 수 없습니다"))
+                .with_context(|| tr!("{{path}}을(를) 지울 수 없습니다", path = path))
         }
     })
 }
@@ -182,7 +182,7 @@ pub async fn chmod(sftp: &SftpSession, path: &str, mode: u32) -> anyhow::Result<
     };
     sftp.set_metadata(path, attrs)
         .await
-        .with_context(|| format!("{} 권한을 바꿀 수 없습니다", file_name(path)))
+        .with_context(|| tr!("{{name}} 권한을 바꿀 수 없습니다", name = file_name(path)))
 }
 
 #[cfg(test)]

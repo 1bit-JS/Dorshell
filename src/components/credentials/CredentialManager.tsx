@@ -7,6 +7,7 @@ import { Field } from "../common/Field";
 import { UserIcon } from "../common/icons";
 import { Modal } from "../common/Modal";
 import { type CredentialFormResult, CredentialEditor } from "./CredentialEditor";
+import { tr, trRich } from "../../lib/i18n";
 
 interface Props {
   credentials: Credential[];
@@ -44,30 +45,29 @@ export function CredentialManager({ credentials, sessions, keys, onSave, onDelet
   }
 
   return (
-    <Modal title="계정" onClose={onClose} wide>
+    <Modal title={tr("계정 관리")} onClose={onClose} wide>
       <div className="key-manager">
         <div className="key-manager-toolbar">
           <p className="hint">
-            사용자 이름과 비밀번호(또는 개인키)를 계정으로 만들어 두면, 세션 편집·빠른 접속에서 골라 씁니다. 여러 세션이 같은
-            계정을 쓰면 비밀번호를 여기서 한 번만 바꾸면 됩니다.
+            {tr("사용자 이름과 비밀번호(또는 개인키)를 계정으로 만들어 두면, 세션 편집·빠른 접속에서 골라 씁니다. 여러 세션이 같은 계정을 쓰면 비밀번호를 여기서 한 번만 바꾸면 됩니다.")}
           </p>
           <div className="key-manager-actions">
             <button type="button" className="secondary" onClick={() => setDialog({ kind: "import" })} disabled={importable.length === 0}>
-              세션에서 가져오기
+              {tr("세션에서 가져오기")}
             </button>
             <button type="button" onClick={() => setDialog({ kind: "edit", credential: emptyCredential })}>
-              + 새 계정
+              {tr("+ 새 계정")}
             </button>
           </div>
         </div>
 
         {notice && (
-          <p className="notice" onClick={() => setNotice(null)} title="클릭해서 닫기">
+          <p className="notice" onClick={() => setNotice(null)} title={tr("클릭해서 닫기")}>
             {notice}
           </p>
         )}
         {error && (
-          <p className="error" onClick={() => setError(null)} title="클릭해서 닫기">
+          <p className="error" onClick={() => setError(null)} title={tr("클릭해서 닫기")}>
             {error}
           </p>
         )}
@@ -75,8 +75,8 @@ export function CredentialManager({ credentials, sessions, keys, onSave, onDelet
         {credentials.length === 0 ? (
           <div className="key-empty">
             <UserIcon size={28} />
-            <p>등록된 계정이 없습니다.</p>
-            <p className="hint">"+ 새 계정"으로 만들거나, 쓰던 세션의 사용자 이름·비밀번호를 "세션에서 가져오기"로 옮기세요.</p>
+            <p>{tr("등록된 계정이 없습니다.")}</p>
+            <p className="hint">{tr("\"+ 새 계정\"으로 만들거나, 쓰던 세션의 사용자 이름·비밀번호를 \"세션에서 가져오기\"로 옮기세요.")}</p>
           </div>
         ) : (
           groupByUsername(credentials).map(([username, list]) => (
@@ -93,9 +93,9 @@ export function CredentialManager({ credentials, sessions, keys, onSave, onDelet
                     <li key={c.id} className="key-card">
                       <div className="key-card-head">
                         <span className="key-name">{c.name}</span>
-                        <span className="badge">{c.authType === "password" ? "비밀번호" : "개인키"}</span>
+                        <span className="badge">{c.authType === "password" ? tr("비밀번호") : tr("개인키")}</span>
                         <span className={`badge ${c.hasSecret ? "badge-ok" : "badge-muted"}`}>
-                          {c.hasSecret ? "저장됨" : "접속할 때 묻기"}
+                          {c.hasSecret ? tr("저장됨") : tr("접속할 때 묻기")}
                         </span>
                       </div>
                       {c.keyPath && (
@@ -108,7 +108,7 @@ export function CredentialManager({ credentials, sessions, keys, onSave, onDelet
                       <div className="key-usage">
                         {users.length > 0 ? (
                           <span>
-                            쓰는 세션:{" "}
+                            {tr("쓰는 세션:")}{" "}
                             {users.map((s) => (
                               <span key={s.id} className="chip" title={sessionAddress(s)}>
                                 {s.name}
@@ -116,41 +116,41 @@ export function CredentialManager({ credentials, sessions, keys, onSave, onDelet
                             ))}
                           </span>
                         ) : (
-                          <span className="hint">쓰는 세션 없음</span>
+                          <span className="hint">{tr("쓰는 세션 없음")}</span>
                         )}
                       </div>
                       {confirmDelete === c.id ? (
                         <>
                           <div className="key-actions confirm">
-                            <span>"{credentialLabel(c)}" 계정을 삭제할까요?</span>
+                            <span>{tr("\"{{credentialLabel}}\" 계정을 삭제할까요?", { credentialLabel: credentialLabel(c) })}</span>
                             <button
                               type="button"
                               className="danger"
                               onClick={() =>
-                                act(() => onDelete(c), `"${credentialLabel(c)}" 계정을 삭제했습니다.`).then(() =>
+                                act(() => onDelete(c), tr("\"{{credentialLabel}}\" 계정을 삭제했습니다.", { credentialLabel: credentialLabel(c) })).then(() =>
                                   setConfirmDelete(null),
                                 )
                               }
                             >
-                              삭제
+                              {tr("삭제")}
                             </button>
                             <button type="button" className="secondary" onClick={() => setConfirmDelete(null)}>
-                              취소
+                              {tr("취소")}
                             </button>
                           </div>
                           {users.length > 0 && (
                             <p className="hint">
-                              쓰던 세션 {users.length}개는 사용자 이름을 그대로 두고, 비밀번호는 접속할 때 묻습니다.
+                              {tr("쓰던 세션 {{count}}개는 사용자 이름을 그대로 두고, 비밀번호는 접속할 때 묻습니다.", { count: users.length })}
                             </p>
                           )}
                         </>
                       ) : (
                         <div className="key-actions">
                           <button type="button" onClick={() => setDialog({ kind: "edit", credential: c })}>
-                            편집
+                            {tr("편집")}
                           </button>
                           <button type="button" className="secondary" onClick={() => setConfirmDelete(c.id)}>
-                            삭제
+                            {tr("삭제")}
                           </button>
                         </div>
                       )}
@@ -172,7 +172,7 @@ export function CredentialManager({ credentials, sessions, keys, onSave, onDelet
           onSubmit={async (result) => {
             await onSave(result);
             setDialog(null);
-            setNotice(`"${credentialLabel({ ...result.credential, name: result.credential.name.trim() || result.credential.username })}" 계정을 저장했습니다.`);
+            setNotice(tr("\"{{credentialLabel}}\" 계정을 저장했습니다.", { credentialLabel: credentialLabel({ ...result.credential, name: result.credential.name.trim() || result.credential.username }) }));
             setError(null);
           }}
           onClose={() => setDialog(null)}
@@ -184,7 +184,7 @@ export function CredentialManager({ credentials, sessions, keys, onSave, onDelet
           onImport={async (session, name) => {
             await onImport(session, name);
             setDialog(null);
-            setNotice(`"${session.name}"의 접속 정보로 계정을 만들었습니다. 다른 세션도 쓰게 하려면 "편집"에서 고르세요.`);
+            setNotice(tr("\"{{name}}\"의 접속 정보로 계정을 만들었습니다. 다른 세션도 쓰게 하려면 \"편집\"에서 고르세요.", { name: session.name }));
             setError(null);
           }}
           onClose={() => setDialog(null)}
@@ -224,9 +224,9 @@ function ImportDialog({
   }
 
   return (
-    <Modal title="세션에서 계정 가져오기" onClose={onClose}>
+    <Modal title={tr("세션에서 계정 가져오기")} onClose={onClose}>
       <form className="connect-form" onSubmit={submit}>
-        <Field label="세션">
+        <Field label={tr("세션")}>
           <select value={sessionId} onChange={(e) => setSessionId(e.target.value)} autoFocus>
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
@@ -235,24 +235,25 @@ function ImportDialog({
             ))}
           </select>
         </Field>
-        <Field label="계정 이름">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={session ? `비워 두면 ${session.username}` : ""} />
+        <Field label={tr("계정 이름")}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={session ? tr("비워 두면 {{username}}", { username: session.username }) : ""} />
         </Field>
         {session && (
           <p className="hint">
-            사용자 <strong>{session.username}</strong>
-            {session.authType === "key" ? `, 개인키 ${session.keyPath ?? ""}` : ""}
-            {session.hasSecret ? "와 저장된 비밀번호를 계정으로 옮기고" : "로 계정을 만들고 (저장된 비밀번호 없음)"}, 이 세션은
-            그 계정을 씁니다.
+            {trRich("사용자 <b>{{username}}</b>{{key}}{{secret}}, 이 세션은 그 계정을 씁니다.", {
+              username: session.username,
+              key: session.authType === "key" ? tr(", 개인키 {{path}}", { path: session.keyPath ?? "" }) : "",
+              secret: session.hasSecret ? tr("와 저장된 비밀번호를 계정으로 옮기고") : tr("로 계정을 만들고 (저장된 비밀번호 없음)"),
+            })}
           </p>
         )}
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {tr("취소")}
           </button>
           <button type="submit" disabled={!session || busy}>
-            가져오기
+            {tr("가져오기")}
           </button>
         </div>
       </form>

@@ -133,7 +133,7 @@ impl Store {
         if let Some(id) = &s.credential_id {
             let (username, auth_type, key_path) = self
                 .credential_auth(id)?
-                .context("고른 계정이 없습니다. 계정 목록을 새로 고친 뒤 다시 고르세요.")?;
+                .context(tr!("고른 계정이 없습니다. 계정 목록을 새로 고친 뒤 다시 고르세요."))?;
             s.username = username;
             s.auth_type = auth_type;
             s.key_path = key_path;
@@ -145,16 +145,16 @@ impl Store {
         s.key_path = non_empty(s.key_path);
         s.jump_id = non_empty(s.jump_id);
         if s.host.is_empty() || s.username.is_empty() {
-            bail!("호스트와 사용자 이름을 입력하세요");
+            bail!(tr!("호스트와 사용자 이름을 입력하세요"));
         }
         if s.name.is_empty() {
             s.name = format!("{}@{}", s.username, s.host);
         }
         if s.port == 0 {
-            bail!("포트가 올바르지 않습니다");
+            bail!(tr!("포트가 올바르지 않습니다"));
         }
         match s.auth_type {
-            AuthType::Key if s.key_path.is_none() => bail!("개인키 파일을 선택하세요"),
+            AuthType::Key if s.key_path.is_none() => bail!(tr!("개인키 파일을 선택하세요")),
             AuthType::Password => s.key_path = None,
             AuthType::Key => {}
         }
@@ -162,7 +162,7 @@ impl Store {
             s.id = uuid::Uuid::new_v4().to_string();
         }
         if s.jump_id.as_deref() == Some(s.id.as_str()) {
-            bail!("자기 자신을 점프 서버로 지정할 수 없습니다");
+            bail!(tr!("자기 자신을 점프 서버로 지정할 수 없습니다"));
         }
 
         let mut conn = self.conn.lock().unwrap();
@@ -174,7 +174,7 @@ impl Store {
                 |r| r.get(0),
             )?;
             if !exists {
-                bail!("점프 서버로 지정한 세션이 없습니다");
+                bail!(tr!("점프 서버로 지정한 세션이 없습니다"));
             }
         }
         // 인증 방식이나 키가 바뀌면 저장된 비밀번호·패스프레이즈는 더 이상 맞지 않는다.
@@ -228,7 +228,7 @@ impl Store {
             "UPDATE sessions SET last_connected_at = ?1 WHERE id = ?2",
             params![now_ms(), id],
         )?;
-        (n == 1).then_some(()).context("세션이 존재하지 않습니다")
+        (n == 1).then_some(()).context(tr!("세션이 존재하지 않습니다"))
     }
 }
 

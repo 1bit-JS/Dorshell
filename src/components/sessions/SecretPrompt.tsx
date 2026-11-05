@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import type { SecretRequest } from "../../lib/sessions";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { tr } from "../../lib/i18n";
 
 type Role = SecretRequest["role"];
 
@@ -51,16 +52,16 @@ export function SecretPrompt({ title, requests, rememberable, onSubmit, onCancel
                   checked={remember[r.role]}
                   onChange={(e) => setRemember((v) => ({ ...v, [r.role]: e.target.checked }))}
                 />
-                접속에 성공하면 저장
+                {tr("접속에 성공하면 저장")}
               </label>
             )}
           </div>
         ))}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onCancel}>
-            취소
+            {tr("취소")}
           </button>
-          <button type="submit">접속</button>
+          <button type="submit">{tr("접속")}</button>
         </div>
       </form>
     </Modal>

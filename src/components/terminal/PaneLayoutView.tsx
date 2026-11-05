@@ -5,6 +5,7 @@ import type { SessionStatus, TerminalSession } from "../../lib/terminalSession";
 import { BroadcastIcon, FloatIcon } from "../common/icons";
 import { statusClass, statusText } from "./TerminalTabs";
 import { TerminalView } from "./TerminalView";
+import { tr } from "../../lib/i18n";
 
 /** 창 하나를 그리는 데 필요한 정보. */
 export interface PaneInfo {
@@ -88,7 +89,7 @@ function Split({ layout, first, second, onResize }: SplitProps) {
         className="split-divider"
         role="separator"
         aria-orientation={row ? "vertical" : "horizontal"}
-        title="끌어서 크기 조절"
+        title={tr("끌어서 크기 조절")}
         onPointerDown={(e) => {
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -134,7 +135,7 @@ function Pane({
       {!single && (
         <div
           className="pane-header"
-          title={`${pane.tooltip} · ${statusText(status)}${onHeaderPointerDown ? " · 끌어서 다른 창 옆이나 탭 줄로 옮기기" : ""}`}
+          title={`${pane.tooltip} · ${statusText(status)}${onHeaderPointerDown ? tr(" · 끌어서 다른 창 옆이나 탭 줄로 옮기기") : ""}`}
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest("button") || !onHeaderPointerDown) return;
             // 끌기 준비로 기본 동작(mousedown)을 막으므로 여기서 활성 창으로 만든다.
@@ -152,21 +153,21 @@ function Pane({
             <button
               type="button"
               className={`pane-broadcast ${broadcast ? "on" : ""}`}
-              title={broadcast ? "동기 입력에서 이 창 빼기" : "이 창도 동기 입력 받기"}
+              title={broadcast ? tr("동기 입력에서 이 창 빼기") : tr("이 창도 동기 입력 받기")}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleBroadcast(pane.id);
               }}
             >
               <BroadcastIcon size={12} />
-              {broadcast ? "동기" : "제외"}
+              {broadcast ? tr("동기") : tr("제외")}
             </button>
           )}
           {onFloatPane && (
             <button
               type="button"
               className="pane-float"
-              title="떠 있는 창으로 띄우기"
+              title={tr("떠 있는 창으로 띄우기")}
               onClick={(e) => {
                 e.stopPropagation();
                 onFloatPane(pane.id);
@@ -179,7 +180,7 @@ function Pane({
             <button
               type="button"
               className="pane-close"
-              title="창 닫기 (Ctrl+Shift+W)"
+              title={tr("창 닫기 (Ctrl+Shift+W)")}
               onClick={(e) => {
                 e.stopPropagation();
                 onClosePane(pane.id);
@@ -200,11 +201,11 @@ function Pane({
           <span className="session-notice-actions">
             {onEditConnection && (
               <button type="button" className="secondary" onClick={() => onEditConnection(pane.id)}>
-                연결 정보 수정
+                {tr("연결 정보 수정")}
               </button>
             )}
             <button type="button" onClick={() => onReconnect(pane.id)}>
-              다시 연결
+              {tr("다시 연결")}
             </button>
           </span>
         </div>

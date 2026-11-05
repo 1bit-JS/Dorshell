@@ -2,6 +2,7 @@ import type { PointerEvent, ReactNode } from "react";
 
 import type { SessionStatus } from "../../lib/terminalSession";
 import { BroadcastIcon, PopoutIcon } from "../common/icons";
+import { tr } from "../../lib/i18n";
 
 export interface TabInfo {
   id: string;
@@ -18,11 +19,11 @@ export interface TabInfo {
 export function statusText(status: SessionStatus) {
   switch (status.state) {
     case "connecting":
-      return "접속 중";
+      return tr("접속 중");
     case "connected":
-      return "연결됨";
+      return tr("연결됨");
     case "closed":
-      return status.error ? "오류" : "연결 종료";
+      return status.error ? tr("오류") : tr("연결 종료");
   }
 }
 
@@ -54,7 +55,7 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onCon
           aria-selected={tab.id === activeId}
           className={`terminal-tab ${tab.id === activeId ? "active" : ""}`}
           data-tab-id={tab.id}
-          title={`${tab.tooltip} · ${statusText(tab.status)} · 끌어서 순서 바꾸기, 다른 탭 위에 잠깐 멈췄다 창 옆에 놓으면 합치기`}
+          title={tr("{{tooltip}} · {{statusText}} · 끌어서 순서 바꾸기, 다른 탭 위에 잠깐 멈췄다 창 옆에 놓으면 합치기", { tooltip: tab.tooltip, statusText: statusText(tab.status) })}
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest("button")) return;
             onTabPointerDown?.(tab.id, e);
@@ -70,19 +71,19 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onCon
           <span className={`status-dot ${statusClass(tab.status)}`} />
           <span className="terminal-tab-title">{tab.title}</span>
           {tab.broadcast && (
-            <span className="tab-broadcast" title="동기 입력 중">
+            <span className="tab-broadcast" title={tr("동기 입력 중")}>
               <BroadcastIcon size={12} />
             </span>
           )}
           {tab.popout && (
-            <span className="tab-popout" title="앱 밖의 창에 띄워 둔 탭">
+            <span className="tab-popout" title={tr("앱 밖의 창에 띄워 둔 탭")}>
               <PopoutIcon size={12} />
             </span>
           )}
           <button
             type="button"
             className="terminal-tab-close"
-            title="탭 닫기"
+            title={tr("탭 닫기")}
             onClick={(e) => {
               e.stopPropagation();
               onClose(tab.id);

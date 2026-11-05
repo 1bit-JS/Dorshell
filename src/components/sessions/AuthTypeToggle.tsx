@@ -1,4 +1,5 @@
 import type { AuthType } from "../../lib/sessions";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   value: AuthType;
@@ -9,10 +10,10 @@ export function AuthTypeToggle({ value, onChange }: Props) {
   return (
     <div className="segmented">
       <button type="button" className={value === "password" ? "active" : ""} onClick={() => onChange("password")}>
-        비밀번호
+        {tr("비밀번호")}
       </button>
       <button type="button" className={value === "key" ? "active" : ""} onClick={() => onChange("key")}>
-        개인키
+        {tr("개인키")}
       </button>
     </div>
   );

@@ -39,16 +39,15 @@ pub struct HostKeyIssue {
 impl std::fmt::Display for HostKeyIssue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.kind {
-            IssueKind::Unknown => write!(
-                f,
-                "처음 접속하는 서버입니다. 호스트 키를 확인하세요 ({} {})",
-                self.algorithm, self.fingerprint
-            ),
-            IssueKind::Changed => write!(
-                f,
-                "호스트 키가 변경되었습니다! 중간자 공격일 수 있어 접속을 중단합니다. 서버 지문: {}",
-                self.fingerprint
-            ),
+            IssueKind::Unknown => f.write_str(&tr!(
+                "처음 접속하는 서버입니다. 호스트 키를 확인하세요 ({{algorithm}} {{fingerprint}})",
+                algorithm = self.algorithm,
+                fingerprint = self.fingerprint
+            )),
+            IssueKind::Changed => f.write_str(&tr!(
+                "호스트 키가 변경되었습니다! 중간자 공격일 수 있어 접속을 중단합니다. 서버 지문: {{fingerprint}}",
+                fingerprint = self.fingerprint
+            )),
         }
     }
 }
@@ -69,7 +68,7 @@ impl client::Handler for HostKeyVerifier {
         server_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
         let PublicKeyOrCertificate::PublicKey { key, .. } = server_key else {
-            bail!("호스트 인증서(certificate)는 아직 지원하지 않습니다");
+            bail!(tr!("호스트 인증서(certificate)는 아직 지원하지 않습니다"));
         };
         let lookup = known_hosts::lookup(
             &self.files.app,
@@ -80,10 +79,7 @@ impl client::Handler for HostKeyVerifier {
         )?;
         let (kind, previous_fingerprint, previous_source) = match lookup {
             Lookup::Trusted => return Ok(true),
-            Lookup::Revoked => bail!(
-                "이 서버의 호스트 키는 known_hosts에 폐기(@revoked)로 표시되어 있어 접속할 수 없습니다. 서버 지문: {}",
-                key.fingerprint(HashAlg::Sha256)
-            ),
+            Lookup::Revoked => bail!(tr!("이 서버의 호스트 키는 known_hosts에 폐기(@revoked)로 표시되어 있어 접속할 수 없습니다. 서버 지문: {{fingerprint}}", fingerprint = key.fingerprint(HashAlg::Sha256))),
             Lookup::Unknown => (IssueKind::Unknown, None, None),
             Lookup::Changed { previous, source } => {
                 (IssueKind::Changed, Some(previous), Some(source))

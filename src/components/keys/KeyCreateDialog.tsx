@@ -1,9 +1,10 @@
 import { type FormEvent, useState } from "react";
 
-import { KEY_TYPES, type KeyInfo, type KeyType, createKey } from "../../lib/keys";
+import { keyTypes, type KeyInfo, type KeyType, createKey } from "../../lib/keys";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
 import { PassphraseFields } from "./PassphraseFields";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   onCreated: (key: KeyInfo) => void;
@@ -20,7 +21,7 @@ export function KeyCreateDialog({ onCreated, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const valid = name.trim() !== "" && passphrase !== null;
-  const typeHint = KEY_TYPES.find((t) => t.value === keyType)?.hint;
+  const typeHint = keyTypes().find((t) => t.value === keyType)?.hint;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -36,16 +37,16 @@ export function KeyCreateDialog({ onCreated, onClose }: Props) {
   }
 
   return (
-    <Modal title="새 SSH 키 만들기" onClose={onClose}>
+    <Modal title={tr("새 SSH 키 만들기")} onClose={onClose}>
       <form className="connect-form" onSubmit={submit}>
-        <Field label="이름">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 업무용 노트북" autoFocus />
+        <Field label={tr("이름")}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("예: 업무용 노트북")} autoFocus />
         </Field>
 
         <div className="field">
-          종류
+          {tr("종류")}
           <div className="segmented compact">
-            {KEY_TYPES.map((t) => (
+            {keyTypes().map((t) => (
               <button
                 key={t.value}
                 type="button"
@@ -59,11 +60,11 @@ export function KeyCreateDialog({ onCreated, onClose }: Props) {
           {typeHint && <span className="hint">{typeHint}</span>}
         </div>
 
-        <Field label="주석 (선택)">
+        <Field label={tr("주석 (선택)")}>
           <input
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="예: me@laptop — 서버의 authorized_keys에서 키를 구분할 때 보입니다"
+            placeholder={tr("예: me@laptop — 서버의 authorized_keys에서 키를 구분할 때 보입니다")}
           />
         </Field>
 
@@ -72,10 +73,10 @@ export function KeyCreateDialog({ onCreated, onClose }: Props) {
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {tr("취소")}
           </button>
           <button type="submit" disabled={!valid || busy}>
-            {busy ? (keyType.startsWith("rsa") ? "만드는 중... (RSA는 몇 초 걸립니다)" : "만드는 중...") : "만들기"}
+            {busy ? (keyType.startsWith("rsa") ? tr("만드는 중... (RSA는 몇 초 걸립니다)") : tr("만드는 중...")) : tr("만들기")}
           </button>
         </div>
       </form>

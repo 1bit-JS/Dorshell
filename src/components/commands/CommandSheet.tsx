@@ -11,6 +11,7 @@ import {
 import { isComposing } from "../../lib/ime";
 import { Chevron } from "../common/icons";
 import { CommandRulesDialog } from "./CommandRulesDialog";
+import { tr, trRich } from "../../lib/i18n";
 
 interface Props {
   /** 바뀌면 목록을 다시 읽는다 (새 명령이 기록됐을 때). */
@@ -87,7 +88,7 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
       setCopied(command);
       setTimeout(() => setCopied((c) => (c === command ? null : c)), 1200);
     } catch (e) {
-      setError(`복사할 수 없습니다: ${e}`);
+      setError(tr("복사할 수 없습니다: {{e}}", { e }));
     }
   }
 
@@ -142,11 +143,11 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
           toggle();
         }}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())}
-        title={open ? "접기 · 끌어서 높이 조절" : "펼치기"}
+        title={open ? tr("접기 · 끌어서 높이 조절") : tr("펼치기")}
       >
         <span className="command-sheet-grip" />
         <Chevron open={!open} />
-        <span className="command-sheet-title">자주 쓰는 명령어</span>
+        <span className="command-sheet-title">{tr("자주 쓰는 명령어")}</span>
         {commands.length > 0 && <span className="session-group-count">{commands.length}</span>}
       </div>
 
@@ -154,21 +155,21 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
         <div className="command-sheet-body">
           <div className="command-sheet-tools">
             <input
-              placeholder="명령 검색"
+              placeholder={tr("명령 검색")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               spellCheck={false}
             />
-            <button type="button" className="text-button" onClick={() => setAdding("")} title="직접 추가 (고정됨)">
-              + 추가
+            <button type="button" className="text-button" onClick={() => setAdding("")} title={tr("직접 추가 (고정됨)")}>
+              {tr("+ 추가")}
             </button>
             <button
               type="button"
               className="text-button"
               onClick={() => openRules()}
-              title="모으지 않을 명령 (.gitignore처럼 cd * 같은 규칙)"
+              title={tr("모으지 않을 명령 (.gitignore처럼 cd * 같은 규칙)")}
             >
-              제외 규칙
+              {tr("제외 규칙")}
             </button>
           </div>
           {notice && (
@@ -189,13 +190,13 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
                 className="mono"
                 value={adding}
                 onChange={(e) => setAdding(e.target.value)}
-                placeholder="예: sudo systemctl restart nginx"
+                placeholder={tr("예: sudo systemctl restart nginx")}
                 autoFocus
                 onKeyDown={(e) => e.key === "Escape" && !isComposing(e) && (e.stopPropagation(), setAdding(null))}
                 spellCheck={false}
               />
               <button type="submit" disabled={!adding.trim()}>
-                추가
+                {tr("추가")}
               </button>
             </form>
           )}
@@ -207,8 +208,7 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
 
           {commands.length === 0 ? (
             <p className="hint command-empty">
-              bash·zsh 서버에서 <strong>성공한</strong> 명령이 여기에 저절로 모입니다. 오타 등으로 실패한 명령과 제외 규칙에
-              걸린 명령은 모이지 않습니다.
+              {trRich("bash·zsh 서버에서 <b>성공한</b> 명령이 여기에 저절로 모입니다. 오타 등으로 실패한 명령과 제외 규칙에 걸린 명령은 모이지 않습니다.")}
             </p>
           ) : (
             <ul className="command-list">
@@ -217,7 +217,7 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
                   <button
                     type="button"
                     className="command-text mono"
-                    title={`${c.command}\n\n클릭: 터미널에 넣기 · 더블클릭: 바로 실행${c.lastHost ? `\n마지막 실행: ${c.lastHost}` : ""}`}
+                    title={tr("{{command}}\n\n클릭: 터미널에 넣기 · 더블클릭: 바로 실행{{value}}", { command: c.command, value: c.lastHost ? tr("\n마지막 실행: {{lastHost}}", { lastHost: c.lastHost }) : "" })}
                     disabled={!target}
                     onClick={() => onInsert(c.command)}
                     onDoubleClick={() => onRun(c.command)}
@@ -225,61 +225,61 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
                     {c.command}
                   </button>
                   <span className="command-meta">
-                    {c.count > 0 && <span className="command-count">{c.count}회</span>}
+                    {c.count > 0 && <span className="command-count">{tr("{{count}}회", { count: c.count })}</span>}
                     <span className="command-actions">
-                      <button type="button" title="바로 실행 (Enter까지)" disabled={!target} onClick={() => onRun(c.command)}>
+                      <button type="button" title={tr("바로 실행 (Enter까지)")} disabled={!target} onClick={() => onRun(c.command)}>
                         ▶
                       </button>
-                      <button type="button" title="복사" onClick={() => copy(c.command)}>
+                      <button type="button" title={tr("복사")} onClick={() => copy(c.command)}>
                         {copied === c.command ? "✓" : "⧉"}
                       </button>
                       <button
                         type="button"
                         className={c.pinned ? "on" : undefined}
-                        title={c.pinned ? "고정 해제" : "위에 고정"}
+                        title={c.pinned ? tr("고정 해제") : tr("위에 고정")}
                         onClick={() => act(() => pinCommand(c.command, !c.pinned))}
                       >
                         ★
                       </button>
-                      <button type="button" title="제외 규칙에 더하기 (고쳐서 cd * 처럼 넓힐 수 있음)" onClick={() => openRules(c.command)}>
+                      <button type="button" title={tr("제외 규칙에 더하기 (고쳐서 cd * 처럼 넓힐 수 있음)")} onClick={() => openRules(c.command)}>
                         ⊘
                       </button>
-                      <button type="button" title="목록에서 지우기" onClick={() => act(() => deleteCommand(c.command))}>
+                      <button type="button" title={tr("목록에서 지우기")} onClick={() => act(() => deleteCommand(c.command))}>
                         ×
                       </button>
                     </span>
                   </span>
                 </li>
               ))}
-              {shown.length === 0 && <li className="hint command-none">검색 결과가 없습니다.</li>}
+              {shown.length === 0 && <li className="hint command-none">{tr("검색 결과가 없습니다.")}</li>}
             </ul>
           )}
 
           <div className="command-sheet-footer">
-            <span className="hint">{target ? `넣을 창: ${target}` : "연결된 창이 없습니다"}</span>
+            <span className="hint">{target ? tr("넣을 창: {{target}}", { target }) : tr("연결된 창이 없습니다")}</span>
             {unpinned > 0 &&
               (confirmClear ? (
                 <span className="command-confirm">
-                  고정 안 한 {unpinned}개를 지울까요?
+                  {tr("고정 안 한 {{unpinned}}개를 지울까요?", { unpinned })}
                   <button
                     type="button"
                     className="text-button danger-text"
                     onClick={() => act(clearCommands).then(() => setConfirmClear(false))}
                   >
-                    지우기
+                    {tr("지우기")}
                   </button>
                   <button type="button" className="text-button" onClick={() => setConfirmClear(false)}>
-                    취소
+                    {tr("취소")}
                   </button>
                 </span>
               ) : (
                 <button
                   type="button"
                   className="text-button"
-                  title="고정하지 않은 기록을 모두 지웁니다"
+                  title={tr("고정하지 않은 기록을 모두 지웁니다")}
                   onClick={() => setConfirmClear(true)}
                 >
-                  기록 비우기
+                  {tr("기록 비우기")}
                 </button>
               ))}
           </div>
@@ -291,7 +291,7 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
           onClose={() => setRulesDialog(null)}
           onSaved={(removed) => {
             setRulesDialog(null);
-            setNotice(removed > 0 ? `제외 규칙을 저장하고 기록에서 ${removed}개를 지웠습니다.` : "제외 규칙을 저장했습니다.");
+            setNotice(removed > 0 ? tr("제외 규칙을 저장하고 기록에서 {{removed}}개를 지웠습니다.", { removed }) : tr("제외 규칙을 저장했습니다."));
             reload();
           }}
         />

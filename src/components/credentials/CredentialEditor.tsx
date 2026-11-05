@@ -9,6 +9,7 @@ import { AuthTypeToggle } from "../sessions/AuthTypeToggle";
 import { KeyFileInput } from "../sessions/KeyFileInput";
 import type { SecretChange } from "../sessions/SessionEditor";
 import { RevealSecretDialog } from "../vault/RevealSecretDialog";
+import { tr } from "../../lib/i18n";
 
 export interface CredentialFormResult {
   credential: Credential;
@@ -45,7 +46,7 @@ export function CredentialEditor({ initial, keys, sessions, credentialNames, onS
     initial.hasSecret &&
     draft.authType === initial.authType &&
     (draft.keyPath ?? null) === (initial.keyPath ?? null);
-  const secretLabel = draft.authType === "password" ? "비밀번호" : "패스프레이즈";
+  const secretLabel = draft.authType === "password" ? tr("비밀번호") : tr("패스프레이즈");
   const valid = draft.username.trim() !== "" && (draft.authType === "password" || !!draft.keyPath);
 
   // 같은 사용자 이름을 쓰는 세션을 먼저 보여 준다.
@@ -88,25 +89,25 @@ export function CredentialEditor({ initial, keys, sessions, credentialNames, onS
   }
 
   return (
-    <Modal title={initial.id ? "계정 편집" : "새 계정"} onClose={onClose}>
+    <Modal title={initial.id ? tr("계정 편집") : tr("새 계정")} onClose={onClose}>
       <form className="connect-form" onSubmit={submit}>
-        <Field label="사용자">
+        <Field label={tr("사용자")}>
           <input value={draft.username} onChange={(e) => set({ username: e.target.value })} placeholder="root" autoFocus />
         </Field>
-        <Field label="이름">
+        <Field label={tr("이름")}>
           <input
             value={draft.name}
             onChange={(e) => set({ name: e.target.value })}
-            placeholder="예: 운영 서버용 · 비워 두면 사용자 이름"
+            placeholder={tr("예: 운영 서버용 · 비워 두면 사용자 이름")}
           />
-          <span className="hint">같은 사용자 이름으로 비밀번호가 다른 계정을 여러 개 둘 때 구분하는 이름입니다.</span>
+          <span className="hint">{tr("같은 사용자 이름으로 비밀번호가 다른 계정을 여러 개 둘 때 구분하는 이름입니다.")}</span>
         </Field>
 
         <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} />
         {draft.authType === "key" && (
           <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} keys={keys} />
         )}
-        <Field label={draft.authType === "password" ? "비밀번호" : "패스프레이즈 (있는 경우)"}>
+        <Field label={draft.authType === "password" ? tr("비밀번호") : tr("패스프레이즈 (있는 경우)")}>
           <input
             type="password"
             value={storeSecret ? secret : ""}
@@ -114,29 +115,29 @@ export function CredentialEditor({ initial, keys, sessions, credentialNames, onS
             disabled={!storeSecret}
             placeholder={
               !storeSecret
-                ? "접속할 때마다 묻습니다"
+                ? tr("접속할 때마다 묻습니다")
                 : hasExistingSecret
-                  ? "저장됨 · 바꾸려면 새로 입력"
-                  : "비워 두면 접속할 때 묻습니다"
+                  ? tr("저장됨 · 바꾸려면 새로 입력")
+                  : tr("비워 두면 접속할 때 묻습니다")
             }
           />
           {hasExistingSecret && storeSecret && (
             <button type="button" className="text-button reveal-link" onClick={() => setRevealing(true)}>
-              저장된 {secretLabel} 보기
+              {tr("저장된 {{secretLabel}} 보기", { secretLabel })}
             </button>
           )}
         </Field>
         <label className="checkbox">
           <input type="checkbox" checked={storeSecret} onChange={(e) => setStoreSecret(e.target.checked)} />
-          {secretLabel} 저장 (마스터 비밀번호로 암호화)
+          {tr("{{secretLabel}} 저장 (마스터 비밀번호로 암호화)", { secretLabel })}
         </label>
-        {!storeSecret && hasExistingSecret && <p className="hint">저장된 {secretLabel}는 삭제됩니다.</p>}
+        {!storeSecret && hasExistingSecret && <p className="hint">{tr("저장된 {{secretLabel}}는 삭제됩니다.", { secretLabel })}</p>}
 
         {sessions && (
           <div className="field">
-            이 계정을 쓸 세션
+            {tr("이 계정을 쓸 세션")}
             {sessionChoices.length === 0 ? (
-              <span className="hint">저장된 세션이 없습니다.</span>
+              <span className="hint">{tr("저장된 세션이 없습니다.")}</span>
             ) : (
               <ul className="credential-sessions">
                 {sessionChoices.map((s) => {
@@ -147,7 +148,7 @@ export function CredentialEditor({ initial, keys, sessions, credentialNames, onS
                         <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)} />
                         <span>{s.name}</span>
                         <span className="hint">{sessionAddress(s)}</span>
-                        {other && <span className="badge badge-muted">지금: {other}</span>}
+                        {other && <span className="badge badge-muted">{tr("지금: {{other}}", { other })}</span>}
                       </label>
                     </li>
                   );
@@ -156,7 +157,7 @@ export function CredentialEditor({ initial, keys, sessions, credentialNames, onS
             )}
             {added.length > 0 && (
               <span className="hint">
-                고른 세션은 사용자 이름과 {secretLabel}를 이 계정 것으로 씁니다. 그 세션에 따로 저장해 둔 비밀번호는 지웁니다.
+                {tr("고른 세션은 사용자 이름과 {{secretLabel}}를 이 계정 것으로 씁니다. 그 세션에 따로 저장해 둔 비밀번호는 지웁니다.", { secretLabel })}
               </span>
             )}
           </div>
@@ -165,10 +166,10 @@ export function CredentialEditor({ initial, keys, sessions, credentialNames, onS
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onClose}>
-            취소
+            {tr("취소")}
           </button>
           <button type="submit" disabled={!valid || busy}>
-            저장
+            {tr("저장")}
           </button>
         </div>
       </form>

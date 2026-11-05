@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from
 
 import { type FileEntry, type Side, joinPath } from "../../lib/files";
 import { isComposing } from "../../lib/ime";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   side: Side;
@@ -115,7 +116,7 @@ export function PathInput(props: Props) {
       try {
         entries = await props.listDir(where);
       } catch (e) {
-        if (inputRef.current?.value === text) fail(`${where || "드라이브 목록"}을(를) 읽을 수 없습니다: ${e}`);
+        if (inputRef.current?.value === text) fail(tr("{{value}}을(를) 읽을 수 없습니다: {{e}}", { value: where || tr("드라이브 목록"), e }));
         return;
       }
       // 기다리는 사이에 사용자가 더 쳤으면 버린다.
@@ -140,8 +141,8 @@ export function PathInput(props: Props) {
       if (matches.length === 0) {
         const hiddenOnly = !wantHidden && entries.some((e) => e.kind === "dir" && e.hidden && e.name.startsWith(prefix));
         fail(
-          `${where || "드라이브 목록"}에 "${prefix}"(으)로 시작하는 폴더가 없습니다` +
-            (hiddenOnly ? " (숨김 폴더만 있습니다)" : ` · 폴더 ${dirs.length}개, 전체 ${entries.length}개 중`),
+          tr("{{value}}에 \"{{prefix}}\"(으)로 시작하는 폴더가 없습니다", { value: where || tr("드라이브 목록"), prefix }) +
+            (hiddenOnly ? tr(" (숨김 폴더만 있습니다)") : tr(" · 폴더 {{count}}개, 전체 {{count2}}개 중", { count: dirs.length, count2: entries.length })),
         );
         return;
       }
@@ -232,12 +233,12 @@ export function PathInput(props: Props) {
         placeholder={props.placeholder}
         spellCheck={false}
         disabled={props.disabled}
-        title={props.value ? `${props.value}\nTab: 폴더 이름 자동 완성 · Ctrl+Backspace: 상위 폴더` : "Tab: 폴더 이름 자동 완성"}
+        title={props.value ? tr("{{value}}\nTab: 폴더 이름 자동 완성 · Ctrl+Backspace: 상위 폴더", { value: props.value }) : tr("Tab: 폴더 이름 자동 완성")}
       />
       {message && !cycle && <div className="path-candidates path-message">{message}</div>}
       {cycle && (
         <ul className="path-candidates" role="listbox">
-          {start > 0 && <li className="more">위로 {start}개 더</li>}
+          {start > 0 && <li className="more">{tr("위로 {{start}}개 더", { start })}</li>}
           {shown.map((c, i) => (
             <li
               key={c.value}
@@ -254,7 +255,7 @@ export function PathInput(props: Props) {
             </li>
           ))}
           {start + MAX_SHOWN < cycle.candidates.length && (
-            <li className="more">아래로 {cycle.candidates.length - start - MAX_SHOWN}개 더</li>
+            <li className="more">{tr("아래로 {{value}}개 더", { value: cycle.candidates.length - start - MAX_SHOWN })}</li>
           )}
           <li className="path-actions">
             <button
@@ -264,7 +265,7 @@ export function PathInput(props: Props) {
                 cancel();
               }}
             >
-              취소 <kbd>Esc</kbd>
+              {tr("취소")}{" "}<kbd>Esc</kbd>
             </button>
             <button
               type="button"
@@ -273,10 +274,10 @@ export function PathInput(props: Props) {
                 goUp();
               }}
             >
-              상위 폴더 <kbd>Ctrl+Backspace</kbd>
+              {tr("상위 폴더")}{" "}<kbd>Ctrl+Backspace</kbd>
             </button>
           </li>
-          <li className="more">Tab·↑↓로 고르고 Enter로 이동</li>
+          <li className="more">{tr("Tab·↑↓로 고르고 Enter로 이동")}</li>
         </ul>
       )}
     </form>

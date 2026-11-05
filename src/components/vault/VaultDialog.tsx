@@ -9,6 +9,7 @@ import {
 } from "../../lib/vault";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { tr } from "../../lib/i18n";
 
 export type VaultDialogMode = "setup" | "unlock" | "change";
 
@@ -26,11 +27,11 @@ interface Props {
   onCancel: () => void;
 }
 
-const TITLES: Record<VaultDialogMode, string> = {
-  setup: "마스터 비밀번호 설정",
-  unlock: "비밀번호 저장소 잠금 해제",
-  change: "마스터 비밀번호 변경",
-};
+const titles = (): Record<VaultDialogMode, string> => ({
+  setup: tr("마스터 비밀번호 설정"),
+  unlock: tr("비밀번호 저장소 잠금 해제"),
+  change: tr("마스터 비밀번호 변경"),
+});
 
 /** 마스터 비밀번호 설정·잠금 해제·변경. */
 export function VaultDialog({
@@ -89,22 +90,21 @@ export function VaultDialog({
   }
 
   return (
-    <Modal title={TITLES[mode]} onClose={onCancel}>
+    <Modal title={titles()[mode]} onClose={onCancel}>
       <form className="connect-form" onSubmit={submit}>
         {reason && <p className="hint">{reason}</p>}
         {mode === "setup" && (
           <p className="hint">
-            저장하는 비밀번호·패스프레이즈는 이 마스터 비밀번호로 암호화됩니다. 잊어버리면 저장된 값만 초기화하고 다시
-            설정할 수 있습니다.
+            {tr("저장하는 비밀번호·패스프레이즈는 이 마스터 비밀번호로 암호화됩니다. 잊어버리면 저장된 값만 초기화하고 다시 설정할 수 있습니다.")}
           </p>
         )}
 
         {mode === "change" && (
-          <Field label="현재 마스터 비밀번호">
+          <Field label={tr("현재 마스터 비밀번호")}>
             <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
           </Field>
         )}
-        <Field label={mode === "unlock" ? "마스터 비밀번호" : "새 마스터 비밀번호"}>
+        <Field label={mode === "unlock" ? tr("마스터 비밀번호") : tr("새 마스터 비밀번호")}>
           <input
             type="password"
             value={password}
@@ -114,47 +114,47 @@ export function VaultDialog({
         </Field>
         {needsNew && (
           <>
-            <Field label="새 마스터 비밀번호 확인">
+            <Field label={tr("새 마스터 비밀번호 확인")}>
               <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             </Field>
-            {password !== "" && tooShort && <p className="hint">{MIN_MASTER_PASSWORD_LENGTH}자 이상 입력하세요.</p>}
-            {mismatch && <p className="hint">두 비밀번호가 다릅니다.</p>}
+            {password !== "" && tooShort && <p className="hint">{tr("{{MIN_MASTER_PASSWORD_LENGTH}}자 이상 입력하세요.", { MIN_MASTER_PASSWORD_LENGTH })}</p>}
+            {mismatch && <p className="hint">{tr("두 비밀번호가 다릅니다.")}</p>}
           </>
         )}
 
         {rememberSupported && mode !== "change" && (
-          <label className="checkbox" title="같은 Windows 계정으로 로그인해 있으면 앱을 켤 때 마스터 비밀번호를 묻지 않습니다">
+          <label className="checkbox" title={tr("같은 Windows 계정으로 로그인해 있으면 앱을 켤 때 마스터 비밀번호를 묻지 않습니다")}>
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            이 PC에서는 앱을 켤 때 자동으로 잠금 해제
+            {tr("이 PC에서는 앱을 켤 때 자동으로 잠금 해제")}
           </label>
         )}
 
         {mode === "unlock" &&
           (confirmReset ? (
             <div className="vault-reset">
-              <p className="hint">저장된 비밀번호·패스프레이즈가 모두 삭제됩니다. 세션 정보는 남습니다.</p>
+              <p className="hint">{tr("저장된 비밀번호·패스프레이즈가 모두 삭제됩니다. 세션 정보는 남습니다.")}</p>
               <div className="vault-reset-buttons">
                 <button type="button" className="danger" onClick={reset}>
-                  모두 삭제하고 초기화
+                  {tr("모두 삭제하고 초기화")}
                 </button>
                 <button type="button" className="secondary" onClick={() => setConfirmReset(false)}>
-                  취소
+                  {tr("취소")}
                 </button>
               </div>
             </div>
           ) : (
             <button type="button" className="link-button align-start" onClick={() => setConfirmReset(true)}>
-              마스터 비밀번호를 잊었나요?
+              {tr("마스터 비밀번호를 잊었나요?")}
             </button>
           ))}
 
         {error && <p className="error">{error}</p>}
         <div className="modal-buttons">
           <button type="button" className="secondary" onClick={onCancel}>
-            취소
+            {tr("취소")}
           </button>
           <button type="submit" disabled={!valid || busy}>
-            {busy ? "확인 중..." : mode === "unlock" ? "잠금 해제" : "저장"}
+            {busy ? tr("확인 중...") : mode === "unlock" ? tr("잠금 해제") : tr("저장")}
           </button>
         </div>
       </form>

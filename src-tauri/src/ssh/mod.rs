@@ -92,10 +92,7 @@ async fn run_on(session: &connect::Session, script: &str) -> anyhow::Result<Scri
     tokio::time::timeout(SCRIPT_TIMEOUT, collect)
         .await
         .map_err(|_| {
-            anyhow::anyhow!(
-                "원격 명령이 {}초 안에 끝나지 않았습니다",
-                SCRIPT_TIMEOUT.as_secs()
-            )
+            anyhow::anyhow!(tr!("원격 명령이 {{seconds}}초 안에 끝나지 않았습니다", seconds = SCRIPT_TIMEOUT.as_secs()))
         })
 }
 
@@ -292,7 +289,7 @@ impl SshManager {
     pub async fn redirect(&self, id: &str, on_data: Channel<InvokeResponseBody>) -> anyhow::Result<()> {
         let (done, applied) = tokio::sync::oneshot::channel();
         self.send(id, Command::Redirect { on_data, done })?;
-        applied.await.ok().context("세션이 이미 종료되었습니다")
+        applied.await.ok().context(tr!("세션이 이미 종료되었습니다"))
     }
 
     pub fn disconnect(&self, id: &str) -> anyhow::Result<()> {
@@ -301,12 +298,12 @@ impl SshManager {
 
     fn send(&self, id: &str, cmd: Command) -> anyhow::Result<()> {
         let sessions = self.sessions.lock().unwrap();
-        let entry = sessions.get(id).context("세션이 존재하지 않습니다")?;
+        let entry = sessions.get(id).context(tr!("세션이 존재하지 않습니다"))?;
         entry
             .tx
             .send(cmd)
             .ok()
-            .context("세션이 이미 종료되었습니다")
+            .context(tr!("세션이 이미 종료되었습니다"))
     }
 
     /// 이 셸 세션과 같은 연결로 연 SFTP 세션. 처음 부르면 연다.
@@ -317,7 +314,7 @@ impl SshManager {
             .unwrap()
             .get(id)
             .cloned()
-            .context("연결이 끊긴 창입니다. 다시 연결한 뒤 시도하세요.")?;
+            .context(tr!("연결이 끊긴 창입니다. 다시 연결한 뒤 시도하세요."))?;
         let mut sftp = entry.sftp.lock().await;
         if let Some(sftp) = sftp.as_ref() {
             return Ok(sftp.clone());
@@ -326,10 +323,10 @@ impl SshManager {
         channel
             .request_subsystem(true, "sftp")
             .await
-            .context("SFTP를 열 수 없습니다")?;
+            .context(tr!("SFTP를 열 수 없습니다"))?;
         let session = SftpSession::new(channel.into_stream())
             .await
-            .context("서버가 SFTP를 지원하지 않습니다")?;
+            .context(tr!("서버가 SFTP를 지원하지 않습니다"))?;
         let session = Arc::new(session);
         *sftp = Some(session.clone());
         Ok(session)

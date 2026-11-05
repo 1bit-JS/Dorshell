@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { isComposing } from "../../lib/ime";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   title: string;
@@ -42,7 +43,7 @@ export function Modal({ title, onClose, children, wide, large, headerExtra }: Pr
         <div className="modal-header">
           <h2>{title}</h2>
           {headerExtra}
-          <button type="button" className="modal-close" onClick={onClose} aria-label="닫기" title="닫기 (Esc)">
+          <button type="button" className="modal-close" onClick={onClose} aria-label={tr("닫기")} title={tr("닫기 (Esc)")}>
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
               <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>

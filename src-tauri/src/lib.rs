@@ -1,3 +1,6 @@
+#[macro_use]
+mod i18n;
+
 mod commands;
 mod keys;
 mod sftp;
@@ -45,6 +48,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            i18n::set_language,
             commands::ssh_connect,
             commands::ssh_write,
             commands::ssh_resize,

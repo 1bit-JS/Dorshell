@@ -4,6 +4,7 @@ import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sess
 import type { SessionStatus } from "../../lib/terminalSession";
 import { Chevron, FolderIcon, KeyIcon } from "../common/icons";
 import { statusClass, statusText } from "../terminal/TerminalTabs";
+import { tr } from "../../lib/i18n";
 
 /** 저장된 세션 하나에 대해 열려 있는 탭 요약. */
 export interface OpenState {
@@ -132,8 +133,8 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
         tabIndex={0}
         title={
           state
-            ? `${statusText(state.status)} · 열린 탭 ${state.tabCount}개 (클릭: 탭으로 이동, 더블클릭: 새 탭으로 접속)`
-            : "더블클릭하거나 Enter를 눌러 접속"
+            ? tr("{{statusText}} · 열린 탭 {{tabCount}}개 (클릭: 탭으로 이동, 더블클릭: 새 탭으로 접속)", { statusText: statusText(state.status), tabCount: state.tabCount })
+            : tr("더블클릭하거나 Enter를 눌러 접속")
         }
         onClick={(e) => state && !(e.target as HTMLElement).closest("button") && onShowTab(s)}
         onDoubleClick={() => onConnect(s)}
@@ -145,7 +146,7 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
             <span className="session-name-text">{s.name}</span>
             {s.hasSecret && (
               <span className="saved-secret-icon">
-                <KeyIcon title="비밀번호 저장됨" />
+                <KeyIcon title={tr("비밀번호 저장됨")} />
               </span>
             )}
             {state && state.tabCount > 1 && <span className="tab-count">{state.tabCount}</span>}
@@ -159,30 +160,30 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
           {confirmDeleteId === s.id ? (
             <>
               <button type="button" className="danger" onClick={() => onDelete(s)}>
-                삭제
+                {tr("삭제")}
               </button>
               <button type="button" onClick={() => setConfirmDeleteId(null)}>
-                취소
+                {tr("취소")}
               </button>
             </>
           ) : (
             <>
               <button type="button" onClick={() => onConnect(s)}>
-                접속
+                {tr("접속")}
               </button>
               {onSplit && (
-                <button type="button" onClick={() => onSplit(s)} title="지금 보고 있는 창 옆에 분할해서 열기">
-                  분할
+                <button type="button" onClick={() => onSplit(s)} title={tr("지금 보고 있는 창 옆에 분할해서 열기")}>
+                  {tr("분할")}
                 </button>
               )}
               <button type="button" onClick={() => onEdit(s)}>
-                편집
+                {tr("편집")}
               </button>
               <button type="button" onClick={() => onDuplicate(s)}>
-                복제
+                {tr("복제")}
               </button>
               <button type="button" onClick={() => setConfirmDeleteId(s.id)}>
-                삭제
+                {tr("삭제")}
               </button>
             </>
           )}
@@ -199,14 +200,14 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
           className="section-toggle"
           onClick={toggleSection}
           aria-expanded={!sectionCollapsed}
-          title={sectionCollapsed ? "펼치기" : "접기"}
+          title={sectionCollapsed ? tr("펼치기") : tr("접기")}
         >
           <Chevron open={!sectionCollapsed} />
-          저장된 세션
+          {tr("저장된 세션")}
           {sessions.length > 0 && <span className="session-group-count">{sessions.length}</span>}
         </button>
         <button type="button" className="link-button" onClick={onNew}>
-          + 새 세션
+          {tr("+ 새 세션")}
         </button>
       </div>
 
@@ -216,18 +217,18 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
             className="session-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="이름, 호스트, 그룹 검색"
+            placeholder={tr("이름, 호스트, 그룹 검색")}
           />
           {groupNames.length > 0 && !searching && (
             <div className="session-list-toolbar">
               <button type="button" className="text-button" onClick={toggleAllGroups}>
                 <CollapseAllIcon collapse={anyGroupExpanded} />
-                {anyGroupExpanded ? "모든 그룹 접기" : "모든 그룹 펼치기"}
+                {anyGroupExpanded ? tr("모든 그룹 접기") : tr("모든 그룹 펼치기")}
               </button>
             </div>
           )}
-          {sessions.length === 0 && <p className="hint">저장된 세션이 없습니다. "+ 새 세션"으로 추가하세요.</p>}
-          {sessions.length > 0 && groups.length === 0 && <p className="hint">검색 결과가 없습니다.</p>}
+          {sessions.length === 0 && <p className="hint">{tr("저장된 세션이 없습니다. \"+ 새 세션\"으로 추가하세요.")}</p>}
+          {sessions.length > 0 && groups.length === 0 && <p className="hint">{tr("검색 결과가 없습니다.")}</p>}
         </>
       )}
 
@@ -242,12 +243,12 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
                 className="session-group-header"
                 onClick={() => toggleGroup(group.name!)}
                 aria-expanded={expanded}
-                title={expanded ? "접기" : "펼치기"}
+                title={expanded ? tr("접기") : tr("펼치기")}
               >
                 <Chevron open={expanded} />
                 <FolderIcon />
                 <span className="session-group-name">{group.name}</span>
-                {openCount > 0 && <span className="status-dot connected" title={`열린 세션 ${openCount}개`} />}
+                {openCount > 0 && <span className="status-dot connected" title={tr("열린 세션 {{openCount}}개", { openCount })} />}
                 <span className="session-group-count">{group.items.length}</span>
               </button>
             )}

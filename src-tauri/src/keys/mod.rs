@@ -96,7 +96,7 @@ pub fn generate(
 
 fn read_text(path: &Path) -> anyhow::Result<Zeroizing<String>> {
     let text = std::fs::read_to_string(path)
-        .with_context(|| format!("키 파일을 읽을 수 없습니다: {}", path.display()))?;
+        .with_context(|| tr!("키 파일을 읽을 수 없습니다: {{path}}", path = path.display()))?;
     Ok(Zeroizing::new(text))
 }
 
@@ -143,9 +143,9 @@ pub fn inspect(path: &Path, passphrase: Option<&str>) -> anyhow::Result<Inspecte
     }
     let key = decode_secret_key(&text, passphrase).map_err(|e| {
         if encrypted {
-            anyhow!("패스프레이즈가 올바르지 않습니다")
+            anyhow!(tr!("패스프레이즈가 올바르지 않습니다"))
         } else {
-            anyhow!("지원하지 않는 키 파일입니다: {e}")
+            anyhow!(tr!("지원하지 않는 키 파일입니다: {{e}}", e = e))
         }
     })?;
     Ok(Inspected::Key {
@@ -160,7 +160,7 @@ pub fn ppk_to_openssh(path: &Path, passphrase: Option<&str>) -> anyhow::Result<Z
     let text = read_text(path)?;
     let passphrase = passphrase.filter(|p| !p.is_empty());
     let key = PrivateKey::from_ppk(text.as_str(), passphrase.map(Into::into))
-        .map_err(|e| anyhow!("PuTTY 키를 읽을 수 없습니다: {e}"))?;
+        .map_err(|e| anyhow!(tr!("PuTTY 키를 읽을 수 없습니다: {{e}}", e = e)))?;
     let key = match passphrase {
         Some(p) => key.encrypt(&mut rng(), p)?,
         None => key,
@@ -176,13 +176,13 @@ pub fn change_passphrase(
 ) -> anyhow::Result<()> {
     let text = read_text(path)?;
     let key = PrivateKey::from_openssh(text.as_bytes())
-        .map_err(|_| anyhow!("OpenSSH 형식 키만 패스프레이즈를 바꿀 수 있습니다"))?;
+        .map_err(|_| anyhow!(tr!("OpenSSH 형식 키만 패스프레이즈를 바꿀 수 있습니다")))?;
     let key = if key.is_encrypted() {
         let current = current
             .filter(|p| !p.is_empty())
-            .context("현재 패스프레이즈를 입력하세요")?;
+            .context(tr!("현재 패스프레이즈를 입력하세요"))?;
         key.decrypt(current)
-            .map_err(|_| anyhow!("현재 패스프레이즈가 올바르지 않습니다"))?
+            .map_err(|_| anyhow!(tr!("현재 패스프레이즈가 올바르지 않습니다")))?
     } else {
         key
     };
@@ -197,9 +197,9 @@ pub fn change_passphrase(
 pub fn write_private(path: &Path, contents: &str) -> anyhow::Result<()> {
     let tmp = path.with_extension("tmp-ssh-project");
     std::fs::write(&tmp, contents)
-        .with_context(|| format!("키 파일을 쓸 수 없습니다: {}", tmp.display()))?;
+        .with_context(|| tr!("키 파일을 쓸 수 없습니다: {{tmp}}", tmp = tmp.display()))?;
     std::fs::rename(&tmp, path)
-        .with_context(|| format!("키 파일을 바꿀 수 없습니다: {}", path.display()))?;
+        .with_context(|| tr!("키 파일을 바꿀 수 없습니다: {{path}}", path = path.display()))?;
     Ok(())
 }
 
@@ -226,7 +226,7 @@ pub fn unused_path(dir: &Path, stem: &str) -> PathBuf {
             n => dir.join(format!("{stem}_{n}")),
         })
         .find(|p| !p.exists() && !public_path(p).exists())
-        .expect("무한 반복자")
+        .expect("무한 반복자") // i18n-ignore
 }
 
 /// 개인키 옆의 `.pub` 파일 경로.

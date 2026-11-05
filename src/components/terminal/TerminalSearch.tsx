@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { isComposing } from "../../lib/ime";
 import type { TerminalSession } from "../../lib/terminalSession";
+import { tr } from "../../lib/i18n";
 
 interface Props {
   session: TerminalSession;
@@ -73,7 +74,7 @@ export function TerminalSearch({ session, onClose }: Props) {
         ref={inputRef}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="터미널에서 찾기"
+        placeholder={tr("터미널에서 찾기")}
         spellCheck={false}
         className={query && result?.count === 0 ? "no-match" : undefined}
         onKeyDown={(e) => {
@@ -89,27 +90,27 @@ export function TerminalSearch({ session, onClose }: Props) {
         }}
       />
       <span className="terminal-search-count">
-        {query ? (result && result.count > 0 ? `${result.index + 1}/${result.count}` : "없음") : ""}
+        {query ? (result && result.count > 0 ? `${result.index + 1}/${result.count}` : tr("없음")) : ""}
       </span>
       <button
         type="button"
         className={caseSensitive ? "on" : undefined}
-        title="대소문자 구분"
+        title={tr("대소문자 구분")}
         aria-pressed={caseSensitive}
         onClick={() => setCaseSensitive(!caseSensitive)}
       >
         Aa
       </button>
-      <button type="button" className={regex ? "on" : undefined} title="정규식" aria-pressed={regex} onClick={() => setRegex(!regex)}>
+      <button type="button" className={regex ? "on" : undefined} title={tr("정규식")} aria-pressed={regex} onClick={() => setRegex(!regex)}>
         .*
       </button>
-      <button type="button" title="이전 (Shift+Enter)" onClick={() => find(true)}>
+      <button type="button" title={tr("이전 (Shift+Enter)")} onClick={() => find(true)}>
         ↑
       </button>
-      <button type="button" title="다음 (Enter)" onClick={() => find(false)}>
+      <button type="button" title={tr("다음 (Enter)")} onClick={() => find(false)}>
         ↓
       </button>
-      <button type="button" title="닫기 (Esc)" onClick={close}>
+      <button type="button" title={tr("닫기 (Esc)")} onClick={close}>
         ×
       </button>
     </div>
