@@ -447,6 +447,17 @@ button.danger {
   padding: 7px 14px;
 }
 
+.paste-preview {
+  max-height: 260px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  white-space: pre;
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
 .empty {
   margin: auto;
   color: var(--text);

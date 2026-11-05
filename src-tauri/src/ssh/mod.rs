@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use russh::{ChannelMsg, Disconnect};
-use russh_sftp::client::SftpSession;
+use russh_sftp::client::{RawSftpSession, SftpSession};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::mpsc;
@@ -106,6 +106,8 @@ struct Entry {
     handle: Arc<connect::Session>,
     /// 처음 파일 목록을 볼 때 연다. 셸 세션이 끝나면 같이 사라진다.
     sftp: tokio::sync::Mutex<Option<Arc<SftpSession>>>,
+    /// [`SshManager::sftp_replacer`]의 결과. 바깥 `None`은 아직 알아보지 않았다는 뜻이다.
+    replacer: tokio::sync::Mutex<Option<Option<Arc<RawSftpSession>>>>,
 }
 
 pub struct SshManager {
@@ -157,6 +159,7 @@ impl SshManager {
                 tx,
                 handle: session.clone(),
                 sftp: tokio::sync::Mutex::new(None),
+                replacer: tokio::sync::Mutex::new(None),
             }),
         );
 
@@ -167,7 +170,7 @@ impl SshManager {
             let mut exit_status = None;
             let mut error = None;
             let mut boot = if integrate {
-                Boot::new(std::time::Instant::now())
+                Boot::new(std::time::Instant::now(), session_id.clone())
             } else {
                 Boot::done()
             };
@@ -330,5 +333,29 @@ impl SshManager {
         let session = Arc::new(session);
         *sftp = Some(session.clone());
         Ok(session)
+    }
+
+    /// 파일을 한 번에 바꿔치기할 때 쓰는 SFTP 채널. 서버가 지원하지 않거나 열 수 없으면 `None`.
+    /// `SftpSession`은 확장 요청을 내보내지 않아서 저수준 세션을 따로 연다. 처음 저장할 때만 연다.
+    pub async fn sftp_replacer(&self, id: &str) -> Option<Arc<RawSftpSession>> {
+        let entry = self.sessions.lock().unwrap().get(id).cloned()?;
+        let mut replacer = entry.replacer.lock().await;
+        if let Some(known) = replacer.as_ref() {
+            return known.clone();
+        }
+        let opened = async {
+            let channel = entry.handle.channel_open_session().await.ok()?;
+            channel.request_subsystem(true, "sftp").await.ok()?;
+            let raw = RawSftpSession::new(channel.into_stream());
+            let version = raw.init().await.ok()?;
+            let supported = version
+                .extensions
+                .get(crate::sftp::text::POSIX_RENAME)
+                .is_some_and(|v| v == "1");
+            supported.then(|| Arc::new(raw))
+        }
+        .await;
+        *replacer = Some(opened.clone());
+        opened
     }
 }

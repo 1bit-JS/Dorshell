@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use russh_sftp::protocol::{
-    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode, Version,
+    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Packet, Status, StatusCode, Version,
 };
 
 pub const HOME: &str = "/home/tester";
@@ -55,6 +55,16 @@ impl LocalSftp {
             }
         }
         format!("/{}", parts.join("/"))
+    }
+
+    /// 파일을 옮긴다 (있으면 덮어쓴다). 기록해 둔 권한도 새 이름으로 옮긴다.
+    fn move_file(&self, from: &str, to: &str) -> Result<(), StatusCode> {
+        std::fs::rename(self.local(from), self.local(to)).map_err(io_status)?;
+        let mut modes = self.modes.lock().unwrap();
+        if let Some(mode) = modes.remove(&Self::normalize(from)) {
+            modes.insert(Self::normalize(to), mode);
+        }
+        Ok(())
     }
 
     fn local(&self, path: &str) -> PathBuf {
@@ -132,7 +142,31 @@ impl russh_sftp::server::Handler for LocalSftp {
         _version: u32,
         _ext: HashMap<String, String>,
     ) -> Result<Version, Self::Error> {
-        Ok(Version::new())
+        let mut version = Version::new();
+        version
+            .extensions
+            .insert(super::text::POSIX_RENAME.to_string(), "1".to_string());
+        Ok(version)
+    }
+
+    async fn extended(
+        &mut self,
+        id: u32,
+        request: String,
+        data: Vec<u8>,
+    ) -> Result<Packet, Self::Error> {
+        if request != super::text::POSIX_RENAME {
+            return Err(self.unimplemented());
+        }
+        let take = |at: usize| -> Option<(String, usize)> {
+            let len = u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize;
+            let text = String::from_utf8(data.get(at + 4..at + 4 + len)?.to_vec()).ok()?;
+            Some((text, at + 4 + len))
+        };
+        let (from, next) = take(0).ok_or(StatusCode::BadMessage)?;
+        let (to, _) = take(next).ok_or(StatusCode::BadMessage)?;
+        self.move_file(&from, &to)?;
+        Ok(Packet::Status(ok(id)))
     }
 
     async fn realpath(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
@@ -198,6 +232,7 @@ impl russh_sftp::server::Handler for LocalSftp {
             .write(pflags.contains(OpenFlags::WRITE) || pflags.contains(OpenFlags::APPEND))
             .append(pflags.contains(OpenFlags::APPEND))
             .create(pflags.contains(OpenFlags::CREATE))
+            .create_new(pflags.contains(OpenFlags::CREATE) && pflags.contains(OpenFlags::EXCLUDE))
             .truncate(pflags.contains(OpenFlags::TRUNCATE))
             .open(path)
             .map_err(io_status)?;
@@ -299,12 +334,7 @@ impl russh_sftp::server::Handler for LocalSftp {
         oldpath: String,
         newpath: String,
     ) -> Result<Status, Self::Error> {
-        std::fs::rename(self.local(&oldpath), self.local(&newpath)).map_err(io_status)?;
-        // 기록해 둔 권한도 새 이름으로 옮긴다.
-        let mut modes = self.modes.lock().unwrap();
-        if let Some(mode) = modes.remove(&Self::normalize(&oldpath)) {
-            modes.insert(Self::normalize(&newpath), mode);
-        }
+        self.move_file(&oldpath, &newpath)?;
         Ok(ok(id))
     }
 }

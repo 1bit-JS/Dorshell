@@ -8,6 +8,7 @@ import {
   listCommands,
   pinCommand,
 } from "../../lib/commands";
+import { isComposing } from "../../lib/ime";
 import { Chevron } from "../common/icons";
 import { CommandRulesDialog } from "./CommandRulesDialog";
 
@@ -190,7 +191,7 @@ export function CommandSheet({ version, target, onInsert, onRun, open, onOpenCha
                 onChange={(e) => setAdding(e.target.value)}
                 placeholder="예: sudo systemctl restart nginx"
                 autoFocus
-                onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setAdding(null))}
+                onKeyDown={(e) => e.key === "Escape" && !isComposing(e) && (e.stopPropagation(), setAdding(null))}
                 spellCheck={false}
               />
               <button type="submit" disabled={!adding.trim()}>

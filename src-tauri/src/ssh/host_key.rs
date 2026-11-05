@@ -80,6 +80,10 @@ impl client::Handler for HostKeyVerifier {
         )?;
         let (kind, previous_fingerprint, previous_source) = match lookup {
             Lookup::Trusted => return Ok(true),
+            Lookup::Revoked => bail!(
+                "이 서버의 호스트 키는 known_hosts에 폐기(@revoked)로 표시되어 있어 접속할 수 없습니다. 서버 지문: {}",
+                key.fingerprint(HashAlg::Sha256)
+            ),
             Lookup::Unknown => (IssueKind::Unknown, None, None),
             Lookup::Changed { previous, source } => {
                 (IssueKind::Changed, Some(previous), Some(source))

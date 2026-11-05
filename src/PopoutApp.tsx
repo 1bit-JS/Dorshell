@@ -29,6 +29,7 @@ import {
   savePopoutPlace,
   sendToMain,
 } from "./lib/popout";
+import { PasteConfirmDialog } from "./components/terminal/PasteConfirmDialog";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
 import "./App.css";
@@ -588,6 +589,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
         />
       )}
       {fontToast !== null && <div className="font-toast">글꼴 {fontToast}</div>}
+      <PasteConfirmDialog />
     </div>
   );
 }

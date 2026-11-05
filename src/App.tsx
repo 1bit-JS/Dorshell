@@ -101,6 +101,8 @@ import {
   splitPane,
 } from "./lib/paneLayout";
 import type { ConnectParams } from "./lib/ssh";
+import { sanitizePaste } from "./lib/pasteGuard";
+import { PasteConfirmDialog } from "./components/terminal/PasteConfirmDialog";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import {
   type VaultStatus,
@@ -1339,13 +1341,14 @@ function App() {
     fontToastTimer.current = setTimeout(() => setFontToast(null), 900);
   }
 
-  /** 자주 쓰는 명령을 활성 창에 넣는다. 여러 줄도 실행되지 않도록 붙여넣기로 보낸다. */
+  /** 자주 쓰는 명령을 활성 창에 넣는다. `run`이 아니면 줄바꿈이 바로 실행되지 않게 붙여넣기처럼 확인한다. */
   function insertCommand(command: string, run: boolean) {
     const pane = activePane;
     if (!pane || pane.status.state !== "connected") return;
-    pane.session.term.paste(command);
+    if (!run) return void pane.session.pasteGuarded(command);
+    pane.session.term.paste(sanitizePaste(command));
     // 사용자가 친 것처럼 보내서 동기 입력 중이면 다른 창에도 간다.
-    if (run) pane.session.term.input("\r");
+    pane.session.term.input("\r");
     pane.session.focus();
   }
 
@@ -2183,6 +2186,7 @@ function App() {
           onAnswer={hostKeyPrompts[0].answer}
         />
       )}
+      <PasteConfirmDialog />
     </div>
   );
 }

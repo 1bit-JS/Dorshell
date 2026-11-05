@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { isComposing } from "../../lib/ime";
 import { FORMAT_LABELS, type KeyInfo, removeKey, renameKey } from "../../lib/keys";
 import type { SavedSession } from "../../lib/sessions";
 import { KeyIcon } from "../common/icons";
@@ -135,7 +136,7 @@ export function KeyManager({
                           value={renaming.name}
                           onChange={(e) => setRenaming({ id: key.id, name: e.target.value })}
                           onKeyDown={(e) => {
-                            if (e.key === "Escape") {
+                            if (e.key === "Escape" && !isComposing(e)) {
                               e.stopPropagation();
                               setRenaming(null);
                             }

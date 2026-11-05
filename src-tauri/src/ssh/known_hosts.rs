@@ -25,6 +25,8 @@ pub struct KnownHost {
 pub enum Lookup {
     Trusted,
     Unknown,
+    /// `@revoked`로 표시된 키. 사용자가 신뢰할 수 없고 접속을 거부한다.
+    Revoked,
     /// 같은 종류의 다른 키가 기록되어 있다.
     Changed {
         previous: String,
@@ -86,6 +88,25 @@ fn parse_line(line: &str) -> Option<(&str, PublicKey)> {
     let body = fields.next()?;
     let key = PublicKey::from_openssh(&format!("{algorithm} {body}")).ok()?;
     Some((hosts, key))
+}
+
+/// `@revoked` 줄에 이 키가 있는가. 호스트 칸은 보지 않는다: 폐기된 키는 어느 호스트에서 보여도
+/// 믿을 이유가 없고, 그래서 해시된 호스트 칸을 풀지 않아도 된다.
+/// russh의 known_hosts 읽기는 이 표시를 호스트 이름으로 읽어 그냥 지나치므로 따로 찾는다.
+fn is_revoked(text: &str, key: &PublicKey) -> bool {
+    text.lines().any(|line| {
+        let mut fields = line.split_whitespace();
+        if fields.next() != Some("@revoked") {
+            return false;
+        }
+        let (Some(_hosts), Some(algorithm), Some(body)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            return false;
+        };
+        PublicKey::from_openssh(&format!("{algorithm} {body}"))
+            .is_ok_and(|revoked| revoked.key_data() == key.key_data())
+    })
 }
 
 fn fingerprint(key: &PublicKey) -> String {
@@ -171,6 +192,11 @@ pub fn lookup(
     port: u16,
     key: &PublicKey,
 ) -> anyhow::Result<Lookup> {
+    // 폐기가 가장 먼저다. 예전에 앱에서 신뢰한 키여도 지금 폐기됐으면 접속하지 않는다.
+    let user_text = user_path.and_then(|p| read(p).ok()).unwrap_or_default();
+    if is_revoked(&read(app_path)?, key) || is_revoked(&user_text, key) {
+        return Ok(Lookup::Revoked);
+    }
     let app = lookup_app(app_path, host, port, key)?;
     if app != Lookup::Unknown {
         return Ok(app);
@@ -295,6 +321,53 @@ mod tests {
             Lookup::Unknown
         );
         assert_eq!(list(&path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn revoked_key_wins_over_every_trust_record() {
+        let app = temp_file();
+        let user = temp_file();
+        std::fs::create_dir_all(user.parent().unwrap()).unwrap();
+        let revoked = fixture_key("host_ed25519.pub");
+        let other = fixture_key("client_ed25519_enc.pub");
+        trust(&app, "srv", 22, &revoked).unwrap();
+        trust(&app, "srv", 22, &other).unwrap();
+        std::fs::write(
+            &user,
+            format!(
+                "srv {key}\n@revoked *.example.com {key} comment\n",
+                key = revoked.to_openssh().unwrap()
+            ),
+        )
+        .unwrap();
+
+        assert_eq!(
+            lookup(&app, Some(&user), "srv", 22, &revoked).unwrap(),
+            Lookup::Revoked
+        );
+        // 호스트 칸이 달라도, 처음 보는 호스트여도 거부한다.
+        assert_eq!(
+            lookup(&app, Some(&user), "new-host", 22, &revoked).unwrap(),
+            Lookup::Revoked
+        );
+        // 다른 키에는 영향이 없다.
+        assert_ne!(
+            lookup(&app, Some(&user), "new-host", 22, &other).unwrap(),
+            Lookup::Revoked
+        );
+        // 탭으로 띄운 줄도 알아본다.
+        std::fs::write(
+            &user,
+            format!(
+                "@revoked\t*\t{}\n",
+                revoked.to_openssh().unwrap().replacen(' ', "\t", 1)
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            lookup(&app, Some(&user), "srv", 22, &revoked).unwrap(),
+            Lookup::Revoked
+        );
     }
 
     #[test]

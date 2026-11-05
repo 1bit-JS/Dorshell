@@ -4,7 +4,9 @@
 //! 편집기 내용을 SFTP로 그대로 쓴다.
 
 use anyhow::{Context, bail};
-use russh_sftp::client::SftpSession;
+use russh_sftp::client::fs::Metadata;
+use russh_sftp::client::{RawSftpSession, SftpSession};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, Packet, StatusCode};
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
 
@@ -13,6 +15,8 @@ use super::remote;
 /// 편집기로 여는 파일의 최대 크기.
 pub const MAX_EDIT_SIZE: u64 = 5 * 1024 * 1024;
 const BOM: &str = "\u{feff}";
+/// 대상이 있어도 한 번에 바꿔치기하는 OpenSSH 확장. 기본 SFTP rename은 대상이 있으면 실패한다.
+pub const POSIX_RENAME: &str = "posix-rename@openssh.com";
 
 /// 편집기로 연 파일. 줄바꿈은 `\n`으로 맞춰서 주고, 원래 형식은 따로 알려 준다.
 #[derive(Serialize, Debug)]
@@ -115,8 +119,11 @@ fn encode(content: &str, crlf: bool, bom: bool) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// 파일을 저장한다. 있는 파일은 되도록 [`replace_atomically`]로 바꿔서, 저장 중에 연결이 끊겨도
+/// 원본이 잘리지 않게 한다. `replacer`는 [`POSIX_RENAME`]을 지원하는 서버에서만 온다.
 pub async fn write(
     sftp: &SftpSession,
+    replacer: Option<&RawSftpSession>,
     path: &str,
     content: &str,
     opts: SaveOptions,
@@ -134,15 +141,23 @@ pub async fn write(
         None => {}
     }
 
-    // 기존 파일을 그대로 열어 덮어써서 소유자·권한을 유지한다.
-    let mut file = sftp.create(path).await.with_context(|| {
-        format!("{path}에 쓸 수 없습니다. 이 사용자에게 쓰기 권한이 있는지 확인하세요.")
-    })?;
-    file.write_all(&encode(content, opts.crlf, opts.bom))
-        .await?;
-    file.shutdown().await?;
-    if let Some(mode) = opts.mode {
-        remote::chmod(sftp, path, mode).await?;
+    let data = encode(content, opts.crlf, opts.bom);
+    let replaced = match (&current, replacer) {
+        (Some(meta), Some(raw)) => {
+            replace_atomically(sftp, raw, path, &data, meta, opts.mode).await?
+        }
+        _ => false,
+    };
+    if !replaced {
+        // 새 파일이거나 바꿔치기할 수 없는 경우. 기존 파일이면 그 자리에 덮어써서 소유자·권한을 유지한다.
+        let mut file = sftp.create(path).await.with_context(|| {
+            format!("{path}에 쓸 수 없습니다. 이 사용자에게 쓰기 권한이 있는지 확인하세요.")
+        })?;
+        file.write_all(&data).await?;
+        file.shutdown().await?;
+        if let Some(mode) = opts.mode {
+            remote::chmod(sftp, path, mode).await?;
+        }
     }
     let meta = remote::stat(sftp, path)
         .await
@@ -151,6 +166,129 @@ pub async fn write(
         modified: meta.mtime.map(u64::from),
         size: meta.size.unwrap_or(0),
     })
+}
+
+/// 같은 폴더의 임시 파일에 다 쓴 뒤 한 번에 바꿔치기한다. 바꿔치기한 뒤에야 원본이 사라진다.
+///
+/// `Ok(false)`면 원본을 건드리지 않았고 그 자리에 덮어써야 한다: 폴더에 쓸 수 없거나, 소유자를
+/// 유지할 수 없거나(다른 사람 파일을 그룹 권한으로 고칠 때), 바꿔치기가 거부된 경우다.
+/// 임시 파일에 쓰다 실패하면(디스크 부족, 연결 끊김) 덮어쓰지 않고 오류를 돌려준다.
+async fn replace_atomically(
+    sftp: &SftpSession,
+    raw: &RawSftpSession,
+    path: &str,
+    data: &[u8],
+    current: &Metadata,
+    mode: Option<u32>,
+) -> anyhow::Result<bool> {
+    let Some(mode) = mode.or(current.permissions) else {
+        return Ok(false);
+    };
+    // 링크 자체를 파일로 바꾸지 않도록 가리키는 파일을 바꾼다.
+    let is_link = sftp
+        .symlink_metadata(path)
+        .await
+        .is_ok_and(|meta| remote::is_symlink(&meta));
+    let target = if is_link {
+        match sftp.canonicalize(path).await {
+            Ok(target) => target,
+            Err(_) => return Ok(false),
+        }
+    } else {
+        path.to_string()
+    };
+    let Some(dir) = remote::parent(&target) else {
+        return Ok(false);
+    };
+    let temp = remote::join(
+        &dir,
+        &format!(
+            ".{}.{}.tmp",
+            remote::file_name(&target),
+            uuid::Uuid::new_v4().simple()
+        ),
+    );
+    // 내용이 잠깐이라도 남에게 보이지 않게 소유자만 읽을 수 있게 만들고, 있던 파일·링크는 따라가지 않는다.
+    let private = FileAttributes {
+        permissions: Some(0o600),
+        ..FileAttributes::empty()
+    };
+    let Ok(file) = sftp
+        .open_with_flags_and_attributes(
+            temp.as_str(),
+            OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
+            private,
+        )
+        .await
+    else {
+        return Ok(false);
+    };
+    let result = fill_and_swap(sftp, raw, file, &temp, &target, data, current, mode).await;
+    if !matches!(result, Ok(true)) {
+        let _ = sftp.remove_file(temp.as_str()).await;
+    }
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn fill_and_swap(
+    sftp: &SftpSession,
+    raw: &RawSftpSession,
+    mut file: russh_sftp::client::fs::File,
+    temp: &str,
+    target: &str,
+    data: &[u8],
+    current: &Metadata,
+    mode: u32,
+) -> anyhow::Result<bool> {
+    file.write_all(data)
+        .await
+        .with_context(|| format!("{target}을(를) 저장할 수 없습니다. 원본은 그대로입니다."))?;
+    // 서버가 지원하면 디스크에 내린 뒤에 바꾼다 (전원이 나가도 빈 파일로 바뀌지 않게).
+    file.sync_all()
+        .await
+        .with_context(|| format!("{target}을(를) 저장할 수 없습니다. 원본은 그대로입니다."))?;
+    file.shutdown()
+        .await
+        .with_context(|| format!("{target}을(를) 저장할 수 없습니다. 원본은 그대로입니다."))?;
+
+    let written = remote::stat(sftp, temp)
+        .await
+        .context("임시 파일을 확인할 수 없습니다. 원본은 그대로입니다.")?;
+    if written.size != Some(data.len() as u64) {
+        bail!("{target}을(를) 끝까지 쓰지 못했습니다. 원본은 그대로입니다.");
+    }
+    if (written.uid, written.gid) != (current.uid, current.gid) {
+        let owner = FileAttributes {
+            uid: current.uid,
+            gid: current.gid,
+            ..FileAttributes::empty()
+        };
+        let _ = sftp.set_metadata(temp, owner).await;
+        let owned = remote::stat(sftp, temp).await;
+        if !owned.is_some_and(|m| (m.uid, m.gid) == (current.uid, current.gid)) {
+            return Ok(false);
+        }
+    }
+    // 소유자를 바꾸면 setuid 비트가 지워지므로 권한은 그다음에 준다.
+    remote::chmod(sftp, temp, mode).await?;
+    Ok(posix_rename(raw, temp, target).await)
+}
+
+fn posix_rename_request(from: &str, to: &str) -> Vec<u8> {
+    let mut data = Vec::with_capacity(from.len() + to.len() + 8);
+    for part in [from, to] {
+        data.extend_from_slice(&(part.len() as u32).to_be_bytes());
+        data.extend_from_slice(part.as_bytes());
+    }
+    data
+}
+
+async fn posix_rename(raw: &RawSftpSession, from: &str, to: &str) -> bool {
+    matches!(
+        raw.extended(POSIX_RENAME, posix_rename_request(from, to)).await,
+        Ok(Packet::Status(status)) if status.status_code == StatusCode::Ok
+    )
 }
 
 // ---- 예전 셸 연동 정리 ----
@@ -258,6 +396,14 @@ mod tests {
             None
         );
         assert_eq!(without_legacy_lines(b"alias ll='ls -l'\n"), None);
+    }
+
+    #[test]
+    fn posix_rename_request_is_two_ssh_strings() {
+        assert_eq!(
+            posix_rename_request("/a", "/bc"),
+            [0, 0, 0, 2, b'/', b'a', 0, 0, 0, 3, b'/', b'b', b'c']
+        );
     }
 
     #[test]

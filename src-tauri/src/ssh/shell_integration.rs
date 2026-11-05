@@ -10,7 +10,11 @@ use base64::Engine;
 
 /// 셸에 넣는 코드. 프롬프트가 뜰 때마다 두 가지를 알린다.
 /// - OSC 7 (`ESC ] 7 ; file://호스트/경로 ESC \`): 현재 폴더. Windows Terminal·VS Code도 같은 신호를 쓴다.
-/// - OSC 1337 `SshProjectCommand=<종료 코드>;<명령 base64>`: 방금 끝난 명령. 앱이 성공한 명령만 "자주 쓰는 명령어"에 더한다.
+/// - OSC 1337 `SshProjectCommand=<토큰>;<종료 코드>;<명령 base64>`: 방금 끝난 명령. 앱이 성공한 명령만 "자주 쓰는 명령어"에 더한다.
+///
+/// 토큰은 연결마다 다른 무작위 값(연결 ID)이다. 터미널에 찍히는 글자는 누구나 넣을 수 있으므로(`cat`으로 본
+/// 로그 파일 등), 토큰이 없으면 가짜 명령을 목록에 넣어 사용자가 실행하게 만들 수 있다. 토큰은 셸 메모리에만
+/// 있고 환경 변수로 내보내지 않아서 자식 프로세스나 화면에 나오는 내용으로는 알 수 없다.
 ///
 /// bash는 명령을 셸 기록(`history 1`)에서 꺼내고, 실행했는지는 PS0(bash 4.4+)으로 안다.
 /// 같은 명령을 다시 실행하면 기록 번호가 그대로라서(HISTCONTROL=ignoredups) 번호만으로는 알 수 없다.
@@ -24,7 +28,7 @@ command -v base64 >/dev/null 2>&1 && __ssh_project_b64=1
 __ssh_project_ran=
 __ssh_project_report() {
   [ -n "$__ssh_project_b64" ] && [ -n "$2" ] || return 0
-  printf '\033]1337;SshProjectCommand=%s;%s\033\\' "$1" "$(printf '%s' "$2" | base64 | tr -d '\n')"
+  printf '\033]1337;SshProjectCommand=%s;%s;%s\033\\' "$__ssh_project_token" "$1" "$(printf '%s' "$2" | base64 | tr -d '\n')"
 }
 __ssh_project_preexec() {
   case "$1" in
@@ -115,12 +119,14 @@ pub const READY: &[u8] = b"\x1b]1337;SshProjectReady\x1b\\";
 
 /// 셸에 입력하는 한 줄. 앞의 공백과 `__ssh_project_boot=1` 표시로 셸 기록에 남지 않게 한다
 /// (공백은 HISTCONTROL=ignorespace·zsh hist_ignore_space용, 표시는 bash가 기록에서 지울 때 찾는다).
-pub fn boot_line() -> Vec<u8> {
+/// `token`은 [`SCRIPT`]가 명령을 알릴 때 붙이는 값으로, 셸에서 따옴표 없이 안전한 글자만 넣는다.
+pub fn boot_line(token: &str) -> Vec<u8> {
     let code: Vec<&str> = SCRIPT
         .lines()
         .filter(|l| !l.trim_start().starts_with('#'))
         .collect();
-    let b64 = base64::engine::general_purpose::STANDARD.encode(code.join("\n"));
+    let code = format!("__ssh_project_token={token}\n{}", code.join("\n"));
+    let b64 = base64::engine::general_purpose::STANDARD.encode(code);
     format!(" __ssh_project_boot=1 eval \"$(printf %s '{b64}' | base64 -d)\"\r").into_bytes()
 }
 
@@ -140,6 +146,8 @@ pub struct Boot {
     state: State,
     /// 프롬프트인지 볼 때 쓰는 최근 출력.
     tail: Vec<u8>,
+    /// 명령을 알릴 때 붙이게 할 토큰 ([`boot_line`]).
+    token: String,
 }
 
 enum State {
@@ -175,13 +183,14 @@ pub enum Action {
 }
 
 impl Boot {
-    pub fn new(now: Instant) -> Self {
+    pub fn new(now: Instant, token: String) -> Self {
         Self {
             state: State::Waiting {
                 started: now,
                 last_output: None,
             },
             tail: Vec::new(),
+            token,
         }
     }
 
@@ -189,6 +198,7 @@ impl Boot {
         Self {
             state: State::Done,
             tail: Vec::new(),
+            token: String::new(),
         }
     }
 
@@ -253,7 +263,7 @@ impl Boot {
                         since: now,
                         buf: Vec::new(),
                     };
-                    return Some(Action::Send(boot_line()));
+                    return Some(Action::Send(boot_line(&self.token)));
                 }
                 if now >= *started + PROMPT_TIMEOUT {
                     self.state = State::Done;
@@ -355,7 +365,7 @@ mod tests {
     #[test]
     fn boot_hides_output_until_ready() {
         let t0 = Instant::now();
-        let mut boot = Boot::new(t0);
+        let mut boot = Boot::new(t0, TOKEN.into());
         assert_eq!(
             boot.on_output(b"Welcome\r\nuser@box:~$ ", t0),
             b"Welcome\r\nuser@box:~$ "
@@ -384,13 +394,13 @@ mod tests {
     #[test]
     fn boot_gives_up_without_a_prompt_and_flushes_without_ready() {
         let t0 = Instant::now();
-        let mut boot = Boot::new(t0);
+        let mut boot = Boot::new(t0, TOKEN.into());
         boot.on_output(b"Password: ", t0);
         assert_eq!(boot.on_timer(t0 + QUIET), None);
         assert_eq!(boot.on_timer(t0 + PROMPT_TIMEOUT), Some(Action::GiveUp));
         assert!(boot.is_done());
 
-        let mut boot = Boot::new(t0);
+        let mut boot = Boot::new(t0, TOKEN.into());
         boot.on_output(b"$ ", t0);
         assert!(matches!(boot.on_timer(t0 + QUIET), Some(Action::Send(_))));
         assert!(boot.on_output(b"echoed", t0).is_empty());
@@ -400,6 +410,8 @@ mod tests {
             Some(Action::Flush(b"echoed".to_vec()))
         );
     }
+
+    const TOKEN: &str = "0f0e0d0c-1234-4abc-8def-00112233aabb";
 
     fn bash() -> Option<std::path::PathBuf> {
         [
@@ -433,7 +445,7 @@ mod tests {
             .unwrap();
         let mut stdin = child.stdin.take().unwrap();
         // 파이프로는 \r이 줄바꿈이 아니다.
-        let mut boot = boot_line();
+        let mut boot = boot_line(TOKEN);
         *boot.last_mut().unwrap() = b'\n';
         stdin.write_all(&boot).unwrap();
         stdin
@@ -450,7 +462,9 @@ mod tests {
             .skip(1)
             .map(|part| {
                 let body = part.split("\x1b\\").next().unwrap();
-                let (code, b64) = body.split_once(';').unwrap();
+                let (token, rest) = body.split_once(';').unwrap();
+                assert_eq!(token, TOKEN);
+                let (code, b64) = rest.split_once(';').unwrap();
                 let cmd = base64::engine::general_purpose::STANDARD
                     .decode(b64)
                     .unwrap();

@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type FileEntry, type Side, joinPath } from "../../lib/files";
+import { isComposing } from "../../lib/ime";
 
 interface Props {
   side: Side;
@@ -177,6 +178,7 @@ export function PathInput(props: Props) {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (isComposing(e)) return;
     if (e.key === "Tab" && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       complete(e.shiftKey);
