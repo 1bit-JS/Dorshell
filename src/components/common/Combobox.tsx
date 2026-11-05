@@ -1,5 +1,7 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
+import { isComposing } from "../../lib/ime";
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
@@ -50,6 +52,7 @@ export function Combobox({ value, onChange, options, placeholder, emptyLabel, ne
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (isComposing(e)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) return show(false);

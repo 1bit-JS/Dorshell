@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
+import { isComposing } from "../../lib/ime";
+
 interface Props {
   title: string;
   onClose: () => void;
@@ -25,7 +27,7 @@ export function Modal({ title, onClose, children, wide, large, headerExtra }: Pr
     stack.push(token);
     const onKey = (e: KeyboardEvent) => {
       // 안쪽에서 Esc를 이미 썼으면(편집기의 찾기 창 닫기 등) 창은 닫지 않는다.
-      if (e.key === "Escape" && !e.defaultPrevented && stack[stack.length - 1] === token) onCloseRef.current();
+      if (e.key === "Escape" && !isComposing(e) && !e.defaultPrevented && stack[stack.length - 1] === token) onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => {

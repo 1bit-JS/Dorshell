@@ -1,6 +1,7 @@
 import { Component, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from "react";
 
 import { type TextFile, dirName, formatMode, formatSize, joinPath, readText, writeText } from "../../lib/files";
+import { isComposing } from "../../lib/ime";
 import { Modal } from "../common/Modal";
 
 // 편집기 코드(CodeMirror)는 처음 열 때 불러온다.
@@ -164,7 +165,7 @@ export function EditorDialog({ connId, serverTitle, target, onClose, onSaved }: 
                 spellCheck={false}
                 autoFocus
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && !isComposing(e)) {
                     e.preventDefault();
                     // 이름을 정했으면 내용으로 넘어간다.
                     (document.querySelector(".editor-dialog .cm-content") as HTMLElement | null)?.focus();

@@ -1,6 +1,7 @@
 import type { ISearchOptions } from "@xterm/addon-search";
 import { useEffect, useRef, useState } from "react";
 
+import { isComposing } from "../../lib/ime";
 import type { TerminalSession } from "../../lib/terminalSession";
 
 interface Props {
@@ -76,6 +77,7 @@ export function TerminalSearch({ session, onClose }: Props) {
         spellCheck={false}
         className={query && result?.count === 0 ? "no-match" : undefined}
         onKeyDown={(e) => {
+          if (isComposing(e)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             find(e.shiftKey);

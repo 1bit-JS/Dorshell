@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { checkCommandRules, commandRules, previewCommandRules, saveCommandRules } from "../../lib/commands";
+import { isComposing } from "../../lib/ime";
 import { Modal } from "../common/Modal";
 
 /** "쓰는 법"의 기호별 설명과 예. 예는 실제 규칙 엔진 테스트와 같은 동작이다. */
@@ -138,7 +139,7 @@ export function CommandRulesDialog({ add, onClose, onSaved }: Props) {
               setConfirmDiscard(false);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && e.ctrlKey) {
+              if (e.key === "Enter" && e.ctrlKey && !isComposing(e)) {
                 e.preventDefault();
                 save();
               }
