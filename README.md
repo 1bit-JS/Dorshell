@@ -145,3 +145,7 @@ Shellfin/
 │  └─ tauri.conf.json
 └─ package.json
 ```
+
+## 라이선스
+
+[MIT](LICENSE-MIT) 또는 [Apache-2.0](LICENSE-APACHE) 중 하나를 골라 쓸 수 있다. 따로 밝히지 않는 한, 이 프로젝트에 기여한 코드도 같은 두 라이선스로 제공된다.
