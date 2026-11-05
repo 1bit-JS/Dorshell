@@ -421,14 +421,14 @@ async fn edit_text_files_and_remove_legacy_shell_integration() {
     // 붙여 넣은 내용(CRLF 섞임)으로 새 스크립트를 만들고 실행 권한을 준다.
     let path = "/home/tester/deploy.sh";
     let pasted = "#!/bin/sh\r\necho \"$HOME\" `date`\r\n\tindented\n";
-    let saved = text::write(&sftp, path, pasted, opts(true, None, Some(0o755)))
+    let saved = text::write(&sftp, None, path, pasted, opts(true, None, Some(0o755)))
         .await
         .unwrap();
     assert!(matches!(saved, SaveResult::Saved { .. }), "{saved:?}");
     let on_disk = std::fs::read(server_path(&f.root, path)).unwrap();
     assert_eq!(on_disk, b"#!/bin/sh\necho \"$HOME\" `date`\n\tindented\n");
     // 같은 이름으로 다시 새로 만들려고 하면 묻는다.
-    let again = text::write(&sftp, path, "x", opts(true, None, None))
+    let again = text::write(&sftp, None, path, "x", opts(true, None, None))
         .await
         .unwrap();
     assert_eq!(again, SaveResult::Exists);
@@ -459,7 +459,7 @@ async fn edit_text_files_and_remove_legacy_shell_integration() {
         create_new: false,
         mode: None,
     };
-    text::write(&sftp, "/home/tester/win.txt", "a\nb\nc\n", opts_win)
+    text::write(&sftp, None, "/home/tester/win.txt", "a\nb\nc\n", opts_win)
         .await
         .unwrap();
     assert_eq!(
@@ -468,7 +468,7 @@ async fn edit_text_files_and_remove_legacy_shell_integration() {
     );
 
     // 연 뒤에 다른 곳에서 바뀌었으면 덮어쓰지 않는다.
-    let stale = text::write(&sftp, path, "new", opts(false, Some(1), None))
+    let stale = text::write(&sftp, None, path, "new", opts(false, Some(1), None))
         .await
         .unwrap();
     assert!(matches!(stale, SaveResult::Changed { .. }), "{stale:?}");
@@ -520,4 +520,66 @@ async fn edit_text_files_and_remove_legacy_shell_integration() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn saving_swaps_the_file_in_one_step_and_keeps_its_permissions() {
+    use super::text::{self, SaveOptions};
+    let f = connect().await;
+    let sftp = f.manager.sftp(&f.id).await.unwrap();
+    let raw = f
+        .manager
+        .sftp_replacer(&f.id)
+        .await
+        .expect("테스트 서버는 posix-rename을 지원한다");
+    let opts = |mode| SaveOptions {
+        crlf: false,
+        bom: false,
+        expected_modified: None,
+        create_new: false,
+        mode,
+    };
+
+    let path = "/home/tester/app.conf";
+    let on_disk = server_path(&f.root, path);
+    std::fs::write(&on_disk, "old\n").unwrap();
+    super::remote::chmod(&sftp, path, 0o640).await.unwrap();
+    // 하드 링크는 바꿔치기 전 파일을 계속 가리키므로, 원본에 덮어썼는지 알 수 있다.
+    let original = server_path(&f.root, "/home/tester/app.conf.original");
+    std::fs::hard_link(&on_disk, &original).unwrap();
+
+    text::write(&sftp, Some(&raw), path, "new\n", opts(None))
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&on_disk).unwrap(), b"new\n");
+    assert_eq!(std::fs::read(&original).unwrap(), b"old\n");
+    assert_eq!(
+        text::read(&sftp, path).await.unwrap().permissions,
+        Some(0o640)
+    );
+
+    // 저장할 때 고른 권한이 있으면 그 권한이 된다.
+    text::write(&sftp, Some(&raw), path, "new\n", opts(Some(0o755)))
+        .await
+        .unwrap();
+    assert_eq!(
+        text::read(&sftp, path).await.unwrap().permissions,
+        Some(0o755)
+    );
+
+    // 임시 파일이 남지 않는다.
+    let leftovers: Vec<_> = std::fs::read_dir(on_disk.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+
+    // 바꿔치기를 못 하는 서버에서는 그 자리에 덮어쓴다 (하드 링크 쪽 내용도 바뀐다).
+    std::fs::remove_file(&original).unwrap();
+    std::fs::hard_link(&on_disk, &original).unwrap();
+    text::write(&sftp, None, path, "in place\n", opts(None))
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&original).unwrap(), b"in place\n");
 }

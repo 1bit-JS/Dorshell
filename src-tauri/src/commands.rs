@@ -661,7 +661,11 @@ pub async fn sftp_write_text(
         create_new,
         mode,
     };
-    let write = async { text::write(&*ssh.sftp(&conn_id).await?, &path, &content, opts).await };
+    let write = async {
+        let sftp = ssh.sftp(&conn_id).await?;
+        let replacer = ssh.sftp_replacer(&conn_id).await;
+        text::write(&sftp, replacer.as_deref(), &path, &content, opts).await
+    };
     write.await.map_err(to_message)
 }
 

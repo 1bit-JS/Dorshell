@@ -57,7 +57,7 @@ pub fn is_file(meta: &Metadata) -> bool {
     type_bits(meta) == 0o100000
 }
 
-fn is_symlink(meta: &Metadata) -> bool {
+pub fn is_symlink(meta: &Metadata) -> bool {
     type_bits(meta) == 0o120000
 }
 
