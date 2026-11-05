@@ -1,4 +1,4 @@
-# Shellfin
+# Dorshell
 
 SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다룰 수 있도록 하는 데스크톱 SSH 클라이언트.
 레퍼런스 제품은 **WindTerm** 이며, 비교 분석은 [docs/windterm-reference.md](docs/windterm-reference.md) 참고.
@@ -124,7 +124,7 @@ SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다
 ## 5. 프로젝트 구조 (예정)
 
 ```
-Shellfin/
+Dorshell/
 ├─ docs/                    # 설계 문서, 레퍼런스 분석
 ├─ src/                     # 프런트엔드 (React + TS)
 │  ├─ components/
