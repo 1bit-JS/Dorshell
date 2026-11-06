@@ -55,6 +55,17 @@ pub struct ConnectParams {
     pub rows: u32,
 }
 
+/// SFTP 요청을 응답 없이 한꺼번에 몇 개까지 보낼지. 왕복 시간이 길수록 이 값이 속도를 정한다.
+/// 쓰기 크기는 32KB로 둔다: 더 크게 보내면 조금 빠르지만 큰 쓰기를 받지 않는 서버가 있다.
+/// 32KB × 64 = 2MB는 OpenSSH 서버의 채널 창 크기라서 이보다 많이 보내도 크게 빨라지지 않는다.
+fn sftp_config() -> russh_sftp::client::Config {
+    russh_sftp::client::Config {
+        max_concurrent_reads: 32,
+        max_concurrent_writes: 64,
+        ..Default::default()
+    }
+}
+
 /// 원격에서 실행한 명령의 결과.
 pub struct ScriptOutput {
     pub exit_status: Option<u32>,
@@ -324,7 +335,7 @@ impl SshManager {
             .request_subsystem(true, "sftp")
             .await
             .context(tr!("SFTP를 열 수 없습니다"))?;
-        let session = SftpSession::new(channel.into_stream())
+        let session = SftpSession::new_with_config(channel.into_stream(), sftp_config())
             .await
             .context(tr!("서버가 SFTP를 지원하지 않습니다"))?;
         let session = Arc::new(session);
