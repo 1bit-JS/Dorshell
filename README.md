@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/Dorshell-banner.png" alt="Dorshell — SSH workspace" width="100%">
+</p>
+
 # Dorshell
 
 SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다룰 수 있도록 하는 데스크톱 SSH 클라이언트.
