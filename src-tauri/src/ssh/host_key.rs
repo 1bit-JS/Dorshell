@@ -9,6 +9,7 @@ use russh::client;
 use russh::keys::{HashAlg, PublicKeyOrCertificate};
 use serde::Serialize;
 
+use super::forward::RemoteForwards;
 use super::known_hosts::{self, KnownHostsFiles, Lookup, Source};
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq)]
@@ -58,6 +59,8 @@ pub struct HostKeyVerifier {
     pub host: String,
     pub port: u16,
     pub files: KnownHostsFiles,
+    /// 이 연결로 연 원격 포워딩. 서버가 넘겨준 연결을 목적지로 잇는다.
+    pub forwards: RemoteForwards,
 }
 
 impl client::Handler for HostKeyVerifier {
@@ -96,5 +99,19 @@ impl client::Handler for HostKeyVerifier {
             previous_source,
         }
         .into())
+    }
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        self.forwards.accept(channel, connected_port, reply);
+        Ok(())
     }
 }

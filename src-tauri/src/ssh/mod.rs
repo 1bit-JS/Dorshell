@@ -1,12 +1,15 @@
 //! SSH 연결과 PTY 셸 세션 관리.
 
 mod connect;
+mod forward;
 mod host_key;
 pub mod known_hosts;
 mod shell_integration;
 
 #[cfg(test)]
 pub(crate) mod connect_tests;
+#[cfg(test)]
+mod forward_tests;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -20,6 +23,10 @@ use tokio::sync::mpsc;
 
 use connect::Connected;
 pub use connect::{Target, key_needs_passphrase};
+#[cfg(test)]
+pub use forward::TunnelKind;
+use forward::Tunnels;
+pub use forward::{TunnelInfo, TunnelSpec};
 pub use host_key::HostKeyIssue;
 use known_hosts::KnownHostsFiles;
 use shell_integration::{Action, Boot};
@@ -51,6 +58,8 @@ pub enum SessionEvent {
 pub struct ConnectParams {
     pub target: Target,
     pub jump: Option<Target>,
+    /// 셸을 열기 전에 여는 포트 포워딩.
+    pub tunnels: Vec<TunnelSpec>,
     pub cols: u32,
     pub rows: u32,
 }
@@ -116,6 +125,8 @@ struct Entry {
     sftp: tokio::sync::Mutex<Option<Arc<SftpSession>>>,
     /// [`SshManager::sftp_replacer`]의 결과. 바깥 `None`은 아직 알아보지 않았다는 뜻이다.
     replacer: tokio::sync::Mutex<Option<Option<Arc<RawSftpSession>>>>,
+    /// 이 연결로 연 포트 포워딩. 셸 세션이 끝나면 같이 닫힌다.
+    tunnels: Arc<Tunnels>,
 }
 
 pub struct SshManager {
@@ -143,14 +154,28 @@ impl SshManager {
         on_data: Channel<InvokeResponseBody>,
         on_event: Channel<SessionEvent>,
     ) -> anyhow::Result<String> {
-        let Connected { session, jump } =
-            connect::connect(&params.target, params.jump.as_ref(), &self.known_hosts).await?;
+        let Connected {
+            session,
+            jump,
+            remote_forwards,
+        } = connect::connect(&params.target, params.jump.as_ref(), &self.known_hosts).await?;
 
         // 로그인 셸이 bash·zsh면 첫 프롬프트에서 셸 연동 코드를 넣는다 (서버에는 아무것도 남기지 않는다).
         let integrate =
             tokio::time::timeout(PROBE_TIMEOUT, run_on(&session, shell_integration::PROBE))
                 .await
                 .is_ok_and(|out| out.is_ok_and(|out| shell_integration::probe_ok(&out.stdout)));
+
+        // 셸 출력보다 먼저 터미널에 결과를 알리도록 셸을 열기 전에 연다.
+        let session = Arc::new(session);
+        let tunnels = Arc::new(Tunnels::new(session.clone(), remote_forwards));
+        for spec in params.tunnels {
+            let line = match tunnels.open(spec.clone()).await {
+                Ok(info) => forward::status_line(&info),
+                Err(e) => forward::failure_line(&spec, &format!("{e:#}")),
+            };
+            let _ = on_data.send(InvokeResponseBody::Raw(line.into_bytes()));
+        }
 
         let mut channel = session.channel_open_session().await?;
         channel
@@ -160,7 +185,6 @@ impl SshManager {
 
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let session = Arc::new(session);
         self.sessions.lock().unwrap().insert(
             id.clone(),
             Arc::new(Entry {
@@ -168,6 +192,7 @@ impl SshManager {
                 handle: session.clone(),
                 sftp: tokio::sync::Mutex::new(None),
                 replacer: tokio::sync::Mutex::new(None),
+                tunnels: tunnels.clone(),
             }),
         );
 
@@ -256,6 +281,7 @@ impl SshManager {
             }
 
             sessions.lock().unwrap().remove(&session_id);
+            tunnels.close_all().await;
             let _ = session
                 .disconnect(Disconnect::ByApplication, "", "en")
                 .await;
@@ -276,7 +302,8 @@ impl SshManager {
         jump: Option<&Target>,
         script: &str,
     ) -> anyhow::Result<ScriptOutput> {
-        let Connected { session, jump } = connect::connect(target, jump, &self.known_hosts).await?;
+        let Connected { session, jump, .. } =
+            connect::connect(target, jump, &self.known_hosts).await?;
         let result = run_on(&session, script).await;
         let _ = session
             .disconnect(Disconnect::ByApplication, "", "en")
@@ -315,6 +342,31 @@ impl SshManager {
             .send(cmd)
             .ok()
             .context(tr!("세션이 이미 종료되었습니다"))
+    }
+
+    fn tunnels(&self, id: &str) -> anyhow::Result<Arc<Tunnels>> {
+        let sessions = self.sessions.lock().unwrap();
+        let entry = sessions
+            .get(id)
+            .context(tr!("연결이 끊긴 창입니다. 다시 연결한 뒤 시도하세요."))?;
+        Ok(entry.tunnels.clone())
+    }
+
+    pub async fn tunnels_list(&self, id: &str) -> anyhow::Result<Vec<TunnelInfo>> {
+        Ok(self.tunnels(id)?.list().await)
+    }
+
+    /// 이 연결로 터널을 연다. 열지 못하면 오류를 담은 채로 목록에 남는다.
+    pub async fn tunnel_open(&self, id: &str, spec: TunnelSpec) -> anyhow::Result<TunnelInfo> {
+        self.tunnels(id)?.open(spec).await
+    }
+
+    pub async fn tunnel_retry(&self, id: &str, tunnel_id: &str) -> anyhow::Result<TunnelInfo> {
+        self.tunnels(id)?.retry(tunnel_id).await
+    }
+
+    pub async fn tunnel_close(&self, id: &str, tunnel_id: &str) -> anyhow::Result<()> {
+        self.tunnels(id)?.close(tunnel_id).await
     }
 
     /// 이 셸 세션과 같은 연결로 연 SFTP 세션. 처음 부르면 연다.

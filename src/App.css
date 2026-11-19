@@ -3345,3 +3345,141 @@ kbd {
   border-bottom-width: 2px;
   border-radius: 4px;
 }
+
+/* 포트 포워딩: 세션 편집의 터널 목록과 열린 창의 포트 포워딩 창 */
+.tunnel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tunnel-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tunnel-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tunnel-kind {
+  flex-shrink: 0;
+}
+
+.tunnel-kind button {
+  width: 26px;
+  padding: 5px 0;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.tunnel-inputs .tunnel-bind {
+  width: 96px;
+  flex-shrink: 0;
+}
+
+.tunnel-inputs .tunnel-dest {
+  flex: 1;
+  min-width: 0;
+}
+
+.tunnel-arrow {
+  color: var(--muted);
+}
+
+.tunnel-socks {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.tunnel-remove {
+  flex-shrink: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.tunnel-warn {
+  color: var(--warn);
+}
+
+.tunnel-add {
+  align-self: flex-start;
+}
+
+.tunnel-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tunnel-active {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tunnel-active li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.tunnel-active li.failed {
+  border-color: color-mix(in srgb, var(--err) 50%, transparent);
+}
+
+.tunnel-active .badge {
+  margin: 0;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.tunnel-active-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  word-break: break-word;
+}
+
+.tunnel-active button {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 4px 10px;
+}
+
+.tunnel-new {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.tunnel-new .field-label {
+  color: var(--muted);
+}
+
+.tunnel-new-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.tunnel-new-buttons .checkbox {
+  margin-right: auto;
+}
+
+.tunnel-new-buttons button {
+  margin: 0;
+}

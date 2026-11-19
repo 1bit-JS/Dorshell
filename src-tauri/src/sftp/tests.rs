@@ -25,6 +25,7 @@ async fn connect() -> Fixture {
     let params = ConnectParams {
         target: target(port, password(PASSWORD)),
         jump: None,
+        tunnels: Vec::new(),
         cols: 80,
         rows: 24,
     };

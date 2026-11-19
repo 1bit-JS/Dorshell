@@ -103,7 +103,9 @@ import {
 import type { ConnectParams } from "./lib/ssh";
 import { sanitizePaste } from "./lib/pasteGuard";
 import { PasteConfirmDialog } from "./components/terminal/PasteConfirmDialog";
+import { TunnelDialog } from "./components/tunnels/TunnelDialog";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
+import type { TunnelSpec } from "./lib/tunnels";
 import {
   type VaultStatus,
   getSessionSecret,
@@ -273,6 +275,8 @@ function App() {
     paneId?: string;
     initialSecret?: string;
   } | null>(null);
+  /** 포트 포워딩 창을 연 창(pane) ID. */
+  const [tunnelPaneId, setTunnelPaneId] = useState<string | null>(null);
   /** 탭·창 머리줄의 우클릭 메뉴. */
   const [menu, setMenu] = useState<{ x: number; y: number; tabId: string; paneId: string } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -427,8 +431,11 @@ function App() {
    * 그사이 바뀐 비밀번호도 반영된다. 잠금 해제를 취소하면 `null`.
    */
   async function freshParams(pane: Pane, reason: string): Promise<ConnectParams | null> {
-    const session = pane.usedSavedSecret ? sessions.find((s) => s.id === pane.savedId) : undefined;
-    if (!session) return pane.session.params;
+    // 세션에서 터널을 고쳤으면 다시 연결할 때 반영한다.
+    const saved = pane.savedId ? sessions.find((s) => s.id === pane.savedId) : undefined;
+    const tunnels = saved?.tunnels ?? pane.session.params.tunnels;
+    const session = pane.usedSavedSecret ? saved : undefined;
+    if (!session) return { ...pane.session.params, tunnels };
     const jump = session.jumpId ? (sessions.find((s) => s.id === session.jumpId) ?? null) : null;
     const known = await loadSavedSecrets(session, jump, reason);
     if (!known) return null;
@@ -436,6 +443,7 @@ function App() {
     return {
       target: toTarget(session, known.target ?? targetSecret(target) ?? ""),
       jump: jump && toTarget(jump, known.jump ?? (oldJump && targetSecret(oldJump)) ?? ""),
+      tunnels,
     };
   }
 
@@ -568,8 +576,9 @@ function App() {
     try {
       const params = await freshParams(pane, tr("저장된 비밀번호로 창을 하나 더 열려면 잠금을 해제하세요."));
       if (!params) return;
+      // 터널은 처음 창에만 연다 (같은 포트를 두 번 받을 수 없다).
       openPane(
-        params,
+        { ...params, tunnels: [] },
         pane.title,
         pane.savedId,
         { usedSavedSecret: pane.usedSavedSecret, source: pane.source },
@@ -1534,6 +1543,7 @@ function App() {
       params: {
         target: toTarget(session, known.target ?? answer.values.target),
         jump: jump && toTarget(jump, known.jump ?? answer.values.jump),
+        tunnels: session.tunnels,
       },
       toStore,
       usedSavedSecret: known.target !== null || known.jump !== null,
@@ -1627,6 +1637,7 @@ function App() {
         null,
         { label: tr("연결 정보 수정..."), onSelect: () => editConnection(paneId) },
         { label: tr("다시 연결"), onSelect: () => reconnect(paneId) },
+        { label: tr("포트 포워딩..."), onSelect: () => setTunnelPaneId(paneId) },
         null,
         { label: tr("창 닫기"), shortcut: "Ctrl+Shift+W", onSelect: () => closeFloat(paneId) },
       ];
@@ -1645,6 +1656,7 @@ function App() {
     return [
       { label: tr("연결 정보 수정..."), onSelect: () => editConnection(paneId) },
       { label: tr("다시 연결"), onSelect: () => reconnect(paneId) },
+      { label: tr("포트 포워딩..."), onSelect: () => setTunnelPaneId(paneId) },
       null,
       { label: tr("떠 있는 창으로 띄우기"), onSelect: () => floatPane(paneId) },
       { label: tr("앱 밖으로 띄우기"), onSelect: () => popOut(paneId) },
@@ -1666,6 +1678,14 @@ function App() {
         },
       },
     ];
+  }
+
+  /** 포트 포워딩 창에서 연 터널을 세션에도 저장한다. 다음 접속부터 자동으로 열린다. */
+  async function addTunnelToSession(sessionId: string, spec: TunnelSpec) {
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session) throw tr("세션이 존재하지 않습니다");
+    await saveSession({ ...session, tunnels: [...session.tunnels, spec] });
+    reload();
   }
 
   /** 키 관리 화면에서: 공개키를 저장된 세션의 서버에 배포한다. */
@@ -2162,6 +2182,14 @@ function App() {
       </div>
       {dock.overlay}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={paneMenu(menu.tabId, menu.paneId)} onClose={closeMenu} />}
+      {tunnelPaneId && panes[tunnelPaneId] && (
+        <TunnelDialog
+          title={panes[tunnelPaneId].title}
+          connectionId={panes[tunnelPaneId].status.state === "connected" ? panes[tunnelPaneId].session.connectionId : null}
+          onSaveToSession={panes[tunnelPaneId].savedId ? (spec) => addTunnelToSession(panes[tunnelPaneId].savedId!, spec) : undefined}
+          onClose={() => setTunnelPaneId(null)}
+        />
+      )}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       {/* 비밀번호 입력과 저장소 잠금 해제는 다른 창 위에 뜰 수 있어 맨 뒤에 둔다. */}
       {pending && (

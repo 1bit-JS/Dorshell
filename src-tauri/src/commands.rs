@@ -15,7 +15,9 @@ use crate::sftp::text::{self, SaveOptions, SaveResult, TextFile};
 use crate::sftp::transfer::{Resolution, TransferInfo, TransferManager};
 use crate::sftp::{Listing, local, remote};
 use crate::ssh::known_hosts::{self, KnownHost};
-use crate::ssh::{self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target};
+use crate::ssh::{
+    self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target, TunnelInfo, TunnelSpec,
+};
 use crate::storage::{CommandStat, Credential, ExcludeRules, SavedSession, Store, VaultStatus};
 
 type CmdResult<T> = Result<T, String>;
@@ -49,10 +51,12 @@ impl From<anyhow::Error> for ConnectError {
 type ConnectResult<T> = Result<T, ConnectError>;
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn ssh_connect(
     ssh: State<'_, SshManager>,
     target: Target,
     jump: Option<Target>,
+    tunnels: Option<Vec<TunnelSpec>>,
     cols: u32,
     rows: u32,
     on_data: Channel<InvokeResponseBody>,
@@ -61,6 +65,7 @@ pub async fn ssh_connect(
     let params = ConnectParams {
         target,
         jump,
+        tunnels: tunnels.unwrap_or_default(),
         cols,
         rows,
     };
@@ -90,6 +95,38 @@ pub async fn ssh_redirect(
 #[tauri::command]
 pub fn ssh_disconnect(ssh: State<'_, SshManager>, id: String) -> CmdResult<()> {
     ssh.disconnect(&id).map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn tunnels_list(ssh: State<'_, SshManager>, id: String) -> CmdResult<Vec<TunnelInfo>> {
+    ssh.tunnels_list(&id).await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn tunnel_open(
+    ssh: State<'_, SshManager>,
+    id: String,
+    spec: TunnelSpec,
+) -> CmdResult<TunnelInfo> {
+    ssh.tunnel_open(&id, spec).await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn tunnel_retry(
+    ssh: State<'_, SshManager>,
+    id: String,
+    tunnel_id: String,
+) -> CmdResult<TunnelInfo> {
+    ssh.tunnel_retry(&id, &tunnel_id).await.map_err(to_message)
+}
+
+#[tauri::command]
+pub async fn tunnel_close(
+    ssh: State<'_, SshManager>,
+    id: String,
+    tunnel_id: String,
+) -> CmdResult<()> {
+    ssh.tunnel_close(&id, &tunnel_id).await.map_err(to_message)
 }
 
 #[tauri::command]
