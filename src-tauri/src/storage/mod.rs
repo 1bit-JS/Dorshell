@@ -118,6 +118,8 @@ cd -
         ciphertext    BLOB NOT NULL
     );
     ALTER TABLE sessions ADD COLUMN credential_id TEXT REFERENCES credentials(id) ON DELETE SET NULL;",
+    // 9: 접속할 때 여는 포트 포워딩 ([`crate::ssh::TunnelSpec`]의 JSON 배열).
+    "ALTER TABLE sessions ADD COLUMN tunnels TEXT NOT NULL DEFAULT '[]';",
 ];
 
 pub struct Store {

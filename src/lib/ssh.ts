@@ -1,5 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+import type { TunnelSpec } from "./tunnels";
+
 /** Rust `connect::Auth`와 같은 모양. */
 export type Auth =
   | { type: "password"; password: string }
@@ -16,6 +18,8 @@ export interface ConnectParams {
   target: Target;
   /** 점프 서버(ProxyJump). 있으면 이 서버를 거쳐 대상 서버에 접속한다. */
   jump: Target | null;
+  /** 접속한 뒤 여는 포트 포워딩. */
+  tunnels: TunnelSpec[];
 }
 
 /** Rust `SessionEvent`와 같은 모양. */
@@ -28,6 +32,7 @@ export function sshConnect(
 ): Promise<string> {
   const dataChannel = new Channel<ArrayBuffer>((buf) => onData(new Uint8Array(buf)));
   const eventChannel = new Channel<SessionEvent>(onEvent);
+  // 터널은 셸을 열기 전에 열고, 결과를 출력 맨 앞에 한 줄씩 알린다.
   return invoke("ssh_connect", { ...params, onData: dataChannel, onEvent: eventChannel });
 }
 

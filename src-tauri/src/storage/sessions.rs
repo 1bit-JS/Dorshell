@@ -7,6 +7,7 @@ use rusqlite::{Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::Store;
+use crate::ssh::TunnelSpec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +58,9 @@ pub struct SavedSession {
     /// (목록에도 계정의 값으로 나온다).
     #[serde(default)]
     pub credential_id: Option<String>,
+    /// 접속할 때 여는 포트 포워딩.
+    #[serde(default)]
+    pub tunnels: Vec<TunnelSpec>,
 }
 
 /// 계정을 쓰는 세션은 사용자 이름·인증 방식·키를 계정에서 가져온다.
@@ -67,7 +71,7 @@ const COLUMNS: &str = "s.id, s.name, s.group_name, s.host, s.port,
      CASE WHEN c.id IS NULL
           THEN EXISTS(SELECT 1 FROM session_secrets WHERE session_id = s.id)
           ELSE EXISTS(SELECT 1 FROM credential_secrets WHERE credential_id = c.id) END,
-     s.credential_id";
+     s.credential_id, s.tunnels";
 
 const FROM: &str = "sessions s LEFT JOIN credentials c ON c.id = s.credential_id";
 
@@ -85,6 +89,8 @@ fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
         last_connected_at: row.get(9)?,
         has_secret: row.get(10)?,
         credential_id: row.get(11)?,
+        // 읽을 수 없는 값이면 터널 없이 접속한다 (세션 목록 전체가 막히지 않도록).
+        tunnels: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
     })
 }
 
@@ -161,6 +167,12 @@ impl Store {
         if s.id.is_empty() {
             s.id = uuid::Uuid::new_v4().to_string();
         }
+        s.tunnels = s
+            .tunnels
+            .into_iter()
+            .map(TunnelSpec::normalized)
+            .collect::<anyhow::Result<_>>()?;
+        let tunnels = serde_json::to_string(&s.tunnels)?;
         if s.jump_id.as_deref() == Some(s.id.as_str()) {
             bail!(tr!("자기 자신을 점프 서버로 지정할 수 없습니다"));
         }
@@ -186,12 +198,13 @@ impl Store {
             params![s.id, s.auth_type.as_str(), s.key_path, s.credential_id],
         )?;
         tx.execute(
-            "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at, credential_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at, credential_id, tunnels)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name, group_name = excluded.group_name, host = excluded.host,
                 port = excluded.port, username = excluded.username, auth_type = excluded.auth_type,
-                key_path = excluded.key_path, jump_id = excluded.jump_id, credential_id = excluded.credential_id",
+                key_path = excluded.key_path, jump_id = excluded.jump_id, credential_id = excluded.credential_id,
+                tunnels = excluded.tunnels",
             params![
                 s.id,
                 s.name,
@@ -204,6 +217,7 @@ impl Store {
                 s.jump_id,
                 now_ms(),
                 s.credential_id,
+                tunnels,
             ],
         )?;
         let saved = tx.query_row(
@@ -250,6 +264,7 @@ mod tests {
             last_connected_at: None,
             has_secret: false,
             credential_id: None,
+            tunnels: Vec::new(),
         }
     }
 
@@ -327,6 +342,27 @@ mod tests {
         let mut looped = saved.clone();
         looped.jump_id = Some(saved.id.clone());
         assert!(store.save_session(looped).is_err());
+    }
+
+    #[test]
+    fn tunnels_are_saved_and_checked() {
+        use crate::ssh::TunnelKind;
+        let store = Store::open_in_memory().unwrap();
+        let mut s = session("t", None);
+        s.tunnels = vec![TunnelSpec {
+            kind: TunnelKind::Local,
+            bind_host: " ".into(),
+            bind_port: 5432,
+            dest_host: " db.internal ".into(),
+            dest_port: 5432,
+        }];
+        let saved = store.save_session(s.clone()).unwrap();
+        assert_eq!(saved.tunnels[0].dest_host, "db.internal");
+        assert_eq!(saved.tunnels[0].bind_host, "");
+        assert_eq!(store.list_sessions().unwrap()[0].tunnels, saved.tunnels);
+
+        s.tunnels[0].dest_port = 0;
+        assert!(store.save_session(s).is_err());
     }
 
     #[test]

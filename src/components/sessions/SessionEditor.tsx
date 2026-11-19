@@ -12,6 +12,7 @@ import { RevealSecretDialog } from "../vault/RevealSecretDialog";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
 import { tr, trRich } from "../../lib/i18n";
+import { type TunnelDraft, TunnelList, fromDraft, toDraft } from "../tunnels/TunnelFields";
 
 export const emptySession: SavedSession = {
   id: "",
@@ -26,6 +27,7 @@ export const emptySession: SavedSession = {
   lastConnectedAt: null,
   hasSecret: false,
   credentialId: null,
+  tunnels: [],
 };
 
 /** 저장할 때 비밀번호·패스프레이즈를 어떻게 할지. */
@@ -86,6 +88,7 @@ export function SessionEditor({
   const quick = mode === "quick";
   const [draft, setDraft] = useState(initial);
   const [port, setPort] = useState(String(initial.port));
+  const [tunnels, setTunnels] = useState<TunnelDraft[]>(() => initial.tunnels.map(toDraft));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<SavedSession>) => setDraft((d) => ({ ...d, ...patch }));
@@ -142,11 +145,17 @@ export function SessionEditor({
 
   async function submit(action: SessionFormResult["action"]) {
     if (!valid || busy) return;
+    const parsed = tunnels.map(fromDraft);
+    const bad = parsed.findIndex((t) => "error" in t);
+    if (bad >= 0) {
+      const problem = parsed[bad];
+      return setError(tr("포트 포워딩 {{n}}번째 줄: {{error}}", { n: bad + 1, error: "error" in problem ? problem.error : "" }));
+    }
     setBusy(true);
     setError(null);
     try {
       await onSubmit({
-        session: { ...draft, port: portNumber },
+        session: { ...draft, port: portNumber, tunnels: parsed.flatMap((t) => ("spec" in t ? [t.spec] : [])) },
         action,
         secret: secretChange(),
         entered: draft.credentialId ? "" : secret,
@@ -296,6 +305,15 @@ export function SessionEditor({
             ))}
           </select>
           {jumpCandidates.length === 0 && <span className="hint">{tr("점프 서버는 저장된 세션 중에서 고릅니다.")}</span>}
+        </Field>
+
+        <Field label={tr("포트 포워딩")}>
+          <TunnelList value={tunnels} onChange={setTunnels} />
+          {tunnels.length > 0 && (
+            <span className="hint">
+              {tr("접속할 때 엽니다. 받을 곳은 포트 또는 주소:포트이고, 비워 두면 남는 포트를 씁니다. 열린 창에서는 우클릭 → 포트 포워딩에서 보고 닫습니다.")}
+            </span>
+          )}
         </Field>
 
         {error && <p className="error">{error}</p>}

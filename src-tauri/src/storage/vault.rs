@@ -502,6 +502,7 @@ mod tests {
                 last_connected_at: None,
                 has_secret: false,
                 credential_id: None,
+                tunnels: Vec::new(),
             })
             .unwrap();
         (store, session)

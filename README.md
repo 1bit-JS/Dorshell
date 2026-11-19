@@ -37,6 +37,10 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 - Built-in editor for remote text files; saves replace the file atomically, so a dropped connection never truncates it
 - The file browser follows `cd` in the terminal (bash and zsh, without installing anything on the server)
 
+**Tunnels**
+- Local (-L), remote (-R) and dynamic SOCKS4/5 (-D) port forwarding over the pane's connection
+- Save tunnels in a session to open them on every connect; add, retry or close tunnels in an open pane from its context menu
+
 **Keys and secrets**
 - Generate Ed25519, RSA (3072/4096) and ECDSA P-256 keys; import existing keys; convert `.ppk`
 - Install or remove a public key in the server's `authorized_keys`
@@ -47,7 +51,7 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 - English and Korean interface, switchable at any time without dropping connections
 
 ### Planned
-Port forwarding, multi-hop jump hosts, `~/.ssh/config` import, keyboard-interactive authentication, automatic reconnect, SSH agent support, and installers with automatic updates.
+Multi-hop jump hosts, `~/.ssh/config` import, keyboard-interactive authentication, automatic reconnect, SSH agent support, and installers with automatic updates.
 
 ## Building from source
 

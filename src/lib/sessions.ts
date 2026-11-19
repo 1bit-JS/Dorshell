@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type { Target } from "./ssh";
+import type { TunnelSpec } from "./tunnels";
 import { tr } from "./i18n";
 
 export type AuthType = "password" | "key";
@@ -25,6 +26,8 @@ export interface SavedSession {
    * (목록에도 계정의 값으로 온다).
    */
   credentialId: string | null;
+  /** 접속할 때 여는 포트 포워딩. */
+  tunnels: TunnelSpec[];
 }
 
 export const listSessions = () => invoke<SavedSession[]>("sessions_list");

@@ -10,6 +10,7 @@ use russh::client;
 use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, load_secret_key};
 use serde::Deserialize;
 
+use super::forward::RemoteForwards;
 use super::host_key::HostKeyVerifier;
 use super::known_hosts::KnownHostsFiles;
 
@@ -50,6 +51,8 @@ pub struct Connected {
     pub session: Session,
     /// 점프 서버 연결. 터널이 살아 있도록 세션이 끝날 때까지 들고 있어야 한다.
     pub jump: Option<Session>,
+    /// 대상 서버 연결의 원격 포워딩 목록.
+    pub remote_forwards: RemoteForwards,
 }
 
 pub async fn connect(
@@ -70,6 +73,7 @@ pub async fn connect(
         host: t.host.clone(),
         port: t.port,
         files: known_hosts.clone(),
+        forwards: RemoteForwards::default(),
     };
 
     let jump_session = match jump {
@@ -90,6 +94,7 @@ pub async fn connect(
     };
 
     let v = verifier(target);
+    let remote_forwards = v.forwards.clone();
     let connecting = match &jump_session {
         Some(js) => {
             let tunnel = js
@@ -117,6 +122,7 @@ pub async fn connect(
     Ok(Connected {
         session,
         jump: jump_session,
+        remote_forwards,
     })
 }
 

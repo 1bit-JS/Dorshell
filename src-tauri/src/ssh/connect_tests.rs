@@ -71,6 +71,16 @@ struct TestServer {
     shell_channels: HashSet<ChannelId>,
     /// `sh -s`로 연 채널과 지금까지 받은 표준 입력.
     exec_channels: HashMap<ChannelId, Vec<u8>>,
+    /// 원격 포워딩으로 연 포트. 연결이 끝나면 닫는다 (OpenSSH처럼).
+    forwards: Vec<tokio::task::AbortHandle>,
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        for forward in &self.forwards {
+            forward.abort();
+        }
+    }
 }
 
 /// 연결마다 새 핸들러를 만든다. 열린 채널은 연결별이라 복사하지 않는다.
@@ -83,6 +93,7 @@ impl Clone for TestServer {
             authorized_keys: self.authorized_keys.clone(),
             shell_channels: self.shell_channels.clone(),
             exec_channels: self.exec_channels.clone(),
+            forwards: Vec::new(),
         }
     }
 }
@@ -265,10 +276,45 @@ impl server::Handler for TestServer {
         }
         Ok(())
     }
+
+    /// 원격 포워딩: 서버 쪽 포트에서 받아 클라이언트로 채널을 연다. 주소는 늘 127.0.0.1에 묶는다.
+    async fn tcpip_forward(
+        &mut self,
+        address: &str,
+        port: &mut u32,
+        session: &mut ServerSession,
+    ) -> Result<bool, Self::Error> {
+        let Ok(listener) = TcpListener::bind(("127.0.0.1", *port as u16)).await else {
+            return Ok(false);
+        };
+        *port = listener.local_addr().unwrap().port().into();
+        let (handle, address, bound) = (session.handle(), address.to_string(), *port);
+        let task = tokio::spawn(async move {
+            while let Ok((mut tcp, peer)) = listener.accept().await {
+                let (handle, address) = (handle.clone(), address.clone());
+                tokio::spawn(async move {
+                    if let Ok(channel) = handle
+                        .channel_open_forwarded_tcpip(
+                            address,
+                            bound,
+                            peer.ip().to_string(),
+                            peer.port().into(),
+                        )
+                        .await
+                    {
+                        let mut stream = channel.into_stream();
+                        let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
+                    }
+                });
+            }
+        });
+        self.forwards.push(task.abort_handle());
+        Ok(true)
+    }
 }
 
 /// 테스트 서버를 빈 포트에 띄우고 포트를 반환한다.
-async fn spawn_server() -> u16 {
+pub(crate) async fn spawn_server() -> u16 {
     spawn_server_on(0, temp_sftp_root()).await
 }
 
@@ -294,6 +340,7 @@ async fn spawn_server_on(port: u16, sftp_root: PathBuf) -> u16 {
         ])),
         shell_channels: HashSet::new(),
         exec_channels: HashMap::new(),
+        forwards: Vec::new(),
         channels: HashMap::new(),
         sftp_root,
         sftp_modes: Arc::default(),
