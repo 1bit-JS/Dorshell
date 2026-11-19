@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
+import { HelpDialog } from "./components/common/HelpDialog";
 import { ShortcutsDialog } from "./components/common/ShortcutsDialog";
 import {
   BroadcastIcon,
@@ -8,6 +9,7 @@ import {
   FilesIcon,
   FloatIcon,
   KeyIcon,
+  HelpIcon,
   KeyboardIcon,
   PopoutIcon,
   ShieldIcon,
@@ -295,6 +297,8 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   /** 단축키 목록 창 (F1). */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** 도움말 창. */
+  const [helpOpen, setHelpOpen] = useState(false);
   /** 글꼴 크기를 바꿨을 때 잠깐 보여 준다. */
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1834,6 +1838,9 @@ function App() {
         >
           <CommandsIcon />
         </button>
+        <button type="button" className="side-rail-button" onClick={() => setHelpOpen(true)} title={tr("도움말")}>
+          <HelpIcon />
+        </button>
         <button type="button" className="side-rail-button" onClick={() => setShortcutsOpen(true)} title={tr("단축키 (Ctrl+Shift+/)")}>
           <KeyboardIcon />
         </button>
@@ -2101,7 +2108,10 @@ function App() {
                 )}
               </p>
             )}
-            <p className="hint">
+            <p className="hint empty-links">
+              <button type="button" className="text-button" onClick={() => setHelpOpen(true)}>
+                {tr("도움말")}
+              </button>
               <button type="button" className="text-button" onClick={() => setShortcutsOpen(true)}>
                 {tr("단축키 목록 (F1)")}
               </button>
@@ -2191,6 +2201,15 @@ function App() {
         />
       )}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {helpOpen && (
+        <HelpDialog
+          onClose={() => setHelpOpen(false)}
+          onShowShortcuts={() => {
+            setHelpOpen(false);
+            setShortcutsOpen(true);
+          }}
+        />
+      )}
       {/* 비밀번호 입력과 저장소 잠금 해제는 다른 창 위에 뜰 수 있어 맨 뒤에 둔다. */}
       {pending && (
         <SecretPrompt

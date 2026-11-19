@@ -219,6 +219,23 @@ export function KeyboardIcon({ size = 15 }: { size?: number }) {
   );
 }
 
+/** 도움말 (원 안의 물음표). */
+export function HelpIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path
+        d="M6.2 6.3a1.9 1.9 0 0 1 3.7.4c0 1.3-1.9 1.6-1.9 2.8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      <circle cx="8" cy="11.4" r="0.75" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** 계정 (사람 모양). */
 export function UserIcon({ size = 12 }: { size?: number }) {
   return (

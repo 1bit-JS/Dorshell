@@ -3483,3 +3483,107 @@ kbd {
 .tunnel-new-buttons button {
   margin: 0;
 }
+
+/* 빈 화면 아래의 도움말·단축키 링크 */
+.empty-links {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* 도움말: 왼쪽 목차, 오른쪽 본문 */
+.modal.wide:has(.help) {
+  width: min(820px, 94vw);
+}
+
+.help {
+  display: flex;
+  gap: 20px;
+  height: min(68vh, 600px);
+}
+
+.help-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 150px;
+  flex-shrink: 0;
+  padding-right: 12px;
+  border-right: 1px solid var(--border);
+}
+
+.help-nav button {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--muted);
+  text-align: left;
+  background: transparent;
+}
+
+.help-nav button:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+.help-nav button.active {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.help-nav .help-shortcuts {
+  margin-top: auto;
+}
+
+.help-body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  line-height: 1.6;
+}
+
+.help-body h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.help-body h3 {
+  margin: 16px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.help-body p {
+  margin: 0 0 8px;
+}
+
+.help-body ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.help-body li {
+  margin-bottom: 6px;
+}
+
+.help-body code,
+.help-code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+.help-body code {
+  padding: 0 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.help-code {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
