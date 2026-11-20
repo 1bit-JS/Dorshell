@@ -5,6 +5,7 @@ mod commands;
 mod keys;
 mod sftp;
 mod ssh;
+mod ssh_config;
 mod storage;
 
 use std::sync::Arc;
@@ -50,6 +51,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             i18n::set_language,
             commands::ssh_connect,
+            commands::ssh_config_read,
+            commands::ssh_config_import,
             commands::ssh_write,
             commands::ssh_resize,
             commands::ssh_disconnect,

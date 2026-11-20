@@ -22,6 +22,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 - 점프 서버(ProxyJump): 점프 서버에도 점프 서버를 지정해 최대 8단계까지 거침
 - `known_hosts`로 호스트 키를 확인하고, 키가 바뀌면 경고합니다. `@revoked`로 표시된 키는 접속을 거부합니다
 - 여러 세션이 함께 쓰는 계정 (사용자 이름 + 비밀번호 또는 키)
+- `~/.ssh/config`의 호스트를 세션으로 가져오기 (`HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`, 포트 포워딩, `Include`와 와일드카드 기본값)
 
 **터미널**
 - 탭과 분할 창, 창·탭을 끌어서 배치 바꾸기
@@ -51,7 +52,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 - 한국어·영어 화면. 접속을 끊지 않고 언제든 바꿀 수 있습니다
 
 ### 예정
-`~/.ssh/config` 가져오기, keyboard-interactive 인증, 자동 재접속, SSH 에이전트 연동, 설치 파일과 자동 업데이트.
+keyboard-interactive 인증, 자동 재접속, SSH 에이전트 연동, 설치 파일과 자동 업데이트.
 
 ## 소스에서 빌드
 

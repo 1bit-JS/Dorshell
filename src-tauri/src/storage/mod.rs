@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 pub use commands::{CommandStat, ExcludeRules};
 pub use credentials::Credential;
 pub use keys::{KeyDeployment, KeyRecord};
-pub use sessions::SavedSession;
+pub use sessions::{AuthType, SavedSession};
 pub use vault::VaultStatus;
 
 /// 스키마 버전별 마이그레이션. 순서대로 한 번씩만 실행된다 (`PRAGMA user_version`).

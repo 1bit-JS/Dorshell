@@ -23,7 +23,6 @@ use tokio::sync::mpsc;
 
 use connect::Connected;
 pub use connect::{MAX_JUMPS, Target, key_needs_passphrase};
-#[cfg(test)]
 pub use forward::TunnelKind;
 use forward::Tunnels;
 pub use forward::{TunnelInfo, TunnelSpec};
