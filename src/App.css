@@ -3587,3 +3587,105 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
+
+/* ~/.ssh/config 가져오기 */
+.section-header-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.sidebar-section-header .section-toggle,
+.section-header-actions .link-button {
+  white-space: nowrap;
+}
+
+.ssh-config-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ssh-config-path input {
+  flex: 1;
+  min-width: 0;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+.ssh-config-path button {
+  margin: 0;
+}
+
+.ssh-config-all {
+  margin-bottom: 6px;
+}
+
+.ssh-config-hosts {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.ssh-config-hosts li {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ssh-config-hosts li:last-child {
+  border-bottom: none;
+}
+
+.ssh-config-hosts li.exists {
+  opacity: 0.6;
+}
+
+.ssh-config-hosts .checkbox {
+  margin: 0;
+  flex-wrap: wrap;
+}
+
+.ssh-config-alias {
+  font-weight: 600;
+}
+
+.ssh-config-address {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ssh-config-badge {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ssh-config-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0 24px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ssh-config-warning {
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.ssh-config-warnings {
+  margin: 8px 0;
+  padding-left: 18px;
+  color: var(--warn);
+  font-size: 12px;
+}

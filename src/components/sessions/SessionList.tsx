@@ -24,6 +24,8 @@ interface Props {
   /** 이미 열린 세션을 클릭했을 때 그 탭으로 이동한다. */
   onShowTab: (session: SavedSession) => void;
   onNew: () => void;
+  /** `~/.ssh/config`에서 가져오기. */
+  onImport: () => void;
   onEdit: (session: SavedSession) => void;
   onDuplicate: (session: SavedSession) => void;
   onDelete: (session: SavedSession) => void;
@@ -85,7 +87,7 @@ function loadSectionCollapsed() {
   }
 }
 
-export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onNew, onEdit, onDuplicate, onDelete }: Props) {
+export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onNew, onImport, onEdit, onDuplicate, onDelete }: Props) {
   const [query, setQuery] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
@@ -217,9 +219,14 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
           {tr("저장된 세션")}
           {sessions.length > 0 && <span className="session-group-count">{sessions.length}</span>}
         </button>
-        <button type="button" className="link-button" onClick={onNew}>
-          {tr("+ 새 세션")}
-        </button>
+        <div className="section-header-actions">
+          <button type="button" className="link-button" onClick={onImport} title={tr("~/.ssh/config의 호스트를 세션으로 가져오기")}>
+            {tr("가져오기")}
+          </button>
+          <button type="button" className="link-button" onClick={onNew}>
+            {tr("+ 새 세션")}
+          </button>
+        </div>
       </div>
 
       {!sectionCollapsed && (

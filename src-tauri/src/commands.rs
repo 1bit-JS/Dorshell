@@ -18,6 +18,7 @@ use crate::ssh::known_hosts::{self, KnownHost};
 use crate::ssh::{
     self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target, TunnelInfo, TunnelSpec,
 };
+use crate::ssh_config;
 use crate::storage::{CommandStat, Credential, ExcludeRules, SavedSession, Store, VaultStatus};
 
 type CmdResult<T> = Result<T, String>;
@@ -132,6 +133,71 @@ pub async fn tunnel_close(
 #[tauri::command]
 pub fn key_needs_passphrase(key_path: String) -> CmdResult<bool> {
     ssh::key_needs_passphrase(&key_path).map_err(to_message)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConfigListing {
+    path: String,
+    /// 파일이 없으면 `false` (오류가 아니다).
+    exists: bool,
+    hosts: Vec<SshConfigHost>,
+    warnings: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConfigHost {
+    #[serde(flatten)]
+    settings: ssh_config::HostSettings,
+    /// 같은 이름의 세션이 이미 있다 (가져오면 건너뛴다).
+    exists: bool,
+}
+
+fn ssh_config_path(path: Option<String>) -> anyhow::Result<PathBuf> {
+    match path.filter(|p| !p.trim().is_empty()) {
+        Some(p) => Ok(p.into()),
+        None => ssh_config::Config::default_path().context(tr!("홈 폴더를 찾을 수 없습니다")),
+    }
+}
+
+/// OpenSSH 설정 파일의 호스트 목록. `path`가 없으면 `~/.ssh/config`.
+#[tauri::command]
+pub fn ssh_config_read(store: State<'_, Store>, path: Option<String>) -> CmdResult<SshConfigListing> {
+    let read = || {
+        let path = ssh_config_path(path)?;
+        let display = path.to_string_lossy().into_owned();
+        if !path.is_file() {
+            return anyhow::Ok(SshConfigListing { path: display, exists: false, hosts: Vec::new(), warnings: Vec::new() });
+        }
+        let config = ssh_config::Config::load(&path)?;
+        let sessions = store.list_sessions()?;
+        let hosts = config
+            .aliases()
+            .iter()
+            .map(|alias| SshConfigHost {
+                settings: config.settings(alias),
+                exists: sessions.iter().any(|s| &s.name == alias),
+            })
+            .collect();
+        Ok(SshConfigListing { path: display, exists: true, hosts, warnings: config.warnings })
+    };
+    read().map_err(to_message)
+}
+
+/// 설정 파일의 호스트를 세션으로 가져온다.
+#[tauri::command]
+pub fn ssh_config_import(
+    store: State<'_, Store>,
+    path: Option<String>,
+    aliases: Vec<String>,
+    group: Option<String>,
+) -> CmdResult<ssh_config::ImportReport> {
+    let run = || {
+        let config = ssh_config::Config::load(&ssh_config_path(path)?)?;
+        ssh_config::import(&store, &config, &aliases, group)
+    };
+    run().map_err(to_message)
 }
 
 #[tauri::command]

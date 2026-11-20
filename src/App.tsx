@@ -58,6 +58,7 @@ import { HostKeyDialog } from "./components/hostkeys/HostKeyDialog";
 import { KnownHostsManager } from "./components/hostkeys/KnownHostsManager";
 import { KeyManager } from "./components/keys/KeyManager";
 import { SecretPrompt } from "./components/sessions/SecretPrompt";
+import { SshConfigImport } from "./components/sessions/SshConfigImport";
 import {
   type SecretChange,
   SessionEditor,
@@ -300,6 +301,7 @@ function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** 도움말 창. */
   const [helpOpen, setHelpOpen] = useState(false);
+  const [sshConfigOpen, setSshConfigOpen] = useState(false);
   /** 글꼴 크기를 바꿨을 때 잠깐 보여 준다. */
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1887,6 +1889,7 @@ function App() {
             onSplit={activeTab ? (s) => connectTo(s, "", true) : undefined}
             onShowTab={showTab}
             onNew={() => setForm({ mode: "edit", initial: emptySession })}
+            onImport={() => setSshConfigOpen(true)}
             onEdit={(s) => setForm({ mode: "edit", initial: s })}
             onDuplicate={(s) =>
               setForm({
@@ -2204,6 +2207,7 @@ function App() {
         />
       )}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {sshConfigOpen && <SshConfigImport onImported={reload} onClose={() => setSshConfigOpen(false)} />}
       {helpOpen && (
         <HelpDialog
           onClose={() => setHelpOpen(false)}
