@@ -1,4 +1,4 @@
-//! 서버 접속과 인증. 점프 서버가 있으면 그 위로 터널을 열어 대상 서버에 접속한다.
+//! 서버 접속과 인증. 점프 서버가 있으면 차례로 거쳐(ProxyJump) 대상 서버에 접속한다.
 
 use std::future::Future;
 use std::path::Path;
@@ -49,17 +49,24 @@ impl Target {
 
 pub struct Connected {
     pub session: Session,
-    /// 점프 서버 연결. 터널이 살아 있도록 세션이 끝날 때까지 들고 있어야 한다.
-    pub jump: Option<Session>,
+    /// 점프 서버 연결 (첫 번째부터). 터널이 살아 있도록 세션이 끝날 때까지 들고 있어야 한다.
+    pub jumps: Vec<Session>,
     /// 대상 서버 연결의 원격 포워딩 목록.
     pub remote_forwards: RemoteForwards,
 }
 
+/// 한 번에 거칠 수 있는 점프 서버 수. 저장할 때도 같은 값으로 막는다.
+pub const MAX_JUMPS: usize = 8;
+
+/// `jumps`를 첫 번째부터 차례로 거쳐 `target`에 접속한다. 각 서버의 호스트 키를 따로 확인한다.
 pub async fn connect(
     target: &Target,
-    jump: Option<&Target>,
+    jumps: &[Target],
     known_hosts: &KnownHostsFiles,
 ) -> anyhow::Result<Connected> {
+    if jumps.len() > MAX_JUMPS {
+        bail!(tr!("점프 서버는 {{max}}개까지 거칠 수 있습니다", max = MAX_JUMPS));
+    }
     let config = Arc::new(client::Config {
         keepalive_interval: Some(Duration::from_secs(30)),
         keepalive_max: 3,
@@ -69,61 +76,99 @@ pub async fn connect(
         window_size: 8 * 1024 * 1024,
         ..Default::default()
     });
-    let verifier = |t: &Target| HostKeyVerifier {
+
+    let mut opened: Vec<Session> = Vec::with_capacity(jumps.len());
+    let result = async {
+        for hop in jumps {
+            let session = open_hop(&config, opened.last(), hop, known_hosts, true).await?;
+            opened.push(session);
+        }
+        let verifier = verifier(target, known_hosts);
+        let remote_forwards = verifier.forwards.clone();
+        let session = open_hop_with(&config, opened.last(), target, verifier, false).await?;
+        anyhow::Ok((session, remote_forwards))
+    }
+    .await;
+    match result {
+        Ok((session, remote_forwards)) => Ok(Connected {
+            session,
+            jumps: opened,
+            remote_forwards,
+        }),
+        Err(e) => {
+            disconnect_jumps(opened).await;
+            Err(e)
+        }
+    }
+}
+
+/// 점프 서버 연결을 대상 쪽(마지막)부터 끊는다.
+pub async fn disconnect_jumps(jumps: Vec<Session>) {
+    for jump in jumps.into_iter().rev() {
+        let _ = jump
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+    }
+}
+
+fn verifier(t: &Target, known_hosts: &KnownHostsFiles) -> HostKeyVerifier {
+    HostKeyVerifier {
         host: t.host.clone(),
         port: t.port,
         files: known_hosts.clone(),
         forwards: RemoteForwards::default(),
-    };
+    }
+}
 
-    let jump_session = match jump {
-        Some(j) => {
-            let mut session = with_timeout(client::connect(
-                config.clone(),
-                (j.host.as_str(), j.port),
-                verifier(j),
-            ))
-            .await
-            .with_context(|| tr!("점프 서버 {{label}} 접속 실패", label = j.label()))?;
-            authenticate(&mut session, j)
-                .await
-                .with_context(|| tr!("점프 서버 {{label}} 인증 실패", label = j.label()))?;
-            Some(session)
-        }
-        None => None,
-    };
+async fn open_hop(
+    config: &Arc<client::Config>,
+    via: Option<&Session>,
+    hop: &Target,
+    known_hosts: &KnownHostsFiles,
+    is_jump: bool,
+) -> anyhow::Result<Session> {
+    open_hop_with(config, via, hop, verifier(hop, known_hosts), is_jump).await
+}
 
-    let v = verifier(target);
-    let remote_forwards = v.forwards.clone();
-    let connecting = match &jump_session {
-        Some(js) => {
-            let tunnel = js
-                .channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0)
+/// `via`가 있으면 그 서버에서 `hop`으로 터널을 열어, 없으면 바로 접속해 인증까지 한다.
+async fn open_hop_with(
+    config: &Arc<client::Config>,
+    via: Option<&Session>,
+    hop: &Target,
+    verifier: HostKeyVerifier,
+    is_jump: bool,
+) -> anyhow::Result<Session> {
+    let connecting = match via {
+        Some(via) => {
+            let tunnel = via
+                .channel_open_direct_tcpip(&hop.host, hop.port.into(), "127.0.0.1", 0)
                 .await
                 .with_context(|| {
-                    tr!("점프 서버에서 {{host}}:{{port}}(으)로 연결할 수 없습니다", host = target.host, port = target.port)
+                    tr!("점프 서버에서 {{host}}:{{port}}(으)로 연결할 수 없습니다", host = hop.host, port = hop.port)
                 })?;
-            with_timeout(client::connect_stream(config, tunnel.into_stream(), v)).await
+            with_timeout(client::connect_stream(config.clone(), tunnel.into_stream(), verifier)).await
         }
         None => {
             with_timeout(client::connect(
-                config,
-                (target.host.as_str(), target.port),
-                v,
+                config.clone(),
+                (hop.host.as_str(), hop.port),
+                verifier,
             ))
             .await
         }
     };
-    let mut session = connecting.with_context(|| tr!("{{label}} 접속 실패", label = target.label()))?;
-    authenticate(&mut session, target)
-        .await
-        .with_context(|| tr!("{{label}} 인증 실패", label = target.label()))?;
-
-    Ok(Connected {
-        session,
-        jump: jump_session,
-        remote_forwards,
-    })
+    let mut session = if is_jump {
+        connecting.with_context(|| tr!("점프 서버 {{label}} 접속 실패", label = hop.label()))?
+    } else {
+        connecting.with_context(|| tr!("{{label}} 접속 실패", label = hop.label()))?
+    };
+    let authenticated = authenticate(&mut session, hop).await;
+    if is_jump {
+        authenticated.with_context(|| tr!("점프 서버 {{label}} 인증 실패", label = hop.label()))?;
+    } else {
+        authenticated.with_context(|| tr!("{{label}} 인증 실패", label = hop.label()))?;
+    }
+    Ok(session)
 }
 
 /// 키 파일에 패스프레이즈가 걸려 있는지 확인한다. 읽을 수 없는 파일이면 오류.

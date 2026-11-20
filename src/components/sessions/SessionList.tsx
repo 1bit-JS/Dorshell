@@ -123,8 +123,19 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
     }
   }
 
+  /** 대상에 가까운 점프 서버부터의 이름. 고리가 있어도 멈춘다. */
+  function jumpNames(s: SavedSession) {
+    const names: string[] = [];
+    const seen = new Set([s.id]);
+    for (let j = s.jumpId ? byId.get(s.jumpId) : undefined; j && !seen.has(j.id); j = j.jumpId ? byId.get(j.jumpId) : undefined) {
+      seen.add(j.id);
+      names.push(j.name);
+    }
+    return names;
+  }
+
   function renderSession(s: SavedSession) {
-    const jump = s.jumpId ? byId.get(s.jumpId) : undefined;
+    const jumps = jumpNames(s);
     const state = open.get(s.id);
     return (
       <div
@@ -153,7 +164,7 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
           </span>
           <span className="session-address">
             {sessionAddress(s)}
-            {jump && ` ← ${jump.name}`}
+            {jumps.length > 0 && ` ← ${jumps.join(" ← ")}`}
           </span>
         </div>
         <div className="session-actions">

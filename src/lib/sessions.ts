@@ -16,7 +16,7 @@ export interface SavedSession {
   username: string;
   authType: AuthType;
   keyPath: string | null;
-  /** 점프 서버로 쓸 다른 세션의 ID. */
+  /** 점프 서버로 쓸 다른 세션의 ID. 그 세션에도 점프 서버가 있으면 그것부터 차례로 거친다. */
   jumpId: string | null;
   lastConnectedAt: number | null;
   /** 암호화된 비밀번호·패스프레이즈가 저장되어 있는지. 저장할 때는 무시된다. 계정을 쓰면 계정에 있는지. */
@@ -48,28 +48,78 @@ export const sessionGroups = (sessions: SavedSession[]) => [
 export const sessionAddress = (s: { username: string; host: string; port: number }) =>
   `${s.username}@${s.host}${s.port === 22 ? "" : `:${s.port}`}`;
 
-/** 접속할 때 입력받아야 하는 비밀 정보 하나. */
+/** Rust `ssh::MAX_JUMPS`와 같은 값. */
+export const MAX_JUMPS = 8;
+
+/**
+ * 세션이 거쳐 가는 점프 서버를 첫 번째(내 PC에서 바로 접속하는 서버)부터 차례로 돌려준다.
+ * 점프 서버의 점프 서버도 따라간다. 지워진 세션이나 고리가 있으면 예외.
+ */
+export function jumpChain(session: SavedSession, sessions: SavedSession[]): SavedSession[] {
+  const chain: SavedSession[] = [];
+  const seen = new Set([session.id]);
+  let next = session.jumpId;
+  while (next) {
+    const jump = sessions.find((s) => s.id === next);
+    if (!jump) throw tr("점프 서버로 지정한 세션이 없습니다");
+    if (seen.has(jump.id)) throw tr("점프 서버를 따라가면 이 세션으로 다시 돌아옵니다. 다른 점프 서버를 고르세요.");
+    if (chain.length === MAX_JUMPS) throw tr("점프 서버는 {{max}}개까지 거칠 수 있습니다", { max: MAX_JUMPS });
+    seen.add(jump.id);
+    chain.unshift(jump);
+    next = jump.jumpId;
+  }
+  return chain;
+}
+
+/** 이 세션을 점프 서버로 고를 수 있는지. 고르면 `draftId` 세션으로 돌아오는 고리가 생기면 안 된다. */
+export function canJumpVia(candidate: SavedSession, draftId: string, sessions: SavedSession[]) {
+  if (candidate.id === draftId) return false;
+  try {
+    const chain = jumpChain(candidate, sessions);
+    return chain.length < MAX_JUMPS && !chain.some((s) => s.id === draftId);
+  } catch {
+    return false;
+  }
+}
+
+/** `jumpId`를 점프 서버로 고르면 거쳐 가는 세션 이름 (첫 번째부터). 따라갈 수 없으면 빈 목록. */
+export function jumpRoute(jumpId: string | null, sessions: SavedSession[]): string[] {
+  const jump = jumpId ? sessions.find((s) => s.id === jumpId) : undefined;
+  if (!jump) return [];
+  try {
+    return [...jumpChain(jump, sessions), jump].map((s) => s.name);
+  } catch {
+    return [];
+  }
+}
+
+/** 접속할 때 입력받아야 하는 비밀 정보 하나. `role`은 `"target"` 또는 `jumpRole(i)`. */
 export interface SecretRequest {
-  role: "target" | "jump";
+  role: string;
   kind: "password" | "passphrase";
   label: string;
 }
 
-export type Secrets = Record<SecretRequest["role"], string | null>;
+/** `i`번째 점프 서버(0부터)의 비밀 정보 이름. */
+export const jumpRole = (i: number) => `jump${i}`;
+
+/** 역할별로 이미 아는 비밀 정보. 없는 역할은 아직 모른다. */
+export type Secrets = Record<string, string | null | undefined>;
 
 /**
- * 세션(과 점프 서버)에 접속하려면 어떤 비밀 정보를 물어봐야 하는지 알아낸다.
- * `known`에 이미 값이 있는 쪽은 묻지 않는다.
+ * 세션(과 점프 서버들)에 접속하려면 어떤 비밀 정보를 물어봐야 하는지 알아낸다.
+ * `known`에 이미 값이 있는 쪽은 묻지 않는다. 묻는 순서는 접속하는 순서와 같다.
  */
 export async function secretRequests(
   target: SavedSession,
-  jump: SavedSession | null,
-  known: Secrets = { target: null, jump: null },
+  jumps: SavedSession[],
+  known: Secrets = {},
 ): Promise<SecretRequest[]> {
   const requests: SecretRequest[] = [];
-  for (const [role, s] of [["jump", jump], ["target", target]] as const) {
-    if (!s || known[role] !== null) continue;
-    const prefix = role === "jump" ? tr("점프 서버 ") : "";
+  const hops = [...jumps.map((s, i) => [jumpRole(i), s] as const), ["target", target] as const];
+  for (const [role, s] of hops) {
+    if (known[role] != null) continue;
+    const prefix = role === "target" ? "" : tr("점프 서버 ");
     if (s.authType === "password") {
       requests.push({ role, kind: "password", label: tr("{{prefix}}{{sessionAddress}} 비밀번호", { prefix, sessionAddress: sessionAddress(s) }) });
     } else if (s.keyPath && (await keyNeedsPassphrase(s.keyPath))) {

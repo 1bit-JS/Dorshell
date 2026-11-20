@@ -19,8 +19,10 @@ interface Props {
 
 /** 접속에 필요한 비밀번호·패스프레이즈를 입력받는다. 원하면 암호화해 저장한다. */
 export function SecretPrompt({ title, requests, rememberable, onSubmit, onCancel }: Props) {
-  const [values, setValues] = useState({ target: "", jump: "" });
-  const [remember, setRemember] = useState<Record<Role, boolean>>({ target: true, jump: true });
+  const [values, setValues] = useState<Record<Role, string>>(() => Object.fromEntries(requests.map((r) => [r.role, ""])));
+  const [remember, setRemember] = useState<Record<Role, boolean>>(() =>
+    Object.fromEntries(requests.map((r) => [r.role, true])),
+  );
 
   function submit(e: FormEvent) {
     e.preventDefault();

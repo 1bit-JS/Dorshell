@@ -19,7 +19,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 **세션과 접속**
 - 그룹으로 묶고 검색할 수 있는 저장된 세션, 빠른 접속
 - 비밀번호·공개키 인증 (OpenSSH, PEM, PuTTY `.ppk` 키)
-- 점프 서버(ProxyJump) 1단계
+- 점프 서버(ProxyJump): 점프 서버에도 점프 서버를 지정해 최대 8단계까지 거침
 - `known_hosts`로 호스트 키를 확인하고, 키가 바뀌면 경고합니다. `@revoked`로 표시된 키는 접속을 거부합니다
 - 여러 세션이 함께 쓰는 계정 (사용자 이름 + 비밀번호 또는 키)
 
@@ -51,7 +51,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 - 한국어·영어 화면. 접속을 끊지 않고 언제든 바꿀 수 있습니다
 
 ### 예정
-다단계 점프 서버, `~/.ssh/config` 가져오기, keyboard-interactive 인증, 자동 재접속, SSH 에이전트 연동, 설치 파일과 자동 업데이트.
+`~/.ssh/config` 가져오기, keyboard-interactive 인증, 자동 재접속, SSH 에이전트 연동, 설치 파일과 자동 업데이트.
 
 ## 소스에서 빌드
 

@@ -19,7 +19,7 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 **Sessions and connections**
 - Saved sessions with groups and search, plus quick connect
 - Password and public key authentication (OpenSSH, PEM and PuTTY `.ppk` keys)
-- One jump host (ProxyJump)
+- Jump hosts (ProxyJump), chained up to 8 hops: a jump host can have its own jump host
 - Host key verification against `known_hosts`, with a warning when a key changes; keys marked `@revoked` are refused
 - Named accounts (user name + password or key) that several sessions can share
 
@@ -51,7 +51,7 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 - English and Korean interface, switchable at any time without dropping connections
 
 ### Planned
-Multi-hop jump hosts, `~/.ssh/config` import, keyboard-interactive authentication, automatic reconnect, SSH agent support, and installers with automatic updates.
+`~/.ssh/config` import, keyboard-interactive authentication, automatic reconnect, SSH agent support, and installers with automatic updates.
 
 ## Building from source
 

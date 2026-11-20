@@ -28,7 +28,7 @@ async fn echo_server() -> u16 {
 async fn tunnels() -> Tunnels {
     let port = spawn_server().await;
     let known = trusted(&[port]);
-    let connected = connect(&target(port, password(PASSWORD)), None, &known)
+    let connected = connect(&target(port, password(PASSWORD)), &[], &known)
         .await
         .unwrap();
     Tunnels::new(Arc::new(connected.session), connected.remote_forwards)
@@ -235,7 +235,7 @@ async fn session_tunnels_open_before_shell_and_close_with_it() {
     });
     let params = ConnectParams {
         target: target(port, password(PASSWORD)),
-        jump: None,
+        jumps: Vec::new(),
         tunnels: vec![spec(TunnelKind::Local, 0, echo)],
         cols: 80,
         rows: 24,

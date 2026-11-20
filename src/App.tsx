@@ -76,6 +76,8 @@ import {
   type SecretRequest,
   type Secrets,
   deleteSession,
+  jumpChain,
+  jumpRole,
   listSessions,
   saveSession,
   secretRequests,
@@ -225,9 +227,8 @@ function writeSetting(key: string, value: string) {
   }
 }
 
-function address({ target, jump }: ConnectParams) {
-  const main = `${target.username}@${target.host}:${target.port}`;
-  return jump ? `${main} ← ${jump.username}@${jump.host}:${jump.port}` : main;
+function address({ target, jumps }: ConnectParams) {
+  return [target, ...[...jumps].reverse()].map((t) => `${t.username}@${t.host}:${t.port}`).join(" ← ");
 }
 
 function App() {
@@ -411,15 +412,12 @@ function App() {
     reloadVault();
   }
 
-  /** 저장된 세션(과 점프 서버)의 비밀 정보를 저장소에서 꺼낸다. 잠금 해제를 취소하면 `null`. */
-  async function loadSavedSecrets(session: SavedSession, jump: SavedSession | null, reason: string) {
-    const known: Secrets = { target: null, jump: null };
-    const withSaved = (
-      [
-        ["target", session],
-        ["jump", jump],
-      ] as const
-    ).filter((pair): pair is readonly ["target" | "jump", SavedSession] => !!pair[1]?.hasSecret);
+  /** 저장된 세션(과 점프 서버들)의 비밀 정보를 저장소에서 꺼낸다. 잠금 해제를 취소하면 `null`. */
+  async function loadSavedSecrets(session: SavedSession, jumps: SavedSession[], reason: string) {
+    const known: Secrets = {};
+    const withSaved = [["target", session] as const, ...jumps.map((s, i) => [jumpRole(i), s] as const)].filter(
+      ([, s]) => s.hasSecret,
+    );
     if (withSaved.length === 0) return known;
     if (!(await requestUnlock(reason))) return null;
     // 저장된 세션은 세션 ID로 꺼낸다 (계정을 쓰면 계정 값이 온다). 빠른 접속에서 계정을 골랐으면 계정에서 꺼낸다.
@@ -440,13 +438,18 @@ function App() {
     const tunnels = saved?.tunnels ?? pane.session.params.tunnels;
     const session = pane.usedSavedSecret ? saved : undefined;
     if (!session) return { ...pane.session.params, tunnels };
-    const jump = session.jumpId ? (sessions.find((s) => s.id === session.jumpId) ?? null) : null;
-    const known = await loadSavedSecrets(session, jump, reason);
+    const jumps = jumpChain(session, sessions);
+    const known = await loadSavedSecrets(session, jumps, reason);
     if (!known) return null;
-    const { target, jump: oldJump } = pane.session.params;
+    const { target, jumps: oldJumps } = pane.session.params;
+    // 저장되지 않은 비밀번호는 지난번에 입력한 값을 쓴다. 경로가 바뀌었으면 같은 서버의 값만 쓴다.
+    const previous = (s: SavedSession) => {
+      const old = oldJumps.find((t) => t.host === s.host && t.port === s.port && t.username === s.username);
+      return (old && targetSecret(old)) ?? "";
+    };
     return {
       target: toTarget(session, known.target ?? targetSecret(target) ?? ""),
-      jump: jump && toTarget(jump, known.jump ?? (oldJump && targetSecret(oldJump)) ?? ""),
+      jumps: jumps.map((s, i) => toTarget(s, known[jumpRole(i)] ?? previous(s))),
       tunnels,
     };
   }
@@ -1512,7 +1515,7 @@ function App() {
 
   /**
    * 저장된 세션에 접속할 정보를 준비한다. 저장된 비밀번호를 꺼내고, 모자란 것은 입력받는다.
-   * 입력 창에서 취소하면 `null`. 다단계 점프처럼 접속할 수 없는 설정이면 예외.
+   * 입력 창에서 취소하면 `null`. 점프 서버를 따라갈 수 없는 설정이면 예외.
    */
   async function prepareConnect(
     session: SavedSession,
@@ -1520,37 +1523,37 @@ function App() {
     /** 입력 창에서 방금 입력한 대상 서버 비밀번호·패스프레이즈. 있으면 저장된 값 대신 쓴다. */
     entered = "",
   ): Promise<PreparedConnect | null> {
-    const jump = session.jumpId ? (sessions.find((s) => s.id === session.jumpId) ?? null) : null;
-    if (jump?.jumpId) {
-      throw tr("점프 서버 \"{{name}}\"에도 점프 서버가 설정되어 있습니다. 다단계 점프는 아직 지원하지 않습니다.", { name: jump.name });
-    }
+    const jumps = jumpChain(session, sessions);
     const known = (await loadSavedSecrets(
       entered ? { ...session, hasSecret: false } : session,
-      jump,
+      jumps,
       tr("저장된 비밀번호로 접속하려면 잠금을 해제하세요. 취소하면 직접 입력합니다."),
-    )) ?? { target: null, jump: null };
+    )) ?? {};
     if (entered) known.target = entered;
-    const requests = await secretRequests(session, jump, known);
-    const ids = { target: session.id, jump: jump?.id ?? "" };
-    let answer: SecretAnswer = { values: { target: "", jump: "" }, remember: [] };
+    const requests = await secretRequests(session, jumps, known);
+    const ids: Record<string, string> = Object.fromEntries([
+      ["target", session.id],
+      ...jumps.map((s, i) => [jumpRole(i), s.id]),
+    ]);
+    let answer: SecretAnswer = { values: {}, remember: [] };
     if (requests.length > 0) {
       // 저장되지 않은 세션(빠른 접속)에는 저장할 곳이 없으므로 저장 옵션을 보이지 않는다.
-      const rememberable = requests.map((r) => r.role).filter((role) => ids[role] !== "");
+      const rememberable = requests.map((r) => r.role).filter((role) => ids[role]);
       const answered = await promptSecrets(title, requests, rememberable);
       if (!answered) return null;
       answer = answered;
     }
     const toStore = await prepareSecretsToStore(
-      answer.remember.filter((role) => ids[role] !== "").map((role) => [ids[role], answer.values[role]]),
+      answer.remember.filter((role) => ids[role]).map((role) => [ids[role], answer.values[role]]),
     );
     return {
       params: {
-        target: toTarget(session, known.target ?? answer.values.target),
-        jump: jump && toTarget(jump, known.jump ?? answer.values.jump),
+        target: toTarget(session, known.target ?? answer.values.target ?? ""),
+        jumps: jumps.map((s, i) => toTarget(s, known[jumpRole(i)] ?? answer.values[jumpRole(i)] ?? "")),
         tunnels: session.tunnels,
       },
       toStore,
-      usedSavedSecret: known.target !== null || known.jump !== null,
+      usedSavedSecret: Object.values(known).some((v) => v != null),
     };
   }
 
@@ -1697,7 +1700,7 @@ function App() {
     const prepared = await prepareConnect(session, tr("{{name}}에 키 배포", { name: session.name }));
     if (!prepared) return null;
     const { params, toStore } = prepared;
-    const result = await deployKey({ keyId: key.id, target: params.target, jump: params.jump, sessionId: session.id });
+    const result = await deployKey({ keyId: key.id, target: params.target, jumps: params.jumps, sessionId: session.id });
     // 접속에 성공했으니 입력한 비밀번호도 저장한다. 다음 단계에서 인증 방식을 바꿀 수 있으므로 끝까지 기다린다.
     if (toStore.length > 0) await storeSecrets(toStore);
     return result;
@@ -1708,7 +1711,7 @@ function App() {
     const prepared = await prepareConnect(session, tr("{{name}}에서 키 제거", { name: session.name }));
     if (!prepared) return null;
     const { params, toStore } = prepared;
-    const result = await undeployKey({ keyId: key.id, target: params.target, jump: params.jump, sessionId: session.id });
+    const result = await undeployKey({ keyId: key.id, target: params.target, jumps: params.jumps, sessionId: session.id });
     if (toStore.length > 0) await storeSecrets(toStore);
     return result;
   }
