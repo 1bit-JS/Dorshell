@@ -222,8 +222,11 @@ export class TerminalSession {
       this.output("\r\n");
     }
 
-    const { target, jump } = this.params;
-    const via = jump ? tr(" (점프 서버 {{username}}@{{host}}:{{port}} 경유)", { username: jump.username, host: jump.host, port: jump.port }) : "";
+    const { target, jumps } = this.params;
+    const via =
+      jumps.length > 0
+        ? tr(" (점프 서버 {{servers}} 경유)", { servers: jumps.map((j) => `${j.username}@${j.host}:${j.port}`).join(" → ") })
+        : "";
     this.onStatus({ state: "connecting" });
     this.output(tr("\u001b[90m{{username}}@{{host}}:{{port}}{{via}} 에 접속하는 중...\u001b[0m\r\n", { username: target.username, host: target.host, port: target.port, via }));
     try {

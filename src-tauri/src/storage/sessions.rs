@@ -3,11 +3,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::Store;
-use crate::ssh::TunnelSpec;
+use crate::ssh::{MAX_JUMPS, TunnelSpec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -188,6 +188,25 @@ impl Store {
             if !exists {
                 bail!(tr!("점프 서버로 지정한 세션이 없습니다"));
             }
+            // 점프 서버의 점프 서버를 따라가며 고리와 단계 수를 확인한다.
+            let mut seen = std::collections::HashSet::from([s.id.clone()]);
+            let mut next = Some(jump_id.clone());
+            let mut hops = 0;
+            while let Some(id) = next {
+                if !seen.insert(id.clone()) {
+                    bail!(tr!("점프 서버를 따라가면 이 세션으로 다시 돌아옵니다. 다른 점프 서버를 고르세요."));
+                }
+                hops += 1;
+                if hops > MAX_JUMPS {
+                    bail!(tr!("점프 서버는 {{max}}개까지 거칠 수 있습니다", max = MAX_JUMPS));
+                }
+                next = tx
+                    .query_row("SELECT jump_id FROM sessions WHERE id = ?1", [&id], |r| {
+                        r.get::<_, Option<String>>(0)
+                    })
+                    .optional()?
+                    .flatten();
+            }
         }
         // 인증 방식이나 키가 바뀌면 저장된 비밀번호·패스프레이즈는 더 이상 맞지 않는다.
         // 계정을 쓰거나 계정을 바꾸면 세션에 따로 저장해 둔 값도 쓰지 않으므로 지운다.
@@ -342,6 +361,43 @@ mod tests {
         let mut looped = saved.clone();
         looped.jump_id = Some(saved.id.clone());
         assert!(store.save_session(looped).is_err());
+    }
+
+    #[test]
+    fn jump_chains_are_saved_but_loops_are_refused() {
+        let store = Store::open_in_memory().unwrap();
+        let first = store.save_session(session("first", None)).unwrap();
+        let mut second = session("second", None);
+        second.jump_id = Some(first.id.clone());
+        let second = store.save_session(second).unwrap();
+        let mut inner = session("inner", None);
+        inner.jump_id = Some(second.id.clone());
+        let inner = store.save_session(inner).unwrap();
+
+        // first → inner로 바꾸면 inner → second → first → inner로 돌아온다.
+        let mut looped = first.clone();
+        looped.jump_id = Some(inner.id.clone());
+        let err = store.save_session(looped).unwrap_err().to_string();
+        assert!(err.contains("다시 돌아옵니다"), "{err}");
+        assert_eq!(store.get_session(&first.id).unwrap().unwrap().jump_id, None);
+    }
+
+    #[test]
+    fn jump_chain_length_is_limited() {
+        let store = Store::open_in_memory().unwrap();
+        let mut previous: Option<String> = None;
+        for i in 0..MAX_JUMPS {
+            let mut s = session(&format!("hop{i}"), None);
+            s.jump_id = previous.clone();
+            previous = Some(store.save_session(s).unwrap().id);
+        }
+        let mut last = session("last", None);
+        last.jump_id = previous.clone();
+        assert!(store.save_session(last).is_ok());
+        let mut too_far = session("too-far", None);
+        too_far.jump_id = Some(store.list_sessions().unwrap().iter().find(|s| s.name == "last").unwrap().id.clone());
+        let err = store.save_session(too_far).unwrap_err().to_string();
+        assert!(err.contains("까지 거칠 수 있습니다"), "{err}");
     }
 
     #[test]

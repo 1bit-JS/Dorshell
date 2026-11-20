@@ -47,7 +47,7 @@ function startPane({ id: paneId, connectionId, cwd, status: initial }: PopoutPan
     statusListeners.forEach((listener) => listener(next));
   };
   const session = new TerminalSession(
-    { target: { host: "", port: 0, username: "", auth: { type: "password", password: "" } }, jump: null, tunnels: [] },
+    { target: { host: "", port: 0, username: "", auth: { type: "password", password: "" } }, jumps: [], tunnels: [] },
     setStatus,
   );
   // 셸 연동 신호는 이 창의 터미널이 받는다. 이 창의 파일 패널이 따라가고,

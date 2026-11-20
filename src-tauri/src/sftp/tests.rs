@@ -24,7 +24,7 @@ async fn connect() -> Fixture {
     let manager = SshManager::new(trusted(&[port]));
     let params = ConnectParams {
         target: target(port, password(PASSWORD)),
-        jump: None,
+        jumps: Vec::new(),
         tunnels: Vec::new(),
         cols: 80,
         rows: 24,

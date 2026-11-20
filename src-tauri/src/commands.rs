@@ -55,7 +55,7 @@ type ConnectResult<T> = Result<T, ConnectError>;
 pub async fn ssh_connect(
     ssh: State<'_, SshManager>,
     target: Target,
-    jump: Option<Target>,
+    jumps: Option<Vec<Target>>,
     tunnels: Option<Vec<TunnelSpec>>,
     cols: u32,
     rows: u32,
@@ -64,7 +64,7 @@ pub async fn ssh_connect(
 ) -> ConnectResult<String> {
     let params = ConnectParams {
         target,
-        jump,
+        jumps: jumps.unwrap_or_default(),
         tunnels: tunnels.unwrap_or_default(),
         cols,
         rows,
@@ -379,13 +379,13 @@ pub async fn key_deploy(
     store: State<'_, Store>,
     key_id: String,
     target: Target,
-    jump: Option<Target>,
+    jumps: Option<Vec<Target>>,
     session_id: Option<String>,
 ) -> ConnectResult<DeployResult> {
     let deploy = async {
         let public = stored_public_key(&store, &key_id)?;
         let output = ssh
-            .run_script(&target, jump.as_ref(), &keys::deploy_script(&public)?)
+            .run_script(&target, jumps.as_deref().unwrap_or_default(), &keys::deploy_script(&public)?)
             .await?;
         let already_present = script_outcome(
             &output,
@@ -415,13 +415,13 @@ pub async fn key_undeploy(
     store: State<'_, Store>,
     key_id: String,
     target: Target,
-    jump: Option<Target>,
+    jumps: Option<Vec<Target>>,
     session_id: Option<String>,
 ) -> ConnectResult<UndeployResult> {
     let undeploy = async {
         let public = stored_public_key(&store, &key_id)?;
         let output = ssh
-            .run_script(&target, jump.as_ref(), &keys::undeploy_script(&public)?)
+            .run_script(&target, jumps.as_deref().unwrap_or_default(), &keys::undeploy_script(&public)?)
             .await?;
         let was_present = script_outcome(
             &output,

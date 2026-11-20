@@ -22,7 +22,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::mpsc;
 
 use connect::Connected;
-pub use connect::{Target, key_needs_passphrase};
+pub use connect::{MAX_JUMPS, Target, key_needs_passphrase};
 #[cfg(test)]
 pub use forward::TunnelKind;
 use forward::Tunnels;
@@ -57,7 +57,8 @@ pub enum SessionEvent {
 
 pub struct ConnectParams {
     pub target: Target,
-    pub jump: Option<Target>,
+    /// 거쳐 갈 점프 서버 (첫 번째부터).
+    pub jumps: Vec<Target>,
     /// 셸을 열기 전에 여는 포트 포워딩.
     pub tunnels: Vec<TunnelSpec>,
     pub cols: u32,
@@ -156,9 +157,9 @@ impl SshManager {
     ) -> anyhow::Result<String> {
         let Connected {
             session,
-            jump,
+            jumps,
             remote_forwards,
-        } = connect::connect(&params.target, params.jump.as_ref(), &self.known_hosts).await?;
+        } = connect::connect(&params.target, &params.jumps, &self.known_hosts).await?;
 
         // 로그인 셸이 bash·zsh면 첫 프롬프트에서 셸 연동 코드를 넣는다 (서버에는 아무것도 남기지 않는다).
         let integrate =
@@ -285,9 +286,7 @@ impl SshManager {
             let _ = session
                 .disconnect(Disconnect::ByApplication, "", "en")
                 .await;
-            if let Some(jump) = jump {
-                let _ = jump.disconnect(Disconnect::ByApplication, "", "en").await;
-            }
+            connect::disconnect_jumps(jumps).await;
             let _ = on_event.send(SessionEvent::Closed { exit_status, error });
         });
 
@@ -299,18 +298,16 @@ impl SshManager {
     pub async fn run_script(
         &self,
         target: &Target,
-        jump: Option<&Target>,
+        jumps: &[Target],
         script: &str,
     ) -> anyhow::Result<ScriptOutput> {
-        let Connected { session, jump, .. } =
-            connect::connect(target, jump, &self.known_hosts).await?;
+        let Connected { session, jumps, .. } =
+            connect::connect(target, jumps, &self.known_hosts).await?;
         let result = run_on(&session, script).await;
         let _ = session
             .disconnect(Disconnect::ByApplication, "", "en")
             .await;
-        if let Some(jump) = jump {
-            let _ = jump.disconnect(Disconnect::ByApplication, "", "en").await;
-        }
+        connect::disconnect_jumps(jumps).await;
         result
     }
 

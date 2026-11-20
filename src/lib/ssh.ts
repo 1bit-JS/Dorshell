@@ -16,8 +16,8 @@ export interface Target {
 
 export interface ConnectParams {
   target: Target;
-  /** 점프 서버(ProxyJump). 있으면 이 서버를 거쳐 대상 서버에 접속한다. */
-  jump: Target | null;
+  /** 점프 서버(ProxyJump). 첫 번째부터 차례로 거쳐 대상 서버에 접속한다. */
+  jumps: Target[];
   /** 접속한 뒤 여는 포트 포워딩. */
   tunnels: TunnelSpec[];
 }

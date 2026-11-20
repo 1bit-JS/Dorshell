@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 
 import { type Credential, credentialLabel, emptyCredential, groupByUsername } from "../../lib/credentials";
 import type { KeyInfo } from "../../lib/keys";
-import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
+import { type SavedSession, canJumpVia, jumpRoute, sessionAddress, sessionGroups } from "../../lib/sessions";
 import { Combobox } from "../common/Combobox";
 import { type CredentialFormResult, CredentialEditor } from "../credentials/CredentialEditor";
 import { Field } from "../common/Field";
@@ -125,7 +125,9 @@ export function SessionEditor({
   const secretEditable = quick || storeSecret;
 
   const groups = sessionGroups(sessions);
-  const jumpCandidates = sessions.filter((s) => s.id !== draft.id);
+  // 고르면 이 세션으로 돌아오는 고리가 생기는 세션은 뺀다.
+  const jumpCandidates = sessions.filter((s) => canJumpVia(s, draft.id, sessions));
+  const route = jumpRoute(draft.jumpId, sessions);
   const portNumber = Number(port);
   const valid =
     draft.host.trim() !== "" &&
@@ -305,6 +307,11 @@ export function SessionEditor({
             ))}
           </select>
           {jumpCandidates.length === 0 && <span className="hint">{tr("점프 서버는 저장된 세션 중에서 고릅니다.")}</span>}
+          {route.length > 1 && (
+            <span className="hint">
+              {tr("접속 경로: 내 PC → {{route}} → 이 서버", { route: route.join(" → ") })}
+            </span>
+          )}
         </Field>
 
         <Field label={tr("포트 포워딩")}>

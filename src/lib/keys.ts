@@ -58,9 +58,9 @@ export const changeKeyPassphrase = (id: string, current: string | null, next: st
   invoke<KeyInfo>("key_change_passphrase", { id, current, new: next });
 
 /** 공개키를 서버의 authorized_keys에 추가한다. */
-export const deployKey = (args: { keyId: string; target: Target; jump: Target | null; sessionId: string | null }) =>
+export const deployKey = (args: { keyId: string; target: Target; jumps: Target[]; sessionId: string | null }) =>
   withHostKeyCheck(() => invoke<{ alreadyPresent: boolean }>("key_deploy", args));
 
 /** 서버의 authorized_keys에서 이 공개키 줄을 지운다. */
-export const undeployKey = (args: { keyId: string; target: Target; jump: Target | null; sessionId: string | null }) =>
+export const undeployKey = (args: { keyId: string; target: Target; jumps: Target[]; sessionId: string | null }) =>
   withHostKeyCheck(() => invoke<{ wasPresent: boolean }>("key_undeploy", args));
