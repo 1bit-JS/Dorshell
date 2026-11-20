@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use russh::keys::PublicKey;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::keys::manage::{self, ImportResult, KeyInfo};
@@ -16,7 +16,8 @@ use crate::sftp::transfer::{Resolution, TransferInfo, TransferManager};
 use crate::sftp::{Listing, local, remote};
 use crate::ssh::known_hosts::{self, KnownHost};
 use crate::ssh::{
-    self, ConnectParams, ScriptOutput, SessionEvent, SshManager, Target, TunnelInfo, TunnelSpec,
+    self, ConnectParams, Prompter, ScriptOutput, SessionEvent, SshManager, Target, TunnelInfo,
+    TunnelSpec,
 };
 use crate::ssh_config;
 use crate::storage::{CommandStat, Credential, ExcludeRules, SavedSession, Store, VaultStatus};
@@ -51,9 +52,25 @@ impl From<anyhow::Error> for ConnectError {
 
 type ConnectResult<T> = Result<T, ConnectError>;
 
+/// 서버가 인증 중에 묻는 질문을 메인 창에 알리는 이벤트 (`ssh::AuthPrompt`).
+const AUTH_PROMPT_EVENT: &str = "ssh-auth-prompt";
+
+/// 질문을 이벤트로 알리고 `ssh_auth_answer`로 온 답을 기다린다.
+fn prompter(ssh: &SshManager, app: AppHandle) -> Prompter {
+    ssh.prompts()
+        .prompter(move |prompt| Ok(app.emit(AUTH_PROMPT_EVENT, prompt)?))
+}
+
+/// 서버가 묻는 질문에 답한다. `answers`가 없으면 취소해서 접속을 그만둔다.
+#[tauri::command]
+pub fn ssh_auth_answer(ssh: State<'_, SshManager>, id: String, answers: Option<Vec<String>>) {
+    ssh.prompts().answer(&id, answers);
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn ssh_connect(
+    app: AppHandle,
     ssh: State<'_, SshManager>,
     target: Target,
     jumps: Option<Vec<Target>>,
@@ -69,6 +86,7 @@ pub async fn ssh_connect(
         tunnels: tunnels.unwrap_or_default(),
         cols,
         rows,
+        prompter: Some(prompter(&ssh, app)),
     };
     Ok(ssh.connect(params, on_data, on_event).await?)
 }
@@ -441,6 +459,7 @@ fn stored_public_key(store: &Store, key_id: &str) -> anyhow::Result<PublicKey> {
 /// 공개키를 서버의 `~/.ssh/authorized_keys`에 추가한다. `session_id`가 있으면 배포 기록을 남긴다.
 #[tauri::command]
 pub async fn key_deploy(
+    app: AppHandle,
     ssh: State<'_, SshManager>,
     store: State<'_, Store>,
     key_id: String,
@@ -450,8 +469,10 @@ pub async fn key_deploy(
 ) -> ConnectResult<DeployResult> {
     let deploy = async {
         let public = stored_public_key(&store, &key_id)?;
+        let prompter = prompter(&ssh, app);
+        let script = keys::deploy_script(&public)?;
         let output = ssh
-            .run_script(&target, jumps.as_deref().unwrap_or_default(), &keys::deploy_script(&public)?)
+            .run_script(&target, jumps.as_deref().unwrap_or_default(), &script, Some(&prompter))
             .await?;
         let already_present = script_outcome(
             &output,
@@ -477,6 +498,7 @@ pub struct UndeployResult {
 /// 서버의 `~/.ssh/authorized_keys`에서 이 공개키 줄을 지운다. `session_id`가 있으면 배포 기록도 지운다.
 #[tauri::command]
 pub async fn key_undeploy(
+    app: AppHandle,
     ssh: State<'_, SshManager>,
     store: State<'_, Store>,
     key_id: String,
@@ -486,8 +508,10 @@ pub async fn key_undeploy(
 ) -> ConnectResult<UndeployResult> {
     let undeploy = async {
         let public = stored_public_key(&store, &key_id)?;
+        let prompter = prompter(&ssh, app);
+        let script = keys::undeploy_script(&public)?;
         let output = ssh
-            .run_script(&target, jumps.as_deref().unwrap_or_default(), &keys::undeploy_script(&public)?)
+            .run_script(&target, jumps.as_deref().unwrap_or_default(), &script, Some(&prompter))
             .await?;
         let was_present = script_outcome(
             &output,

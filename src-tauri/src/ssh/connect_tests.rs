@@ -7,10 +7,11 @@ use std::time::Duration;
 
 use russh::keys::{PublicKey, load_secret_key};
 use russh::server::{self, Auth as ServerAuth, Msg, Session as ServerSession};
-use russh::{Channel, ChannelId, ChannelMsg};
+use russh::{Channel, ChannelId, ChannelMsg, MethodKind, MethodSet};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::connect::{Auth, MAX_JUMPS, Session, Target, connect};
+use super::connect::{Auth, MAX_JUMPS, Session, Target, connect, connect_with};
+use super::interactive::{AuthPrompt, PendingPrompts, Prompter};
 use super::host_key::{HostKeyIssue, IssueKind};
 use super::known_hosts::{self, KnownHostsFiles, Source};
 use crate::sftp::test_server::{LocalSftp, make_root};
@@ -18,6 +19,11 @@ use crate::sftp::test_server::{LocalSftp, make_root};
 const USER: &str = "tester";
 pub(crate) const PASSWORD: &str = "pw";
 const GREETING: &[u8] = b"hello from test server\r\n";
+/// 비밀번호 방식은 받지 않고 keyboard-interactive로 비밀번호와 인증 코드를 함께 묻는 사용자.
+const OTP_USER: &str = "otp";
+/// 키 인증을 통과한 뒤 keyboard-interactive로 인증 코드를 더 묻는 사용자 (AuthenticationMethods).
+const MFA_USER: &str = "mfa";
+const OTP_CODE: &str = "123456";
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -73,6 +79,8 @@ struct TestServer {
     exec_channels: HashMap<ChannelId, Vec<u8>>,
     /// 원격 포워딩으로 연 포트. 연결이 끝나면 닫는다 (OpenSSH처럼).
     forwards: Vec<tokio::task::AbortHandle>,
+    /// `MFA_USER`가 이 연결에서 키 인증을 통과했다.
+    key_passed: bool,
 }
 
 impl Drop for TestServer {
@@ -94,6 +102,7 @@ impl Clone for TestServer {
             shell_channels: self.shell_channels.clone(),
             exec_channels: self.exec_channels.clone(),
             forwards: Vec::new(),
+            key_passed: false,
         }
     }
 }
@@ -143,6 +152,11 @@ impl server::Handler for TestServer {
     ) -> Result<ServerAuth, Self::Error> {
         Ok(if user == USER && password == PASSWORD {
             ServerAuth::Accept
+        } else if user == OTP_USER {
+            ServerAuth::Reject {
+                proceed_with_methods: Some(MethodSet::from(&[MethodKind::KeyboardInteractive][..])),
+                partial_success: false,
+            }
         } else {
             ServerAuth::reject()
         })
@@ -153,20 +167,61 @@ impl server::Handler for TestServer {
         user: &str,
         key: &PublicKey,
     ) -> Result<ServerAuth, Self::Error> {
-        Ok(
-            if user == USER
-                && self
-                    .authorized_keys
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .any(|k| k.key_data() == key.key_data())
-            {
-                ServerAuth::Accept
-            } else {
-                ServerAuth::reject()
-            },
-        )
+        let authorized = self
+            .authorized_keys
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|k| k.key_data() == key.key_data());
+        Ok(if authorized && user == USER {
+            ServerAuth::Accept
+        } else if authorized && user == MFA_USER {
+            self.key_passed = true;
+            ServerAuth::Reject {
+                proceed_with_methods: Some(MethodSet::from(&[MethodKind::KeyboardInteractive][..])),
+                partial_success: true,
+            }
+        } else {
+            ServerAuth::reject()
+        })
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        user: &str,
+        _submethods: &str,
+        response: Option<server::Response<'a>>,
+    ) -> Result<ServerAuth, Self::Error> {
+        use std::borrow::Cow;
+        const PASSWORD_AND_CODE: &[(Cow<'static, str>, bool)] = &[
+            (Cow::Borrowed("Password: "), false),
+            (Cow::Borrowed("Verification code: "), true),
+        ];
+        const CODE: &[(Cow<'static, str>, bool)] = &[(Cow::Borrowed("Verification code: "), true)];
+        let prompts = match user {
+            OTP_USER => PASSWORD_AND_CODE,
+            MFA_USER if self.key_passed => CODE,
+            _ => return Ok(ServerAuth::reject()),
+        };
+        let Some(response) = response else {
+            return Ok(ServerAuth::Partial {
+                name: "".into(),
+                instructions: "Two-factor authentication".into(),
+                prompts: prompts.into(),
+            });
+        };
+        let answers: Vec<String> = response
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .collect();
+        let expected: Vec<&str> = match user {
+            OTP_USER => vec![PASSWORD, OTP_CODE],
+            _ => vec![OTP_CODE],
+        };
+        Ok(if answers == expected {
+            ServerAuth::Accept
+        } else {
+            ServerAuth::reject()
+        })
     }
 
     async fn channel_open_session(
@@ -341,6 +396,7 @@ async fn spawn_server_on(port: u16, sftp_root: PathBuf) -> u16 {
         shell_channels: HashSet::new(),
         exec_channels: HashMap::new(),
         forwards: Vec::new(),
+        key_passed: false,
         channels: HashMap::new(),
         sftp_root,
         sftp_modes: Arc::default(),
@@ -450,6 +506,8 @@ async fn wrong_password_is_rejected() {
     let port = spawn_server().await;
     let err = error_text(connect(&target(port, password("nope")), &[], &trusted(&[port])).await);
     assert!(err.contains("인증 실패"), "{err}");
+    // 서버가 keyboard-interactive도 받지만 이 사용자에게는 바로 거절한다.
+    assert!(err.contains("비밀번호가 올바르지 않습니다"), "{err}");
 }
 
 #[tokio::test]
@@ -513,6 +571,119 @@ async fn unknown_key_is_rejected() {
         .await,
     );
     assert!(err.contains("허용하지 않았습니다"), "{err}");
+}
+
+/// 질문을 기록하고 정해 둔 답을 돌려주는 Prompter. 답이 `None`이면 취소한다.
+fn answering(answers: Option<Vec<&str>>) -> (Prompter, Arc<Mutex<Vec<AuthPrompt>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let pending = PendingPrompts::default();
+    let answer_with = pending.clone();
+    let log = asked.clone();
+    let answers: Option<Vec<String>> = answers.map(|a| a.into_iter().map(String::from).collect());
+    let prompter = pending.prompter(move |prompt| {
+        log.lock().unwrap().push(prompt.clone());
+        assert!(answer_with.answer(&prompt.id, answers.clone()));
+        Ok(())
+    });
+    (prompter, asked)
+}
+
+fn user_target(port: u16, user: &str, auth: Auth) -> Target {
+    Target {
+        username: user.into(),
+        ..target(port, auth)
+    }
+}
+
+#[tokio::test]
+async fn keyboard_interactive_fills_password_and_asks_for_code() {
+    let port = spawn_server().await;
+    let (prompter, asked) = answering(Some(vec![OTP_CODE]));
+    let connected = connect_with(
+        &user_target(port, OTP_USER, password(PASSWORD)),
+        &[],
+        &trusted(&[port]),
+        Some(&prompter),
+    )
+    .await
+    .unwrap();
+    assert_shell_works(&connected.session).await;
+    // 비밀번호는 세션 값으로 채우고, 인증 코드만 묻는다.
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].prompts.len(), 1);
+    assert_eq!(asked[0].prompts[0].prompt, "Verification code: ");
+    assert!(asked[0].prompts[0].echo);
+    assert_eq!(asked[0].instructions, "Two-factor authentication");
+    assert!(asked[0].label.starts_with("otp@127.0.0.1:"), "{}", asked[0].label);
+}
+
+#[tokio::test]
+async fn keyboard_interactive_wrong_code_and_cancel() {
+    let port = spawn_server().await;
+    let (prompter, _) = answering(Some(vec!["000000"]));
+    let err = error_text(
+        connect_with(&user_target(port, OTP_USER, password(PASSWORD)), &[], &trusted(&[port]), Some(&prompter)).await,
+    );
+    assert!(err.contains("받아들이지 않았습니다"), "{err}");
+
+    let (prompter, _) = answering(None);
+    let err = error_text(
+        connect_with(&user_target(port, OTP_USER, password(PASSWORD)), &[], &trusted(&[port]), Some(&prompter)).await,
+    );
+    assert!(err.contains("취소"), "{err}");
+
+    // 물어볼 수 없으면 무엇을 요구하는지 알린다.
+    let err = error_text(connect(&user_target(port, OTP_USER, password(PASSWORD)), &[], &trusted(&[port])).await);
+    assert!(err.contains("Verification code"), "{err}");
+
+    // 비밀번호가 틀리면 비밀번호 오류로 알린다 (인증 코드는 맞아도).
+    let (prompter, _) = answering(Some(vec![OTP_CODE]));
+    let err = error_text(
+        connect_with(&user_target(port, OTP_USER, password("nope")), &[], &trusted(&[port]), Some(&prompter)).await,
+    );
+    assert!(err.contains("받아들이지 않았습니다"), "{err}");
+}
+
+#[tokio::test]
+async fn key_then_verification_code() {
+    let port = spawn_server().await;
+    let (prompter, asked) = answering(Some(vec![OTP_CODE]));
+    let connected = connect_with(
+        &user_target(port, MFA_USER, key("client_rsa.pem", None)),
+        &[],
+        &trusted(&[port]),
+        Some(&prompter),
+    )
+    .await
+    .unwrap();
+    assert_shell_works(&connected.session).await;
+    assert_eq!(asked.lock().unwrap().len(), 1);
+
+    // 키가 없으면 인증 코드를 묻지 않고 거절된다.
+    let (prompter, asked) = answering(Some(vec![OTP_CODE]));
+    let err = error_text(
+        connect_with(&user_target(port, MFA_USER, password(PASSWORD)), &[], &trusted(&[port]), Some(&prompter)).await,
+    );
+    assert!(err.contains("인증 실패"), "{err}");
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn jump_server_can_ask_for_a_code() {
+    let jump_port = spawn_server().await;
+    let target_port = spawn_server().await;
+    let (prompter, asked) = answering(Some(vec![OTP_CODE]));
+    let connected = connect_with(
+        &target(target_port, password(PASSWORD)),
+        &[user_target(jump_port, OTP_USER, password(PASSWORD))],
+        &trusted(&[jump_port, target_port]),
+        Some(&prompter),
+    )
+    .await
+    .unwrap();
+    assert_shell_works(&connected.session).await;
+    assert!(asked.lock().unwrap()[0].label.contains(&jump_port.to_string()));
 }
 
 #[tokio::test]
@@ -683,13 +854,13 @@ async fn deployed_key_can_log_in() {
     let manager = SshManager::new(files.clone());
     let script = deploy_script(&PublicKey::from_openssh(&public).unwrap()).unwrap();
     let out = manager
-        .run_script(&target(port, password(PASSWORD)), &[], &script)
+        .run_script(&target(port, password(PASSWORD)), &[], &script, None)
         .await
         .unwrap();
     assert_eq!(out.exit_status, Some(0));
     assert!(out.stdout.contains(DEPLOY_ADDED), "{}", out.stdout);
     let again = manager
-        .run_script(&target(port, password(PASSWORD)), &[], &script)
+        .run_script(&target(port, password(PASSWORD)), &[], &script, None)
         .await
         .unwrap();
     assert!(again.stdout.contains(DEPLOY_ALREADY), "{}", again.stdout);
@@ -701,7 +872,7 @@ async fn deployed_key_can_log_in() {
     let undeploy =
         crate::keys::undeploy_script(&PublicKey::from_openssh(&public).unwrap()).unwrap();
     let out = manager
-        .run_script(&with_new_key(), &[], &undeploy)
+        .run_script(&with_new_key(), &[], &undeploy, None)
         .await
         .unwrap();
     assert!(
@@ -712,7 +883,7 @@ async fn deployed_key_can_log_in() {
     let err = error_text(connect(&with_new_key(), &[], &files).await);
     assert!(err.contains("허용하지 않았습니다"), "{err}");
     let again = manager
-        .run_script(&target(port, password(PASSWORD)), &[], &undeploy)
+        .run_script(&target(port, password(PASSWORD)), &[], &undeploy, None)
         .await
         .unwrap();
     assert!(

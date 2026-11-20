@@ -28,6 +28,7 @@ async fn connect() -> Fixture {
         tunnels: Vec::new(),
         cols: 80,
         rows: 24,
+        prompter: None,
     };
     let id = manager
         .connect(params, Channel::new(|_| Ok(())), Channel::new(|_| Ok(())))

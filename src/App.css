@@ -3689,3 +3689,20 @@ kbd {
   color: var(--warn);
   font-size: 12px;
 }
+
+/* 서버가 인증 중에 묻는 질문 (keyboard-interactive) */
+.auth-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 320px;
+}
+
+.auth-prompt p {
+  margin: 0;
+}
+
+.auth-prompt-instructions {
+  white-space: pre-wrap;
+  font-size: 13px;
+}
