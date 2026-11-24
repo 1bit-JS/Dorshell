@@ -3,6 +3,7 @@ import { type PointerEvent, type ReactNode, useRef } from "react";
 import type { Layout, LayoutPath } from "../../lib/paneLayout";
 import type { SessionStatus, TerminalSession } from "../../lib/terminalSession";
 import { BroadcastIcon, FloatIcon } from "../common/icons";
+import { SessionNotice } from "./SessionNotice";
 import { statusClass, statusText } from "./TerminalTabs";
 import { TerminalView } from "./TerminalView";
 import { tr } from "../../lib/i18n";
@@ -28,6 +29,8 @@ interface Props {
   onFocusPane: (id: string) => void;
   onClosePane?: (id: string) => void;
   onReconnect: (id: string) => void;
+  /** 자동 재접속을 그만둔다. */
+  onCancelRetry?: (id: string) => void;
   onToggleBroadcast?: (id: string) => void;
   onEditConnection?: (id: string) => void;
   /** 창 머리줄을 우클릭했을 때. */
@@ -117,6 +120,7 @@ function Pane({
   onFocusPane,
   onClosePane,
   onReconnect,
+  onCancelRetry,
   onToggleBroadcast,
   onEditConnection,
   onPaneMenu,
@@ -192,23 +196,13 @@ function Pane({
         </div>
       )}
       {status.state === "closed" && (
-        <div className={`session-notice ${status.error ? "error" : ""}`}>
-          <span>
-            {statusText(status)}
-            {status.error && `: ${status.error}`}
-            {status.error && pane.errorHint && <span className="hint"> {pane.errorHint}</span>}
-          </span>
-          <span className="session-notice-actions">
-            {onEditConnection && (
-              <button type="button" className="secondary" onClick={() => onEditConnection(pane.id)}>
-                {tr("연결 정보 수정")}
-              </button>
-            )}
-            <button type="button" onClick={() => onReconnect(pane.id)}>
-              {tr("다시 연결")}
-            </button>
-          </span>
-        </div>
+        <SessionNotice
+          status={status}
+          errorHint={pane.errorHint}
+          onReconnect={() => onReconnect(pane.id)}
+          onEditConnection={onEditConnection && (() => onEditConnection(pane.id))}
+          onCancelRetry={onCancelRetry && (() => onCancelRetry(pane.id))}
+        />
       )}
       <TerminalView session={pane.session} focused={active} />
     </div>

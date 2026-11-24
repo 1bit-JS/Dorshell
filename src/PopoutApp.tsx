@@ -41,6 +41,8 @@ import { tr } from "./lib/i18n";
  */
 function startPane({ id: paneId, connectionId, cwd, status: initial }: PopoutPaneSpec) {
   let status: SessionStatus = initial;
+  /** 다시 연결된 출력을 넘겨받는 중에 또 끊기면, 넘겨받은 뒤 연결됨으로 바꾸지 않는다. */
+  let takeovers = 0;
   const statusListeners = new Set<(s: SessionStatus) => void>();
   const setStatus = (next: SessionStatus) => {
     status = next;
@@ -79,19 +81,25 @@ function startPane({ id: paneId, connectionId, cwd, status: initial }: PopoutPan
     } else if (msg.type === "status") {
       const next = msg.status;
       if (next.state === "closed") {
+        takeovers++;
+        if (next.lost) session.cwd = null;
         // 연결 종료 알림은 메인 창으로 온다. 이 창 화면에도 똑같이 알린다.
-        if (status.state !== "closed") session.closed(next.exitStatus, next.error);
+        // 이미 끊긴 뒤에 오는 것은 자동 재접속 진행 상황이다.
+        if (status.state !== "closed") session.closed(next.exitStatus, next.error, next.lost);
+        else setStatus(next);
       } else if (next.state === "connecting") {
         // 다시 연결하는 중. 셸이 다시 알려 줄 때까지 현재 폴더를 모른다.
         session.cwd = null;
         setStatus(next);
-      } else if (status.state === "connecting" && msg.connectionId) {
-        // 메인 창이 다시 연결했다. 새 연결의 출력을 넘겨받고, 그때까지 메인 창이 보낸 출력 뒤에 잇는다.
+      } else if (status.state !== "connected" && msg.connectionId) {
+        // 메인 창이 다시 연결했다 (직접 또는 자동으로). 새 연결의 출력을 넘겨받고,
+        // 그때까지 메인 창이 보낸 출력 뒤에 잇는다.
+        const token = ++takeovers;
         const flushed = () =>
           requestSnapshot(TO_POPOUT, paneId, () => sendToMain({ paneId, type: "flush-request" }));
         session.takeOutput(msg.connectionId, flushed).then(
           () => {
-            if (status.state === "connecting") setStatus(next);
+            if (token === takeovers) setStatus(next);
           },
           () => {},
         );
@@ -213,6 +221,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
   const returnToApp = () => void requestReturn(spec);
   /** 다시 연결은 메인 창이 한다 (저장된 비밀번호, 잠금 해제, 호스트 키 확인). */
   const reconnect = (paneId: string) => void sendToMain({ paneId, type: "reconnect" });
+  const cancelRetry = (paneId: string) => void sendToMain({ paneId, type: "cancel-reconnect" });
 
   // 탭을 통째로 띄웠으면 배치·고른 창·동기 입력을 메인 창에도 알려 둔다 (되돌릴 때 그대로 쓴다).
   useEffect(() => {
@@ -560,6 +569,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
           activePaneId={active.id}
           onFocusPane={setActiveId}
           onReconnect={reconnect}
+          onCancelRetry={cancelRetry}
           onResize={(path, ratio) => setLayout((l) => setRatio(l, path, ratio))}
           onClosePane={closePane}
           onToggleBroadcast={toggleBroadcastPane}

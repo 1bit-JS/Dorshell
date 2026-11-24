@@ -2,6 +2,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 
 import type { PaneInfo } from "./PaneLayoutView";
 import { statusClass, statusText } from "./TerminalTabs";
+import { SessionNotice } from "./SessionNotice";
 import { TerminalView } from "./TerminalView";
 import { tr } from "../../lib/i18n";
 
@@ -27,6 +28,8 @@ interface Props {
   onClose: () => void;
   onMenu: (x: number, y: number) => void;
   onReconnect: () => void;
+  /** 자동 재접속을 그만둔다. */
+  onCancelRetry: () => void;
 }
 
 const MIN_W = 280;
@@ -45,6 +48,7 @@ export function FloatingPane({
   onClose,
   onMenu,
   onReconnect,
+  onCancelRetry,
 }: Props) {
   const { status } = pane;
 
@@ -115,17 +119,7 @@ export function FloatingPane({
         </button>
       </div>
       {status.state === "closed" && (
-        <div className={`session-notice ${status.error ? "error" : ""}`}>
-          <span>
-            {statusText(status)}
-            {status.error && `: ${status.error}`}
-          </span>
-          <span className="session-notice-actions">
-            <button type="button" onClick={onReconnect}>
-              {tr("다시 연결")}
-            </button>
-          </span>
-        </div>
+        <SessionNotice status={status} onReconnect={onReconnect} onCancelRetry={onCancelRetry} />
       )}
       <TerminalView session={pane.session} focused={focused} />
       <div

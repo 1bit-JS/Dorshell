@@ -53,7 +53,8 @@ import {
   sendToPopout,
 } from "./lib/popout";
 import { cleanupIntegration } from "./lib/files";
-import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
+import { FONT_DEFAULT, onTerminalSettings, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
+import { type AttemptOutcome, AutoReconnect } from "./lib/autoReconnect";
 import { HostKeyDialog } from "./components/hostkeys/HostKeyDialog";
 import { KnownHostsManager } from "./components/hostkeys/KnownHostsManager";
 import { KeyManager } from "./components/keys/KeyManager";
@@ -287,6 +288,8 @@ function App() {
   const closeMenu = useCallback(() => setMenu(null), []);
   /** 창이 접속에 성공하면 한 번 실행할 일 (입력한 비밀번호 저장). */
   const connectedHooks = useRef(new Map<string, () => void>());
+  /** 연결이 끊겨 자동으로 다시 연결하는 중인 창. */
+  const reconnectors = useRef(new Map<string, AutoReconnect>());
   const [pending, setPending] = useState<PendingSecrets | null>(null);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [keyManager, setKeyManager] = useState(false);
@@ -461,6 +464,7 @@ function App() {
   async function reconnect(paneId: string) {
     const pane = panesRef.current[paneId];
     if (!pane) return;
+    stopAutoReconnect(paneId);
     try {
       const params = await freshParams(pane, tr("저장된 비밀번호로 다시 연결하려면 잠금을 해제하세요."));
       if (!params) return;
@@ -476,16 +480,69 @@ function App() {
    * 창을 (다시) 접속한다. 앱 밖으로 띄운 창이면 그 창이 새 연결을 넘겨받을 때까지
    * 접속 안내와 서버 출력을 그 창으로 보낸다.
    */
-  function connectPane(pane: Pane) {
+  function connectPane(pane: Pane, { auto = false }: { auto?: boolean } = {}) {
     const paneId = pane.id;
+    if (!auto) stopAutoReconnect(paneId);
     if (popoutWindowOf(paneId)) {
       pane.session.outputHook = (data) =>
         void toPopout({ paneId, type: "output", data: typeof data === "string" ? data : Array.from(data) });
     } else {
       pane.session.outputHook = null;
     }
-    pane.session.connect();
+    return pane.session.connect({ auto });
   }
+
+  /**
+   * 연결이 끊긴 창을 잠시 뒤부터 다시 연결한다. 아무것도 묻지 않으므로, 저장소 잠금을 풀거나
+   * 인증 코드를 넣어야 하면 그만두고 그 창에 알린다 (다시 연결을 누르면 그때 묻는다).
+   */
+  function startAutoReconnect(paneId: string) {
+    if (!terminalSettings().autoReconnect || reconnectors.current.has(paneId)) return;
+    const reconnector = new AutoReconnect({
+      attempt: () => autoReconnectOnce(paneId),
+      report: (retry, error) => {
+        if (!retry && reconnectors.current.get(paneId) === reconnector) reconnectors.current.delete(paneId);
+        panesRef.current[paneId]?.session.setRetry(
+          retry,
+          error === undefined ? undefined : tr("자동으로 다시 연결하지 못했습니다: {{error}}", { error }),
+        );
+      },
+    });
+    reconnectors.current.set(paneId, reconnector);
+  }
+
+  async function autoReconnectOnce(paneId: string): Promise<AttemptOutcome> {
+    const pane = panesRef.current[paneId];
+    if (!pane) return { ok: false, error: "", retryable: false };
+    if (pane.usedSavedSecret && !(await vaultStatus()).unlocked) {
+      return { ok: false, stop: tr("비밀번호 저장소가 잠겨 있습니다. 다시 연결을 누르면 잠금을 풀고 접속합니다.") };
+    }
+    const params = await freshParams(pane, tr("저장된 비밀번호로 다시 연결하려면 잠금을 해제하세요."));
+    if (!params) return { ok: false, stop: tr("비밀번호 저장소가 잠겨 있습니다. 다시 연결을 누르면 잠금을 풀고 접속합니다.") };
+    pane.session.params = params;
+    return connectPane(pane, { auto: true });
+  }
+
+  /** 자동 재접속을 알리지 않고 멈춘다 (창을 닫았거나 직접 다시 연결할 때). */
+  function stopAutoReconnect(paneId: string) {
+    reconnectors.current.get(paneId)?.dispose();
+    reconnectors.current.delete(paneId);
+  }
+
+  /** 자동 재접속을 그만두고 끊긴 채로 둔다. */
+  function cancelAutoReconnect(paneId: string) {
+    reconnectors.current.get(paneId)?.cancel();
+  }
+
+  // 설정에서 자동 재접속을 끄면 진행 중인 것도 그만둔다.
+  useEffect(
+    () =>
+      onTerminalSettings((s) => {
+        if (s.autoReconnect) return;
+        for (const reconnector of [...reconnectors.current.values()]) reconnector.cancel();
+      }),
+    [],
+  );
 
   /**
    * 접속에 성공한 뒤 입력했던 비밀 정보를 저장한다.
@@ -533,14 +590,14 @@ function App() {
         connectedHooks.current.delete(id);
         hook?.();
       }
-      // 다시 접속하면 셸이 다시 알려 줄 때까지 현재 폴더를 모른다.
-      setPanes((ps) =>
-        ps[id] ? { ...ps, [id]: { ...ps[id], status, ...(status.state === "connecting" ? { cwd: null } : {}) } } : ps,
-      );
+      // 다시 접속하면 셸이 다시 알려 줄 때까지 현재 폴더를 모른다 (자동 재접속은 끊긴 채로 접속한다).
+      const forget = status.state === "connecting" || (status.state === "closed" && status.lost);
+      setPanes((ps) => (ps[id] ? { ...ps, [id]: { ...ps[id], status, ...(forget ? { cwd: null } : {}) } } : ps));
       // 앱 밖으로 띄운 창이면 그 창에도 알린다 (연결 종료 알림은 이 창으로만 온다).
       // 다시 연결되면 그 창이 새 연결의 출력을 넘겨받도록 연결 ID도 알려 준다.
       void toPopout({ paneId: id, type: "status", status, connectionId: session.connectionId });
     });
+    session.onLost = () => startAutoReconnect(id);
     setPanes((ps) => ({
       ...ps,
       [id]: { id, savedId, title, session, status: { state: "connecting" }, usedSavedSecret, source, cwd: null },
@@ -605,6 +662,7 @@ function App() {
 
   function disposePanes(ids: string[]) {
     for (const id of ids) {
+      stopAutoReconnect(id);
       panesRef.current[id]?.session.dispose();
       connectedHooks.current.delete(id);
     }
@@ -1179,6 +1237,8 @@ function App() {
       pane?.session.onCommand?.(msg.command, msg.exitCode);
     } else if (msg.type === "reconnect") {
       if (pane && pane.status.state === "closed") void reconnect(msg.paneId);
+    } else if (msg.type === "cancel-reconnect") {
+      cancelAutoReconnect(msg.paneId);
     } else if (msg.type === "flush-request") {
       // 띄운 창이 새 연결의 출력을 넘겨받았다. 지금까지 보낸 출력 뒤에 답해서 순서를 맞춘다.
       if (pane) pane.session.outputHook = null;
@@ -2101,6 +2161,7 @@ function App() {
               }}
               onClosePane={closePane}
               onReconnect={reconnect}
+              onCancelRetry={cancelAutoReconnect}
               onToggleBroadcast={(id) => toggleBroadcastPane(activeTab.id, id)}
               onEditConnection={editConnection}
               onPaneMenu={(paneId, x, y) => setMenu({ x, y, tabId: activeTab.id, paneId })}
@@ -2203,6 +2264,7 @@ function App() {
               onClose={() => closeFloat(f.paneId)}
               onMenu={(x, y) => setMenu({ x, y, tabId: "", paneId: f.paneId })}
               onReconnect={() => reconnect(f.paneId)}
+              onCancelRetry={() => cancelAutoReconnect(f.paneId)}
             />
           ))}
       </div>

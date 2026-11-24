@@ -270,7 +270,12 @@ impl server::Handler for TestServer {
         data: &[u8],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
-        if self.shell_channels.contains(&channel) {
+        if self.shell_channels.contains(&channel) && data == b"exit\r" {
+            // 사용자가 셸을 끝냈다.
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+        } else if self.shell_channels.contains(&channel) {
             session.data(channel, data.to_vec())?;
         } else if let Some(input) = self.exec_channels.get_mut(&channel) {
             input.extend_from_slice(data);
@@ -891,6 +896,117 @@ async fn deployed_key_can_log_in() {
         "{}",
         again.stdout
     );
+}
+
+#[tokio::test]
+async fn refused_connection_is_unreachable() {
+    // 아무도 듣지 않는 포트.
+    let port = TcpListener::bind(("127.0.0.1", 0)).await.unwrap().local_addr().unwrap().port();
+    let err = connect(&target(port, password(PASSWORD)), &[], &trusted(&[port]))
+        .await
+        .err()
+        .expect("실패해야 합니다");
+    assert!(err.downcast_ref::<super::Unreachable>().is_some(), "{err:#}");
+
+    let port = spawn_server().await;
+    let err = connect(&target(port, password("nope")), &[], &trusted(&[port]))
+        .await
+        .err()
+        .expect("실패해야 합니다");
+    assert!(err.downcast_ref::<super::Unreachable>().is_none(), "인증 실패는 다시 시도하지 않습니다: {err:#}");
+}
+
+/// `listener`로 들어온 연결을 `port`로 이어 준다. 돌려준 송신기를 버리면 이어진 연결을 모두 끊는다.
+async fn relay(port: u16) -> (u16, tokio::sync::oneshot::Sender<()>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let relay_port = listener.local_addr().unwrap().port();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let (mut client, _) = listener.accept().await.unwrap();
+        let mut server = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        tokio::select! {
+            _ = tokio::io::copy_bidirectional(&mut client, &mut server) => {}
+            _ = stopped => {}
+        }
+    });
+    (relay_port, stop)
+}
+
+/// 셸 세션을 열고 종료 알림을 기다릴 수 있게 한다. (관리자, 연결 ID, 종료 알림)
+async fn open_shell(port: u16, known: &[u16]) -> (super::SshManager, String, Events) {
+    use tauri::ipc::{Channel as IpcChannel, InvokeResponseBody};
+
+    let manager = super::SshManager::new(trusted(known));
+    let (tx, events) = tokio::sync::mpsc::unbounded_channel();
+    let (data_tx, mut data) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let on_data = IpcChannel::new(move |body| {
+        if let InvokeResponseBody::Raw(bytes) = body {
+            let _ = data_tx.send(bytes);
+        }
+        Ok(())
+    });
+    let on_event = IpcChannel::new(move |body| {
+        if let InvokeResponseBody::Json(json) = body {
+            let _ = tx.send(serde_json::from_str::<serde_json::Value>(&json).unwrap());
+        }
+        Ok(())
+    });
+    let params = super::ConnectParams {
+        target: target(port, password(PASSWORD)),
+        jumps: Vec::new(),
+        tunnels: Vec::new(),
+        cols: 80,
+        rows: 24,
+        prompter: None,
+    };
+    let id = manager.connect(params, on_data, on_event).await.unwrap();
+    // 셸이 열려 인사말이 올 때까지 기다린다.
+    let mut seen = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !seen.windows(GREETING.len()).any(|w| w == GREETING) {
+            seen.extend(data.recv().await.unwrap());
+        }
+    })
+    .await
+    .expect("인사말을 받지 못했습니다");
+    (manager, id, events)
+}
+
+type Events = tokio::sync::mpsc::UnboundedReceiver<serde_json::Value>;
+
+/// 종료 알림의 (종료 코드, 끊김 여부).
+async fn closed_event(events: &mut Events) -> (Option<u64>, bool) {
+    let event = tokio::time::timeout(Duration::from_secs(10), events.recv())
+        .await
+        .expect("종료 알림이 오지 않았습니다")
+        .unwrap();
+    assert_eq!(event["type"], "closed", "{event}");
+    (event["exitStatus"].as_u64(), event["lost"].as_bool().unwrap())
+}
+
+#[tokio::test]
+async fn shell_exit_is_not_a_lost_connection() {
+    let port = spawn_server().await;
+    let (manager, id, mut events) = open_shell(port, &[port]).await;
+    manager.write(&id, b"exit\r".to_vec()).unwrap();
+    assert_eq!(closed_event(&mut events).await, (Some(0), false));
+}
+
+#[tokio::test]
+async fn dropped_connection_is_lost() {
+    let port = spawn_server().await;
+    let (relay_port, stop) = relay(port).await;
+    let (_manager, _id, mut events) = open_shell(relay_port, &[relay_port]).await;
+    drop(stop);
+    assert_eq!(closed_event(&mut events).await, (None, true));
+}
+
+#[tokio::test]
+async fn app_disconnect_is_not_lost() {
+    let port = spawn_server().await;
+    let (manager, id, mut events) = open_shell(port, &[port]).await;
+    manager.disconnect(&id).unwrap();
+    assert!(!closed_event(&mut events).await.1);
 }
 
 /// 앱을 직접 띄워 확인할 때 쓰는 개발용 서버. 기본 테스트에서는 실행되지 않는다.

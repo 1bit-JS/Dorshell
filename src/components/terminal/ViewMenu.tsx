@@ -17,7 +17,7 @@ interface Props {
   onSearch: () => void;
 }
 
-/** 탭 줄의 "보기" 메뉴: 글꼴 크기, 로그 강조, 스크롤백, 찾기. */
+/** 탭 줄의 "보기" 메뉴: 글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, 찾기. */
 export function ViewMenu({ onSearch }: Props) {
   /** 열려 있으면 패널 위치 (탭 줄은 가로 스크롤 영역이라 그 밖에 띄운다). */
   const [open, setOpen] = useState<{ top: number; right: number } | null>(null);
@@ -53,7 +53,7 @@ export function ViewMenu({ onSearch }: Props) {
           const r = e.currentTarget.getBoundingClientRect();
           setOpen(open ? null : { top: r.bottom + 4, right: window.innerWidth - r.right });
         }}
-        title={tr("보기: 글꼴 크기, 로그 강조, 찾기")}
+        title={tr("보기: 글꼴 크기, 로그 강조, 자동 재접속, 찾기")}
         aria-expanded={!!open}
       >
         <span className="view-menu-icon">Aa</span>
@@ -121,6 +121,18 @@ export function ViewMenu({ onSearch }: Props) {
                 ))}
               </select>
             </div>
+
+            <label className="checkbox view-row">
+              <input
+                type="checkbox"
+                checked={settings.autoReconnect}
+                onChange={(e) => updateTerminalSettings({ autoReconnect: e.target.checked })}
+              />
+              {tr("자동 재접속")}
+            </label>
+            <p className="hint view-hint">
+              {tr("네트워크가 끊기거나 서버가 응답하지 않아 연결이 끊기면 약 5분 동안 다시 연결해 봅니다. exit로 셸을 끝낸 창은 다시 연결하지 않습니다.")}
+            </p>
 
             <button
               type="button"

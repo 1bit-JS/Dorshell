@@ -25,6 +25,8 @@ export type ToMain =
   | { paneId: string; type: "cwd"; cwd: string }
   | { paneId: string; type: "command"; command: string; exitCode: number }
   | { paneId: string; type: "reconnect" }
+  /** 자동 재접속을 그만둔다. */
+  | { paneId: string; type: "cancel-reconnect" }
   | { paneId: string; type: "flush-request" }
   /** 띄운 창에서 창을 닫았다. 메인 창이 연결을 끊고 탭 배치에서도 뺀다. */
   | { paneId: string; type: "close-pane" }

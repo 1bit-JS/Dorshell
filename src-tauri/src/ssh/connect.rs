@@ -18,6 +18,17 @@ use super::known_hosts::KnownHostsFiles;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// 서버까지 가지 못한 접속 실패 (연결 거부, 시간 초과, 주소를 찾지 못함 등)에 붙는 표시.
+/// 인증 실패와 달리 잠시 뒤 다시 시도하면 될 수 있다 (자동 재접속).
+#[derive(Debug)]
+pub struct Unreachable(pub String);
+
+impl std::fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 pub type Session = client::Handle<HostKeyVerifier>;
 
 #[derive(Deserialize)]
@@ -163,7 +174,7 @@ async fn open_hop_with(
                 .channel_open_direct_tcpip(&hop.host, hop.port.into(), "127.0.0.1", 0)
                 .await
                 .with_context(|| {
-                    tr!("점프 서버에서 {{host}}:{{port}}(으)로 연결할 수 없습니다", host = hop.host, port = hop.port)
+                    Unreachable(tr!("점프 서버에서 {{host}}:{{port}}(으)로 연결할 수 없습니다", host = hop.host, port = hop.port))
                 })?;
             with_timeout(client::connect_stream(config.clone(), tunnel.into_stream(), verifier)).await
         }
@@ -177,9 +188,9 @@ async fn open_hop_with(
         }
     };
     let mut session = if is_jump {
-        connecting.with_context(|| tr!("점프 서버 {{label}} 접속 실패", label = hop.label()))?
+        connecting.with_context(|| Unreachable(tr!("점프 서버 {{label}} 접속 실패", label = hop.label())))?
     } else {
-        connecting.with_context(|| tr!("{{label}} 접속 실패", label = hop.label()))?
+        connecting.with_context(|| Unreachable(tr!("{{label}} 접속 실패", label = hop.label())))?
     };
     let authenticated = authenticate(&mut session, hop, prompter).await;
     if is_jump {
