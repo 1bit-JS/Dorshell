@@ -24,6 +24,7 @@ SSH 접속, 키 관리, 파일 전송을 하나의 프로그램에서 쉽게 다
 
 ### 2.2 터미널
 - SSH2 접속 (인증: 비밀번호, 공개키, keyboard-interactive)
+- keyboard-interactive: 비밀번호 방식을 거절하고 keyboard-interactive를 받는 서버면 그 방식으로 다시 시도해, 비밀번호를 묻는 질문(가려진 입력)에는 세션 비밀번호로 한 번 답한다. 나머지 질문(인증 코드 등)과 키 인증 뒤 서버가 더 묻는 질문(`AuthenticationMethods publickey,keyboard-interactive`)은 메인 창에 띄워 사용자에게 묻는다. 점프 서버도 같다. 답은 저장하지 않는다.
 - 탭 + 분할 창(split pane), 다중 세션 동시 입력(sync input)
 - xterm-256color / 트루컬러, 유니코드·한글 정상 출력
 - 스크롤백 검색, 세션 로그 저장

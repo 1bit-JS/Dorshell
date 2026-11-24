@@ -239,6 +239,7 @@ async fn session_tunnels_open_before_shell_and_close_with_it() {
         tunnels: vec![spec(TunnelKind::Local, 0, echo)],
         cols: 80,
         rows: 24,
+        prompter: None,
     };
     let id = manager
         .connect(params, on_data, Channel::new(|_| Ok(())))

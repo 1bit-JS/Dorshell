@@ -6,12 +6,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
-use russh::client;
+use russh::client::{self, AuthResult, KeyboardInteractiveAuthResponse};
 use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, load_secret_key};
+use russh::{MethodKind, MethodSet};
 use serde::Deserialize;
 
 use super::forward::RemoteForwards;
 use super::host_key::HostKeyVerifier;
+use super::interactive::{AuthPrompt, PromptField, Prompter, is_password_prompt};
 use super::known_hosts::KnownHostsFiles;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -58,11 +60,26 @@ pub struct Connected {
 /// 한 번에 거칠 수 있는 점프 서버 수. 저장할 때도 같은 값으로 막는다.
 pub const MAX_JUMPS: usize = 8;
 
-/// `jumps`를 첫 번째부터 차례로 거쳐 `target`에 접속한다. 각 서버의 호스트 키를 따로 확인한다.
+/// keyboard-interactive 인증에서 질문을 주고받는 최대 횟수.
+const MAX_PROMPT_ROUNDS: usize = 16;
+
+/// 질문에 답할 수 없는 접속 (테스트용).
+#[cfg(test)]
 pub async fn connect(
     target: &Target,
     jumps: &[Target],
     known_hosts: &KnownHostsFiles,
+) -> anyhow::Result<Connected> {
+    connect_with(target, jumps, known_hosts, None).await
+}
+
+/// `jumps`를 첫 번째부터 차례로 거쳐 `target`에 접속한다. 각 서버의 호스트 키를 따로 확인한다.
+/// 서버가 인증 중에 묻는 질문(keyboard-interactive)은 `prompter`로 사용자에게 묻는다.
+pub async fn connect_with(
+    target: &Target,
+    jumps: &[Target],
+    known_hosts: &KnownHostsFiles,
+    prompter: Option<&Prompter>,
 ) -> anyhow::Result<Connected> {
     if jumps.len() > MAX_JUMPS {
         bail!(tr!("점프 서버는 {{max}}개까지 거칠 수 있습니다", max = MAX_JUMPS));
@@ -80,12 +97,12 @@ pub async fn connect(
     let mut opened: Vec<Session> = Vec::with_capacity(jumps.len());
     let result = async {
         for hop in jumps {
-            let session = open_hop(&config, opened.last(), hop, known_hosts, true).await?;
+            let session = open_hop(&config, opened.last(), hop, known_hosts, true, prompter).await?;
             opened.push(session);
         }
         let verifier = verifier(target, known_hosts);
         let remote_forwards = verifier.forwards.clone();
-        let session = open_hop_with(&config, opened.last(), target, verifier, false).await?;
+        let session = open_hop_with(&config, opened.last(), target, verifier, false, prompter).await?;
         anyhow::Ok((session, remote_forwards))
     }
     .await;
@@ -126,8 +143,9 @@ async fn open_hop(
     hop: &Target,
     known_hosts: &KnownHostsFiles,
     is_jump: bool,
+    prompter: Option<&Prompter>,
 ) -> anyhow::Result<Session> {
-    open_hop_with(config, via, hop, verifier(hop, known_hosts), is_jump).await
+    open_hop_with(config, via, hop, verifier(hop, known_hosts), is_jump, prompter).await
 }
 
 /// `via`가 있으면 그 서버에서 `hop`으로 터널을 열어, 없으면 바로 접속해 인증까지 한다.
@@ -137,6 +155,7 @@ async fn open_hop_with(
     hop: &Target,
     verifier: HostKeyVerifier,
     is_jump: bool,
+    prompter: Option<&Prompter>,
 ) -> anyhow::Result<Session> {
     let connecting = match via {
         Some(via) => {
@@ -162,7 +181,7 @@ async fn open_hop_with(
     } else {
         connecting.with_context(|| tr!("{{label}} 접속 실패", label = hop.label()))?
     };
-    let authenticated = authenticate(&mut session, hop).await;
+    let authenticated = authenticate(&mut session, hop, prompter).await;
     if is_jump {
         authenticated.with_context(|| tr!("점프 서버 {{label}} 인증 실패", label = hop.label()))?;
     } else {
@@ -188,7 +207,11 @@ async fn with_timeout<T>(fut: impl Future<Output = anyhow::Result<T>>) -> anyhow
         })?
 }
 
-async fn authenticate(session: &mut Session, target: &Target) -> anyhow::Result<()> {
+async fn authenticate(
+    session: &mut Session,
+    target: &Target,
+    prompter: Option<&Prompter>,
+) -> anyhow::Result<()> {
     let result = match &target.auth {
         Auth::Password { password } => {
             session
@@ -223,12 +246,127 @@ async fn authenticate(session: &mut Session, target: &Target) -> anyhow::Result<
                 .await?
         }
     };
-    if !result.success() {
-        bail!(match target.auth {
-            Auth::Password { .. } => tr!("사용자 이름 또는 비밀번호가 올바르지 않습니다."),
-            Auth::Key { .. } =>
-                tr!("서버가 이 키를 허용하지 않았습니다. 사용자 이름과 키를 확인하세요."),
-        });
+    let AuthResult::Failure {
+        remaining_methods,
+        partial_success,
+    } = result
+    else {
+        return Ok(());
+    };
+    if remaining_methods.contains(&MethodKind::KeyboardInteractive) {
+        if partial_success {
+            // 키(또는 비밀번호)는 통과했고 서버가 인증 코드 등을 더 묻는다 (AuthenticationMethods).
+            return keyboard_interactive(session, target, None, prompter).await;
+        }
+        if let Auth::Password { password } = &target.auth {
+            // 비밀번호 방식은 받지 않고 keyboard-interactive로만 비밀번호를 묻는 서버
+            // (PasswordAuthentication no), 비밀번호와 인증 코드를 함께 묻는 서버(PAM).
+            return keyboard_interactive(session, target, Some(password), prompter).await;
+        }
     }
-    Ok(())
+    if partial_success {
+        bail!(unsupported_methods(&remaining_methods));
+    }
+    bail!(match target.auth {
+        Auth::Password { .. } => tr!("사용자 이름 또는 비밀번호가 올바르지 않습니다."),
+        Auth::Key { .. } =>
+            tr!("서버가 이 키를 허용하지 않았습니다. 사용자 이름과 키를 확인하세요."),
+    });
+}
+
+fn unsupported_methods(methods: &MethodSet) -> String {
+    let names: Vec<&str> = methods.iter().map(<&str>::from).collect();
+    tr!(
+        "서버가 추가 인증을 요구하지만 앱이 지원하지 않는 방식입니다 ({{methods}}).",
+        methods = names.join(", ")
+    )
+}
+
+/// keyboard-interactive 인증. 비밀번호를 묻는 질문에는 `password`로 한 번 답하고,
+/// 나머지 질문(인증 코드 등)은 사용자에게 묻는다.
+async fn keyboard_interactive(
+    session: &mut Session,
+    target: &Target,
+    mut password: Option<&str>,
+    prompter: Option<&Prompter>,
+) -> anyhow::Result<()> {
+    // 비밀번호로 시작했으면 질문 없이 거절돼도 비밀번호 오류로 알린다.
+    let had_password = password.is_some();
+    let mut asked_user = false;
+    let mut reply = session
+        .authenticate_keyboard_interactive_start(&target.username, None)
+        .await?;
+    for _ in 0..MAX_PROMPT_ROUNDS {
+        let (name, instructions, prompts) = match reply {
+            KeyboardInteractiveAuthResponse::Success => return Ok(()),
+            KeyboardInteractiveAuthResponse::Failure {
+                remaining_methods,
+                partial_success,
+            } => {
+                if partial_success {
+                    bail!(unsupported_methods(&remaining_methods));
+                }
+                bail!(if asked_user {
+                    tr!("서버가 입력한 값을 받아들이지 않았습니다. 비밀번호나 인증 코드를 확인하세요.")
+                } else if had_password {
+                    tr!("사용자 이름 또는 비밀번호가 올바르지 않습니다.")
+                } else {
+                    tr!("서버가 인증을 거부했습니다.")
+                });
+            }
+            KeyboardInteractiveAuthResponse::InfoRequest {
+                name,
+                instructions,
+                prompts,
+            } => (name, instructions, prompts),
+        };
+
+        let mut answers: Vec<Option<String>> = Vec::with_capacity(prompts.len());
+        for p in &prompts {
+            let filled = if !p.echo && is_password_prompt(&p.prompt) {
+                password.take()
+            } else {
+                None
+            };
+            answers.push(filled.map(str::to_string));
+        }
+        let missing: Vec<PromptField> = prompts
+            .iter()
+            .zip(&answers)
+            .filter(|(_, a)| a.is_none())
+            .map(|(p, _)| PromptField {
+                prompt: p.prompt.clone(),
+                echo: p.echo,
+            })
+            .collect();
+        if !missing.is_empty() {
+            let Some(prompter) = prompter else {
+                bail!(tr!(
+                    "서버가 추가 입력을 요구합니다: {{prompt}}",
+                    prompt = missing[0].prompt.trim()
+                ));
+            };
+            let asked = prompter(AuthPrompt {
+                id: uuid::Uuid::new_v4().to_string(),
+                label: target.label(),
+                name,
+                instructions,
+                prompts: missing,
+            })
+            .await;
+            let Some(given) = asked else {
+                bail!(tr!("인증을 취소했습니다."));
+            };
+            asked_user = true;
+            let mut given = given.into_iter();
+            for answer in answers.iter_mut().filter(|a| a.is_none()) {
+                *answer = Some(given.next().unwrap_or_default());
+            }
+        }
+        let answers = answers.into_iter().map(Option::unwrap_or_default).collect();
+        reply = session
+            .authenticate_keyboard_interactive_respond(answers)
+            .await?;
+    }
+    bail!(tr!("서버가 질문을 너무 많이 보냈습니다."))
 }

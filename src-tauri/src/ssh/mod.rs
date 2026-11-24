@@ -3,6 +3,7 @@
 mod connect;
 mod forward;
 mod host_key;
+mod interactive;
 pub mod known_hosts;
 mod shell_integration;
 
@@ -27,6 +28,7 @@ pub use forward::TunnelKind;
 use forward::Tunnels;
 pub use forward::{TunnelInfo, TunnelSpec};
 pub use host_key::HostKeyIssue;
+pub use interactive::{PendingPrompts, Prompter};
 use known_hosts::KnownHostsFiles;
 use shell_integration::{Action, Boot};
 
@@ -62,6 +64,8 @@ pub struct ConnectParams {
     pub tunnels: Vec<TunnelSpec>,
     pub cols: u32,
     pub rows: u32,
+    /// 서버가 인증 중에 묻는 질문(인증 코드 등)을 사용자에게 묻는다.
+    pub prompter: Option<Prompter>,
 }
 
 /// SFTP 요청을 응답 없이 한꺼번에 몇 개까지 보낼지. 왕복 시간이 길수록 이 값이 속도를 정한다.
@@ -132,6 +136,7 @@ struct Entry {
 pub struct SshManager {
     sessions: Arc<Mutex<HashMap<String, Arc<Entry>>>>,
     known_hosts: KnownHostsFiles,
+    prompts: PendingPrompts,
 }
 
 impl SshManager {
@@ -139,11 +144,17 @@ impl SshManager {
         Self {
             sessions: Arc::default(),
             known_hosts,
+            prompts: PendingPrompts::default(),
         }
     }
 
     pub fn known_hosts(&self) -> &KnownHostsFiles {
         &self.known_hosts
+    }
+
+    /// 접속 중에 서버가 묻는 질문과 그 답.
+    pub fn prompts(&self) -> &PendingPrompts {
+        &self.prompts
     }
 
     /// 접속·인증 후 PTY 셸을 열고 세션 ID를 반환한다.
@@ -158,7 +169,13 @@ impl SshManager {
             session,
             jumps,
             remote_forwards,
-        } = connect::connect(&params.target, &params.jumps, &self.known_hosts).await?;
+        } = connect::connect_with(
+            &params.target,
+            &params.jumps,
+            &self.known_hosts,
+            params.prompter.as_ref(),
+        )
+        .await?;
 
         // 로그인 셸이 bash·zsh면 첫 프롬프트에서 셸 연동 코드를 넣는다 (서버에는 아무것도 남기지 않는다).
         let integrate =
@@ -299,9 +316,10 @@ impl SshManager {
         target: &Target,
         jumps: &[Target],
         script: &str,
+        prompter: Option<&Prompter>,
     ) -> anyhow::Result<ScriptOutput> {
         let Connected { session, jumps, .. } =
-            connect::connect(target, jumps, &self.known_hosts).await?;
+            connect::connect_with(target, jumps, &self.known_hosts, prompter).await?;
         let result = run_on(&session, script).await;
         let _ = session
             .disconnect(Disconnect::ByApplication, "", "en")

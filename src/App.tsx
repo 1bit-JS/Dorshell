@@ -58,6 +58,7 @@ import { HostKeyDialog } from "./components/hostkeys/HostKeyDialog";
 import { KnownHostsManager } from "./components/hostkeys/KnownHostsManager";
 import { KeyManager } from "./components/keys/KeyManager";
 import { SecretPrompt } from "./components/sessions/SecretPrompt";
+import { AuthPromptDialog } from "./components/sessions/AuthPromptDialog";
 import { SshConfigImport } from "./components/sessions/SshConfigImport";
 import {
   type SecretChange,
@@ -638,6 +639,15 @@ function App() {
     const activePaneId =
       tab.activePaneId === paneId ? remaining[Math.min(order.indexOf(paneId), remaining.length - 1)] : tab.activePaneId;
     setTabs((ts) => ts.map((t) => (t.id === tab.id ? { ...t, layout, activePaneId } : t)));
+  }
+
+  /** 대화 상자가 닫히고 포커스가 갈 곳이 없으면 보고 있던 터미널로 돌려준다. */
+  function refocusTerminal() {
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const paneId = focusedFloat ?? activeTab?.activePaneId;
+      if (paneId) panesRef.current[paneId]?.session.focus();
+    });
   }
 
   function focusPane(tabId: string, paneId: string) {
@@ -2249,6 +2259,7 @@ function App() {
           onAnswer={hostKeyPrompts[0].answer}
         />
       )}
+      <AuthPromptDialog onPrompt={bringMainForward} onClosed={refocusTerminal} />
       <PasteConfirmDialog />
     </div>
   );

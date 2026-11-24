@@ -840,5 +840,15 @@
   "가져올 수 없는 포트 포워딩: {{line}}": "Port forwarding that can't be imported: {{line}}",
   "홈 폴더를 찾을 수 없습니다": "Can't find the home folder",
   "설정 파일 경로": "Config file path",
-  "<b>가져오기</b>: 세션 목록 위 <b>가져오기</b>로 <c>~/.ssh/config</c>의 호스트를 골라 세션으로 만듭니다. ProxyJump와 포트 포워딩도 함께 옮깁니다.": "<b>Import</b>: use <b>Import</b> above the session list to pick hosts from <c>~/.ssh/config</c> and turn them into sessions. ProxyJump and port forwards come along too."
+  "<b>가져오기</b>: 세션 목록 위 <b>가져오기</b>로 <c>~/.ssh/config</c>의 호스트를 골라 세션으로 만듭니다. ProxyJump와 포트 포워딩도 함께 옮깁니다.": "<b>Import</b>: use <b>Import</b> above the session list to pick hosts from <c>~/.ssh/config</c> and turn them into sessions. ProxyJump and port forwards come along too.",
+  "서버 인증": "Server authentication",
+  "{{label}} 서버가 추가 입력을 요구합니다.": "{{label}} is asking for more input.",
+  "응답": "Response",
+  "서버가 추가 인증을 요구하지만 앱이 지원하지 않는 방식입니다 ({{methods}}).": "The server requires additional authentication with a method the app doesn't support ({{methods}}).",
+  "서버가 입력한 값을 받아들이지 않았습니다. 비밀번호나 인증 코드를 확인하세요.": "The server didn't accept your input. Check your password or verification code.",
+  "서버가 인증을 거부했습니다.": "The server rejected authentication.",
+  "서버가 추가 입력을 요구합니다: {{prompt}}": "The server is asking for more input: {{prompt}}",
+  "인증을 취소했습니다.": "Authentication was cancelled.",
+  "서버가 질문을 너무 많이 보냈습니다.": "The server sent too many prompts.",
+  "서버가 인증 코드(OTP) 같은 추가 입력을 요구하면 창을 띄워 묻습니다. 비밀번호를 묻는 질문에는 세션에 넣은 비밀번호로 답합니다.": "If the server asks for more input, such as a verification code (OTP), a dialog asks you for it. Password prompts are answered with the session's password."
 }
