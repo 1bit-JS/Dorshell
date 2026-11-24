@@ -36,6 +36,8 @@ pub enum ConnectError {
         #[serde(rename = "hostKey")]
         host_key: Box<ssh::HostKeyIssue>,
     },
+    /// 서버까지 가지 못했다 (연결 거부, 시간 초과 등). 잠시 뒤 다시 시도할 수 있다.
+    Unreachable { unreachable: String },
     Message(String),
 }
 
@@ -44,6 +46,9 @@ impl From<anyhow::Error> for ConnectError {
         match e.downcast_ref::<ssh::HostKeyIssue>() {
             Some(issue) => Self::HostKey {
                 host_key: Box::new(issue.clone()),
+            },
+            None if e.downcast_ref::<ssh::Unreachable>().is_some() => Self::Unreachable {
+                unreachable: to_message(e),
             },
             None => Self::Message(to_message(e)),
         }
@@ -77,6 +82,8 @@ pub async fn ssh_connect(
     tunnels: Option<Vec<TunnelSpec>>,
     cols: u32,
     rows: u32,
+    // `false`면 서버가 묻는 질문(인증 코드 등)을 사용자에게 묻지 않고 접속을 그만둔다 (자동 재접속).
+    interactive: Option<bool>,
     on_data: Channel<InvokeResponseBody>,
     on_event: Channel<SessionEvent>,
 ) -> ConnectResult<String> {
@@ -86,7 +93,7 @@ pub async fn ssh_connect(
         tunnels: tunnels.unwrap_or_default(),
         cols,
         rows,
-        prompter: Some(prompter(&ssh, app)),
+        prompter: interactive.unwrap_or(true).then(|| prompter(&ssh, app)),
     };
     Ok(ssh.connect(params, on_data, on_event).await?)
 }

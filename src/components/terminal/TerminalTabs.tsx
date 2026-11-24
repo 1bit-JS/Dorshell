@@ -23,12 +23,14 @@ export function statusText(status: SessionStatus) {
     case "connected":
       return tr("연결됨");
     case "closed":
-      return status.error ? tr("오류") : tr("연결 종료");
+      if (status.retry) return tr("다시 연결 대기 중");
+      return status.error ? tr("오류") : status.lost ? tr("연결 끊김") : tr("연결 종료");
   }
 }
 
 /** 상태 점의 CSS 클래스. 오류로 끊긴 경우를 따로 구분한다. */
 export function statusClass(status: SessionStatus) {
+  if (status.state === "closed" && status.retry) return "connecting";
   return status.state === "closed" && status.error ? "error" : status.state;
 }
 

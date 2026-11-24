@@ -47,6 +47,23 @@ function hostKeyIssueOf(error: unknown): HostKeyIssue | null {
   return null;
 }
 
+/**
+ * 서버까지 가지 못한 접속 실패 (연결 거부, 시간 초과 등). 잠시 뒤 다시 시도하면 될 수 있다.
+ * 다른 오류처럼 `String(e)`로 문구를 얻는다.
+ */
+export class UnreachableError extends Error {
+  override toString() {
+    return this.message;
+  }
+}
+
+function unreachableOf(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "unreachable" in error) {
+    return String((error as { unreachable: unknown }).unreachable);
+  }
+  return null;
+}
+
 /** 사용자에게 호스트 키를 보여 주고 신뢰 여부를 받는다. App이 대화 상자를 띄우도록 등록한다. */
 type Confirmer = (issue: HostKeyIssue) => Promise<boolean>;
 let confirmer: Confirmer | null = null;
@@ -71,18 +88,22 @@ function confirm(issue: HostKeyIssue): Promise<boolean> {
 /**
  * 서버에 접속하는 명령을 실행한다. 처음 보는 호스트 키나 바뀐 키 때문에 멈추면 사용자에게 묻고,
  * 신뢰하면 기록한 뒤 다시 실행한다. 점프 서버와 대상 서버를 차례로 물을 수 있다.
- * 다른 오류는 그대로 던진다 (문자열).
+ * 다른 오류는 그대로 던진다 (문자열, 서버까지 가지 못했으면 `UnreachableError`).
+ * `ask`가 `false`면 묻지 않고 접속을 그만둔다 (자동 재접속).
  */
-export async function withHostKeyCheck<T>(run: () => Promise<T>): Promise<T> {
+export async function withHostKeyCheck<T>(run: () => Promise<T>, { ask = true }: { ask?: boolean } = {}): Promise<T> {
   // 점프 서버 + 대상 서버, 그리고 확인하는 사이 키가 또 바뀌는 경우까지 고려한 횟수.
   for (let attempt = 0; ; attempt++) {
     try {
       return await run();
     } catch (error) {
+      const unreachable = unreachableOf(error);
+      if (unreachable !== null) throw new UnreachableError(unreachable);
       const issue = hostKeyIssueOf(error);
       if (!issue) throw error;
       const label = hostLabel(issue.host, issue.port);
       if (attempt >= 4) throw tr("{{label}} 호스트 키를 확인할 수 없습니다.", { label });
+      if (!ask) throw tr("{{label}} 호스트 키를 확인해야 합니다.", { label });
       if (!(await confirm(issue))) {
         throw issue.kind === "changed"
           ? tr("{{label}}의 호스트 키가 기록과 달라 접속을 중단했습니다. 지문: {{fingerprint}}", { label, fingerprint: issue.fingerprint })

@@ -1,5 +1,5 @@
 /**
- * 모든 터미널 창이 같이 쓰는 보기 설정 (글꼴 크기, 로그 강조, 스크롤백). 바꾸면 열린 창에도 바로 적용된다.
+ * 모든 터미널 창이 같이 쓰는 보기 설정 (글꼴 크기, 로그 강조, 스크롤백, 자동 재접속). 바꾸면 열린 창에도 바로 적용된다.
  * 이 PC에서만 쓰는 편의 설정이라 localStorage에 둔다.
  */
 
@@ -9,6 +9,8 @@ export interface TerminalSettings {
   highlight: boolean;
   /** 위로 올려 볼 수 있는 줄 수. */
   scrollback: number;
+  /** 연결이 끊기면(셸을 끝낸 경우 말고) 잠시 뒤 다시 연결한다. */
+  autoReconnect: boolean;
 }
 
 export const FONT_MIN = 9;
@@ -17,7 +19,7 @@ export const FONT_DEFAULT = 14;
 export const SCROLLBACK_CHOICES = [1000, 10000, 50000, 100000];
 
 const KEY = "terminal.settings";
-const DEFAULTS: TerminalSettings = { fontSize: FONT_DEFAULT, highlight: true, scrollback: 10000 };
+const DEFAULTS: TerminalSettings = { fontSize: FONT_DEFAULT, highlight: true, scrollback: 10000, autoReconnect: true };
 
 function load(): TerminalSettings {
   try {

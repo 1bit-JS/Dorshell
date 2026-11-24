@@ -4,17 +4,38 @@ import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal } from "@xterm/xterm";
 
-import { withHostKeyCheck } from "./hostKeys";
+import { UnreachableError, withHostKeyCheck } from "./hostKeys";
 import { LogHighlighter } from "./logHighlight";
 import { confirmPaste, pasteMayRun, sanitizePaste } from "./pasteGuard";
 import { type TerminalSettings, onTerminalSettings, terminalSettings } from "./terminalSettings";
 import { type ConnectParams, sshConnect, sshDisconnect, sshRedirect, sshResize, sshWrite } from "./ssh";
 import { tr } from "./i18n";
 
+/** 자동 재접속이 진행 중인 상황. */
+export interface RetryState {
+  /** 몇 번째 시도인지 (1부터). */
+  attempt: number;
+  /** 다음 시도 시각 (`Date.now()` 기준). 지금 시도하는 중이면 `null`. */
+  at: number | null;
+  /** 지난 시도가 실패한 이유. */
+  lastError: string | null;
+}
+
 export type SessionStatus =
   | { state: "connecting" }
   | { state: "connected" }
-  | { state: "closed"; exitStatus: number | null; error: string | null };
+  | {
+      state: "closed";
+      exitStatus: number | null;
+      error: string | null;
+      /** 셸이 끝나지 않았는데 연결이 끊겼다 (네트워크 단절, 서버 응답 없음). */
+      lost?: boolean;
+      /** 자동으로 다시 연결하는 중이면 그 진행 상황. */
+      retry?: RetryState;
+    };
+
+/** 접속 결과. `retryable`: 서버까지 가지 못해 실패했다 (잠시 뒤 다시 시도할 만하다). */
+export type ConnectOutcome = { ok: true } | { ok: false; error: string; retryable: boolean };
 
 /**
  * xterm.js 터미널 하나와 SSH 세션 하나를 묶는다.
@@ -34,6 +55,8 @@ export class TerminalSession {
   onCwd: ((cwd: string) => void) | null = null;
   /** 셸 연동이 알려 온, 방금 끝난 명령과 종료 코드. */
   onCommand: ((command: string, exitCode: number) => void) | null = null;
+  /** 셸이 끝나지 않았는데 연결이 끊겼다 (자동 재접속을 시작한다). */
+  onLost: (() => void) | null = null;
   /**
    * 접속하는 동안의 출력을 이 터미널 대신 받는다. 앱 밖으로 띄운 창에서 다시 연결할 때
    * 그 창이 출력을 넘겨받기 전까지(접속 안내, 서버 인사말, 첫 프롬프트) 그 창으로 보낸다.
@@ -44,11 +67,13 @@ export class TerminalSession {
   private readonly serializer = new SerializeAddon();
   private readonly highlighter: LogHighlighter;
   private readonly stopSettings: () => void;
+  /** 마지막으로 알린 상태. */
+  private current: SessionStatus = { state: "connecting" };
 
   constructor(
     /** 다시 연결하기 전에 바꿀 수 있다 (저장된 비밀번호를 다시 꺼낸 경우 등). */
     public params: ConnectParams,
-    private readonly onStatus: (status: SessionStatus) => void,
+    private readonly notify: (status: SessionStatus) => void,
   ) {
     const settings = terminalSettings();
     this.term = new Terminal({
@@ -208,11 +233,31 @@ export class TerminalSession {
     this.highlighter.setEnabled(s.highlight);
   }
 
+  private onStatus(status: SessionStatus) {
+    this.current = status;
+    this.notify(status);
+  }
+
+  get status() {
+    return this.current;
+  }
+
+  /** 끊긴 창의 자동 재접속 진행 상황을 바꾼다. `error`를 주면 끊긴 이유도 바꾼다 (재접속을 그만둔 이유). */
+  setRetry(retry: RetryState | null, error?: string) {
+    const status = this.current;
+    if (status.state !== "closed") return;
+    const { retry: _old, ...rest } = status;
+    this.onStatus({ ...rest, ...(retry ? { retry } : {}), ...(error !== undefined ? { error } : {}) });
+  }
+
   /**
    * 접속한다. 이미 연결되어 있으면 그 연결을 끊고 지금 `params`로 다시 접속한다.
    * 이전 연결에서 늦게 도착한 출력·종료 알림은 무시한다.
+   *
+   * `auto`(자동 재접속)면 아무것도 묻지 않는다: 서버가 인증 코드를 묻거나 호스트 키를 확인해야 하면 실패로 끝난다.
+   * 실패해도 화면과 상태는 그대로 두고(끊긴 채) 결과만 돌려준다.
    */
-  async connect() {
+  async connect({ auto = false }: { auto?: boolean } = {}): Promise<ConnectOutcome> {
     const generation = ++this.generation;
     this.cwd = null;
     const current = () => !this.disposed && generation === this.generation;
@@ -227,34 +272,41 @@ export class TerminalSession {
       jumps.length > 0
         ? tr(" (점프 서버 {{servers}} 경유)", { servers: jumps.map((j) => `${j.username}@${j.host}:${j.port}`).join(" → ") })
         : "";
-    this.onStatus({ state: "connecting" });
-    this.output(tr("\u001b[90m{{username}}@{{host}}:{{port}}{{via}} 에 접속하는 중...\u001b[0m\r\n", { username: target.username, host: target.host, port: target.port, via }));
+    if (!auto) {
+      this.onStatus({ state: "connecting" });
+      this.output(tr("\u001b[90m{{username}}@{{host}}:{{port}}{{via}} 에 접속하는 중...\u001b[0m\r\n", { username: target.username, host: target.host, port: target.port, via }));
+    }
     try {
-      const id = await withHostKeyCheck(() =>
-        sshConnect(
-          { ...this.params, cols: this.term.cols, rows: this.term.rows },
-          (data) => {
-            if (current()) this.output(data);
-          },
-          (event) => {
-            if (current()) this.closed(event.exitStatus, event.error);
-          },
-        ),
+      const id = await withHostKeyCheck(
+        () =>
+          sshConnect(
+            { ...this.params, cols: this.term.cols, rows: this.term.rows, interactive: !auto },
+            (data) => {
+              if (current()) this.output(data);
+            },
+            (event) => {
+              if (current()) this.closed(event.exitStatus, event.error, event.lost);
+            },
+          ),
+        { ask: !auto },
       );
       // 접속하는 동안 창이 닫혔거나 다른 접속을 시작했다면 방금 연 연결을 바로 끊는다.
       if (!current()) {
         sshDisconnect(id).catch(() => {});
-        return;
+        return { ok: false, error: "", retryable: false };
       }
       this.id = id;
       this.onStatus({ state: "connected" });
       // 접속하는 동안 창 크기가 바뀌었을 수 있으니 한 번 맞춰 준다.
       sshResize(this.id, this.term.cols, this.term.rows).catch(() => {});
+      return { ok: true };
     } catch (e) {
-      if (!current()) return;
       const error = String(e);
-      this.output(`\x1b[31m${error}\x1b[0m\r\n`);
-      this.onStatus({ state: "closed", exitStatus: null, error });
+      if (current() && !auto) {
+        this.output(`\x1b[31m${error}\x1b[0m\r\n`);
+        this.onStatus({ state: "closed", exitStatus: null, error });
+      }
+      return { ok: false, error, retryable: e instanceof UnreachableError };
     }
   }
 
@@ -274,11 +326,17 @@ export class TerminalSession {
    * 연결이 끝났다. 화면에 알리고 상태를 바꾼다. 띄운 창은 연결 종료 알림을 메인 창을 거쳐 받으므로
    * 그때도 이것을 부른다.
    */
-  closed(exitStatus: number | null, error: string | null) {
+  closed(exitStatus: number | null, error: string | null, lost = false) {
     this.id = null;
     const reason = error ?? (exitStatus != null ? tr("종료 코드 {{exitStatus}}", { exitStatus }) : "");
-    this.term.writeln(tr("\r\n\u001b[90m[연결 종료{{value}}]\u001b[0m", { value: reason ? `: ${reason}` : "" }));
-    this.onStatus({ state: "closed", exitStatus, error });
+    const value = reason ? `: ${reason}` : "";
+    this.term.writeln(
+      lost
+        ? tr("\r\n\u001b[90m[연결이 끊겼습니다{{value}}]\u001b[0m", { value })
+        : tr("\r\n\u001b[90m[연결 종료{{value}}]\u001b[0m", { value }),
+    );
+    this.onStatus({ state: "closed", exitStatus, error, lost });
+    if (lost) this.onLost?.();
   }
 
   /**

@@ -23,7 +23,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::mpsc;
 
 use connect::Connected;
-pub use connect::{MAX_JUMPS, Target, key_needs_passphrase};
+pub use connect::{MAX_JUMPS, Target, Unreachable, key_needs_passphrase};
 pub use forward::TunnelKind;
 use forward::Tunnels;
 pub use forward::{TunnelInfo, TunnelSpec};
@@ -49,10 +49,13 @@ enum Command {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SessionEvent {
     /// 세션 종료. `exit_status`는 원격 셸이 알려준 경우에만 있다.
+    /// `lost`는 서버가 셸을 끝내지 않았는데 연결이 끊긴 경우 (네트워크 단절, 응답 없음).
+    /// 셸이 끝났거나(exit) 앱이 끊었으면 `false`.
     #[serde(rename_all = "camelCase")]
     Closed {
         exit_status: Option<u32>,
         error: Option<String>,
+        lost: bool,
     },
 }
 
@@ -219,6 +222,7 @@ impl SshManager {
         tokio::spawn(async move {
             let mut exit_status = None;
             let mut error = None;
+            let mut lost = false;
             let mut boot = if integrate {
                 Boot::new(std::time::Instant::now(), session_id.clone())
             } else {
@@ -244,7 +248,12 @@ impl SshManager {
                             }
                         }
                         Some(ChannelMsg::ExitStatus { exit_status: code }) => exit_status = Some(code),
-                        Some(ChannelMsg::Eof | ChannelMsg::Close) | None => break,
+                        Some(ChannelMsg::Eof | ChannelMsg::Close) => break,
+                        // 서버가 채널을 닫지 않았는데 연결이 사라졌다 (keep-alive 응답 없음, TCP 끊김).
+                        None => {
+                            lost = exit_status.is_none();
+                            break;
+                        }
                         Some(_) => {}
                     },
                     () = timer => match boot.on_timer(std::time::Instant::now()) {
@@ -276,6 +285,7 @@ impl SshManager {
                         };
                         if let Err(e) = result {
                             error = Some(e.to_string());
+                            lost = true;
                             break;
                         }
                     }
@@ -293,6 +303,7 @@ impl SshManager {
                     && let Err(e) = channel.data(&bytes[..]).await
                 {
                     error = Some(e.to_string());
+                    lost = true;
                     break;
                 }
             }
@@ -303,7 +314,7 @@ impl SshManager {
                 .disconnect(Disconnect::ByApplication, "", "en")
                 .await;
             connect::disconnect_jumps(jumps).await;
-            let _ = on_event.send(SessionEvent::Closed { exit_status, error });
+            let _ = on_event.send(SessionEvent::Closed { exit_status, error, lost });
         });
 
         Ok(id)

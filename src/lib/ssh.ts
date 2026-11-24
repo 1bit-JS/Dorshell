@@ -22,11 +22,15 @@ export interface ConnectParams {
   tunnels: TunnelSpec[];
 }
 
-/** Rust `SessionEvent`와 같은 모양. */
-export type SessionEvent = { type: "closed"; exitStatus: number | null; error: string | null };
+/**
+ * Rust `SessionEvent`와 같은 모양. `lost`는 셸이 끝나지 않았는데 연결이 끊긴 경우
+ * (네트워크 단절, 서버 응답 없음). 셸을 끝냈거나 앱이 끊었으면 `false`.
+ */
+export type SessionEvent = { type: "closed"; exitStatus: number | null; error: string | null; lost: boolean };
 
+/** `interactive`가 `false`면 서버가 묻는 질문(인증 코드 등)을 띄우지 않고 접속을 그만둔다 (자동 재접속). */
 export function sshConnect(
-  params: ConnectParams & { cols: number; rows: number },
+  params: ConnectParams & { cols: number; rows: number; interactive?: boolean },
   onData: (data: Uint8Array) => void,
   onEvent: (event: SessionEvent) => void,
 ): Promise<string> {
