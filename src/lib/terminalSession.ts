@@ -9,6 +9,7 @@ import { UnreachableError, withHostKeyCheck } from "./hostKeys";
 import { LogHighlighter } from "./logHighlight";
 import { confirmPaste, pasteMayRun, sanitizePaste } from "./pasteGuard";
 import { type TerminalSettings, onTerminalSettings, terminalSettings } from "./terminalSettings";
+import { fontFamilyCss, themeById } from "./terminalThemes";
 import { type ConnectParams, sshConnect, sshDisconnect, sshRedirect, sshResize, sshWrite } from "./ssh";
 import { tr } from "./i18n";
 
@@ -67,6 +68,8 @@ export class TerminalSession {
   /** 창 밖으로 띄울 때 화면·스크롤 기록을 옮긴다. */
   private readonly serializer = new SerializeAddon();
   private readonly highlighter: LogHighlighter;
+  /** 지금 쓰는 테마 id (바뀌었을 때만 색을 다시 넣는다). */
+  private themeId: string;
   /** WebGL 렌더러. 끄거나, 붙이지 못했거나, GPU 컨텍스트를 잃으면 `null` (기본 DOM 렌더러로 그린다). */
   private webgl: WebglAddon | null = null;
   private readonly stopSettings: () => void;
@@ -79,19 +82,21 @@ export class TerminalSession {
     private readonly notify: (status: SessionStatus) => void,
   ) {
     const settings = terminalSettings();
+    const theme = themeById(settings.theme);
+    this.themeId = settings.theme;
     this.term = new Terminal({
       cursorBlink: true,
-      fontFamily: '"Cascadia Mono", Consolas, "D2Coding", monospace',
+      fontFamily: fontFamilyCss(settings.fontFamily),
       fontSize: settings.fontSize,
       scrollback: settings.scrollback,
-      theme: { background: "#1e1f22" },
+      theme: theme.colors,
       // 로그 강조와 검색 결과 표시는 장식(decoration) API를 쓴다.
       allowProposedApi: true,
     });
     this.term.loadAddon(this.fitAddon);
     this.term.loadAddon(this.search);
     this.term.loadAddon(this.serializer);
-    this.highlighter = new LogHighlighter(this.term);
+    this.highlighter = new LogHighlighter(this.term, theme.highlight);
     this.highlighter.setEnabled(settings.highlight);
     this.stopSettings = onTerminalSettings((s) => this.applySettings(s));
     // 셸 연동: 명령이 끝날 때마다 `ESC ] 1337 ; SshProjectCommand=<연결 ID>;<종료 코드>;<명령 base64> ESC \`
@@ -261,7 +266,16 @@ export class TerminalSession {
   }
 
   private applySettings(s: TerminalSettings) {
-    if (this.term.options.fontSize !== s.fontSize) {
+    if (this.themeId !== s.theme) {
+      this.themeId = s.theme;
+      const theme = themeById(s.theme);
+      // 렌더러(WebGL 포함)가 글자를 새 색으로 다시 그린다.
+      this.term.options.theme = theme.colors;
+      this.highlighter.setColors(theme.highlight);
+    }
+    const fontFamily = fontFamilyCss(s.fontFamily);
+    if (this.term.options.fontFamily !== fontFamily || this.term.options.fontSize !== s.fontSize) {
+      this.term.options.fontFamily = fontFamily;
       this.term.options.fontSize = s.fontSize;
       this.fit();
     }

@@ -1,9 +1,13 @@
 /**
- * 모든 터미널 창이 같이 쓰는 보기 설정 (글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, GPU 렌더링). 바꾸면 열린 창에도 바로 적용된다.
+ * 모든 터미널 창이 같이 쓰는 보기 설정 (테마, 글꼴, 글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, GPU 렌더링). 바꾸면 열린 창에도 바로 적용된다.
  * 이 PC에서만 쓰는 편의 설정이라 localStorage에 둔다.
  */
 
 export interface TerminalSettings {
+  /** 색 테마 (`terminalThemes.ts`의 id). 모르는 값이면 기본 테마. */
+  theme: string;
+  /** 글꼴 이름. 비어 있으면 기본 글꼴 (Cascadia Mono → Consolas → D2Coding). */
+  fontFamily: string;
   fontSize: number;
   /** 로그 수준·시각·HTTP 상태 등을 색으로 강조한다. */
   highlight: boolean;
@@ -15,6 +19,8 @@ export interface TerminalSettings {
   gpu: boolean;
 }
 
+import { DEFAULT_THEME } from "./terminalThemes";
+
 export const FONT_MIN = 9;
 export const FONT_MAX = 32;
 export const FONT_DEFAULT = 14;
@@ -22,6 +28,8 @@ export const SCROLLBACK_CHOICES = [1000, 10000, 50000, 100000];
 
 const KEY = "terminal.settings";
 const DEFAULTS: TerminalSettings = {
+  theme: DEFAULT_THEME,
+  fontFamily: "",
   fontSize: FONT_DEFAULT,
   highlight: true,
   scrollback: 10000,

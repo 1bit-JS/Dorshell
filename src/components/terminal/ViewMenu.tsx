@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -11,13 +11,15 @@ import {
   terminalSettings,
   updateTerminalSettings,
 } from "../../lib/terminalSettings";
+import { FONT_CANDIDATES, THEMES, fontFamilyCss, fontInstalled, themeById } from "../../lib/terminalThemes";
+import { Combobox } from "../common/Combobox";
 import { tr } from "../../lib/i18n";
 
 interface Props {
   onSearch: () => void;
 }
 
-/** 탭 줄의 "보기" 메뉴: 글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, 찾기. */
+/** 탭 줄의 "보기" 메뉴: 테마, 글꼴, 글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, GPU 렌더링, 찾기. */
 export function ViewMenu({ onSearch }: Props) {
   /** 열려 있으면 패널 위치 (탭 줄은 가로 스크롤 영역이라 그 밖에 띄운다). */
   const [open, setOpen] = useState<{ top: number; right: number } | null>(null);
@@ -43,6 +45,10 @@ export function ViewMenu({ onSearch }: Props) {
   }, [open]);
 
   const size = settings.fontSize;
+  const theme = themeById(settings.theme);
+  // 이 PC에 있는 글꼴만 고를 수 있게 보여 준다 (메뉴를 열 때 한 번 확인한다).
+  const isOpen = open !== null;
+  const fonts = useMemo(() => (isOpen ? FONT_CANDIDATES.filter(fontInstalled) : []), [isOpen]);
 
   return (
     <div className="view-menu" ref={ref}>
@@ -53,7 +59,7 @@ export function ViewMenu({ onSearch }: Props) {
           const r = e.currentTarget.getBoundingClientRect();
           setOpen(open ? null : { top: r.bottom + 4, right: window.innerWidth - r.right });
         }}
-        title={tr("보기: 글꼴 크기, 로그 강조, 자동 재접속, 찾기")}
+        title={tr("보기: 테마, 글꼴, 로그 강조, 자동 재접속, 찾기")}
         aria-expanded={!!open}
       >
         <span className="view-menu-icon">Aa</span>
@@ -61,6 +67,51 @@ export function ViewMenu({ onSearch }: Props) {
       {open &&
         createPortal(
           <div className="view-menu-panel" role="dialog" aria-label={tr("보기 설정")} style={open} ref={panelRef}>
+            <span className="view-label">{tr("테마")}</span>
+            <div className="view-themes" role="radiogroup" aria-label={tr("테마")}>
+              {THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={t.id === theme.id}
+                  className={`view-theme ${t.id === theme.id ? "on" : ""}`}
+                  onClick={() => updateTerminalSettings({ theme: t.id })}
+                  title={t.label()}
+                >
+                  <span
+                    className="view-theme-preview"
+                    style={{ background: t.colors.background, color: t.colors.foreground, fontFamily: fontFamilyCss(settings.fontFamily) }}
+                  >
+                    <span>$ ls</span>
+                    <span>
+                      <span style={{ color: t.highlight.red }}>ERR</span> <span style={{ color: t.highlight.yellow }}>WARN</span>
+                    </span>
+                    <span className="view-theme-swatches">
+                      {[t.colors.red, t.colors.green, t.colors.yellow, t.colors.blue, t.colors.magenta, t.colors.cyan].map((c, i) => (
+                        <i key={i} style={{ background: c }} />
+                      ))}
+                    </span>
+                  </span>
+                  <span className="view-theme-name">{t.label()}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="view-row">
+              <span>{tr("글꼴")}</span>
+              <span className="view-font">
+                <Combobox
+                  value={settings.fontFamily}
+                  onChange={(fontFamily) => updateTerminalSettings({ fontFamily })}
+                  options={fonts}
+                  placeholder={tr("기본")}
+                  emptyLabel={tr("기본 (Cascadia Mono · Consolas · D2Coding)")}
+                />
+              </span>
+            </div>
+            <p className="hint view-hint">{tr("이 PC에 있는 고정폭 글꼴을 고르거나 이름을 직접 넣습니다. 그 글꼴에 없는 한글은 기본 글꼴로 그립니다.")}</p>
+
             <div className="view-row">
               <span>{tr("글꼴 크기")}</span>
               <span className="view-stepper">
@@ -103,9 +154,11 @@ export function ViewMenu({ onSearch }: Props) {
               {tr("로그 강조")}
             </label>
             <p className="hint view-hint">
-              <span className="hl-red">ERROR</span> <span className="hl-yellow">WARN</span> <span className="hl-green">INFO</span>{" "}
-              <span className="hl-gray">DEBUG</span>, <span className="hl-blue">{tr("시각")}</span>, HTTP <span className="hl-red">5xx</span>/
-              <span className="hl-yellow">4xx</span>, <span className="hl-purple">IP</span>{tr("를 색으로 칠합니다. 이미 색이 있는 출력과 vim 같은 전체 화면 프로그램은 그대로 둡니다.")}
+              <span className="view-hl-sample" style={{ background: theme.colors.background }}>
+                <span style={{ color: theme.highlight.red }}>ERROR</span> <span style={{ color: theme.highlight.yellow }}>WARN</span>{" "}
+                <span style={{ color: theme.highlight.green }}>INFO</span> <span style={{ color: theme.highlight.gray }}>DEBUG</span>
+              </span>{" "}
+              <span>{tr("로그 수준, 시각, HTTP 5xx·4xx, IP를 색으로 칠합니다. 이미 색이 있는 출력과 vim 같은 전체 화면 프로그램은 그대로 둡니다.")}</span>
             </p>
 
             <div className="view-row">

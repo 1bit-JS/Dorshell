@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { TerminalSession } from "../../lib/terminalSession";
+import { onTerminalSettings, terminalSettings } from "../../lib/terminalSettings";
+import { themeById } from "../../lib/terminalThemes";
 import { ContextMenu } from "../common/ContextMenu";
 import "@xterm/xterm/css/xterm.css";
 import { tr } from "../../lib/i18n";
@@ -15,6 +17,9 @@ interface Props {
 export function TerminalView({ session, focused }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; selection: boolean } | null>(null);
+  // 터미널 둘레 여백도 테마 배경색으로 칠한다.
+  const [background, setBackground] = useState(() => themeById(terminalSettings().theme).colors.background);
+  useEffect(() => onTerminalSettings((s) => setBackground(themeById(s.theme).colors.background)), []);
 
   useEffect(() => {
     const container = containerRef.current!;
@@ -34,6 +39,7 @@ export function TerminalView({ session, focused }: Props) {
   return (
     <div
       className="terminal-view"
+      style={{ background }}
       // 끌어서 고른 글자를 우클릭으로 복사하거나, 클립보드 글자를 붙여 넣는다.
       onContextMenu={(e) => {
         e.preventDefault();

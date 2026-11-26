@@ -1,5 +1,7 @@
 import type { IDecoration, IDisposable, IMarker, Terminal } from "@xterm/xterm";
 
+import type { HighlightColors } from "./terminalThemes";
+
 /**
  * 로그 강조: 화면에 그려진 줄에서 로그 수준(ERROR·WARN…), 시각, HTTP 4xx/5xx 같은 부분에 글자색을 덧입힌다.
  *
@@ -8,18 +10,20 @@ import type { IDecoration, IDisposable, IMarker, Terminal } from "@xterm/xterm";
  * 화면이 다시 그려질 때 그 줄을 다시 보고 칠하므로, less처럼 같은 줄을 덮어쓰는 프로그램에서도 맞는다.
  */
 
+/** 칠할 색. 실제 색은 테마가 정한다 (밝은 배경에서도 잘 보이게). */
+type Color = keyof HighlightColors;
+
 interface Rule {
   pattern: RegExp;
-  color: string;
+  color: Color;
 }
 
-// 색은 터미널 배경(#1e1f22)에서 잘 보이는 것으로 고른다. `#RRGGBB`만 된다.
-const RED = "#f0706a";
-const YELLOW = "#e5c07b";
-const GREEN = "#7ec699";
-const BLUE = "#61afef";
-const GRAY = "#7f848e";
-const PURPLE = "#c678dd";
+const RED: Color = "red";
+const YELLOW: Color = "yellow";
+const GREEN: Color = "green";
+const BLUE: Color = "blue";
+const GRAY: Color = "gray";
+const PURPLE: Color = "purple";
 
 const RULES: Rule[] = [
   // 로그 수준
@@ -45,8 +49,8 @@ const RULES: Rule[] = [
 ];
 
 /** 한 줄에서 칠할 구간 (글자 위치 기준). 앞의 규칙이 먼저 차지한 구간은 겹치지 않게 건너뛴다. */
-export function findHighlights(text: string): { start: number; end: number; color: string }[] {
-  const found: { start: number; end: number; color: string }[] = [];
+export function findHighlights(text: string): { start: number; end: number; color: Color }[] {
+  const found: { start: number; end: number; color: Color }[] = [];
   for (const { pattern, color } of RULES) {
     pattern.lastIndex = 0;
     for (const m of text.matchAll(pattern)) {
@@ -74,7 +78,18 @@ export class LogHighlighter {
   private pending: { start: number; end: number } | null = null;
   private scheduled = false;
 
-  constructor(private readonly term: Terminal) {}
+  constructor(
+    private readonly term: Terminal,
+    private colors: HighlightColors,
+  ) {}
+
+  /** 테마가 바뀌면 칠해 둔 줄을 지우고 새 색으로 다시 칠한다. */
+  setColors(colors: HighlightColors) {
+    this.colors = colors;
+    if (!this.enabled) return;
+    this.clear();
+    this.queue(0, this.term.rows - 1);
+  }
 
   setEnabled(enabled: boolean) {
     if (enabled === this.enabled) return;
@@ -168,7 +183,7 @@ export class LogHighlighter {
       if (!marker) continue;
       const decorations = highlights
         .map((h) =>
-          this.term.registerDecoration({ marker, x: h.x, width: h.end - h.x, foregroundColor: h.color }),
+          this.term.registerDecoration({ marker, x: h.x, width: h.end - h.x, foregroundColor: this.colors[h.color] }),
         )
         .filter((d): d is IDecoration => !!d);
       const entry: LineDecorations = { marker, text, decorations };
