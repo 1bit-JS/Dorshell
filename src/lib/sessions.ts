@@ -34,6 +34,8 @@ export interface SavedSession {
   agentPath: string | null;
   /** 셸에서 이 PC의 에이전트를 쓰게 한다 (`ssh -A`). */
   forwardAgent: boolean;
+  /** 즐겨찾기 (목록 맨 위에 모아 보여 준다). 저장할 때는 무시된다. `setSessionFavorite`로 바꾼다. */
+  favorite: boolean;
 }
 
 export const listSessions = () => invoke<SavedSession[]>("sessions_list");
@@ -42,7 +44,17 @@ export const saveSession = (session: SavedSession) => invoke<SavedSession>("sess
 
 export const deleteSession = (id: string) => invoke<void>("session_delete", { id });
 
+/** 접속에 성공한 시각을 기록한다 (최근 접속). */
 export const touchSession = (id: string) => invoke<void>("session_touch", { id });
+
+export const setSessionFavorite = (id: string, favorite: boolean) => invoke<void>("session_set_favorite", { id, favorite });
+
+/** 최근에 접속한 세션 (최근 것부터). */
+export const recentSessions = (sessions: SavedSession[], limit: number) =>
+  sessions
+    .filter((s) => s.lastConnectedAt != null)
+    .sort((a, b) => (b.lastConnectedAt ?? 0) - (a.lastConnectedAt ?? 0))
+    .slice(0, limit);
 
 export const keyNeedsPassphrase = (keyPath: string) => invoke<boolean>("key_needs_passphrase", { keyPath });
 

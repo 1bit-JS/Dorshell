@@ -7,6 +7,7 @@ import { Combobox } from "../common/Combobox";
 import { type CredentialFormResult, CredentialEditor } from "../credentials/CredentialEditor";
 import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
+import { type QuickEntry, forgetQuick, quickHistory, quickLabel } from "../../lib/quickHistory";
 import { revealSessionSecret } from "../../lib/vault";
 import { RevealSecretDialog } from "../vault/RevealSecretDialog";
 import { AgentKeyField, AgentSourceField } from "./AgentFields";
@@ -32,6 +33,7 @@ export const emptySession: SavedSession = {
   agentKey: null,
   agentPath: null,
   forwardAgent: false,
+  favorite: false,
 };
 
 /** 저장할 때 비밀번호·패스프레이즈를 어떻게 할지. */
@@ -100,6 +102,13 @@ export function SessionEditor({
   const [secret, setSecret] = useState(initialSecret ?? "");
   // 빠른 접속에서 세션으로도 저장할지. 새 세션·편집은 항상 저장한다.
   const [saveAsSession, setSaveAsSession] = useState(!quick);
+  // 빠른 접속 기록 (열린 창의 연결 정보를 고칠 때는 보이지 않는다).
+  const [history, setHistory] = useState<QuickEntry[]>(() => (quick && !reconnect ? quickHistory() : []));
+
+  function fillFromHistory(entry: QuickEntry) {
+    set({ host: entry.host, username: entry.username, credentialId: null });
+    setPort(String(entry.port));
+  }
   /** 저장된 비밀번호 보기 (마스터 비밀번호를 다시 확인한다). */
   const [revealing, setRevealing] = useState(false);
   /** 이 창에서 새 계정 만들기. */
@@ -213,6 +222,31 @@ export function SessionEditor({
               />
             </Field>
           </>
+        )}
+        {history.length > 0 && (
+          <Field label={tr("최근 빠른 접속")}>
+            <div className="quick-history">
+              {history.map((entry) => (
+                <span key={quickLabel(entry)} className="quick-history-item">
+                  <button type="button" className="quick-history-use" onClick={() => fillFromHistory(entry)} title={tr("이 서버로 채우기")}>
+                    {quickLabel(entry)}
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-history-forget"
+                    onClick={() => {
+                      forgetQuick(entry);
+                      setHistory(quickHistory());
+                    }}
+                    title={tr("기록에서 지우기")}
+                    aria-label={tr("기록에서 지우기")}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          </Field>
         )}
         <div className="field-row">
           <Field label={tr("호스트")} className="grow">

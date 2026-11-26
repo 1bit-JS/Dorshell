@@ -289,6 +289,49 @@ button.danger {
   color: var(--warn);
 }
 
+.session-group-header .star-icon {
+  flex-shrink: 0;
+  color: var(--warn);
+}
+
+.session-group-header .clock-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+/* 세션 오른쪽 위 별: 즐겨찾기면 늘 보이고, 아니면 올려 둘 때만 보인다. */
+.favorite-toggle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: none;
+  margin: 0;
+  padding: 2px;
+  line-height: 0;
+  color: var(--muted);
+  background: transparent;
+  border-radius: 3px;
+}
+
+.favorite-toggle:hover {
+  color: var(--warn);
+  background: var(--panel);
+}
+
+.favorite-toggle.on {
+  display: block;
+  color: var(--warn);
+}
+
+.session-item:hover .favorite-toggle,
+.session-item:focus-within .favorite-toggle {
+  display: block;
+}
+
+.session-item .session-item-text {
+  padding-right: 18px;
+}
+
 .session-group-name {
   flex: 1;
   min-width: 0;
@@ -3736,4 +3779,41 @@ kbd {
 .auth-prompt-instructions {
   white-space: pre-wrap;
   font-size: 13px;
+}
+
+/* 빠른 접속 창: 최근에 접속한 서버를 눌러 채운다. */
+.quick-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-history-item {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.quick-history-item button {
+  margin: 0;
+  color: var(--text);
+  background: transparent;
+  border-radius: 0;
+  font-size: 12px;
+}
+
+.quick-history-use {
+  padding: 2px 4px 2px 9px;
+}
+
+.quick-history-item .quick-history-forget {
+  padding: 2px 8px 2px 4px;
+  color: var(--muted);
+}
+
+.quick-history-item button:hover {
+  background: var(--border);
 }

@@ -312,3 +312,28 @@ export function PinIcon({ size = 13 }: { size?: number }) {
     </svg>
   );
 }
+
+/** 별: 즐겨찾기. `filled`면 채운 별. */
+export function StarIcon({ size = 13, filled = false }: { size?: number; filled?: boolean }) {
+  return (
+    <svg className="star-icon" viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M8 1.9l1.85 3.85 4.2.55-3.07 2.9.77 4.17L8 11.35l-3.75 2.02.77-4.17-3.07-2.9 4.2-.55z"
+        fill={filled ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** 시계: 최근 접속. */
+export function ClockIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg className="clock-icon" viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

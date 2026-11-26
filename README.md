@@ -17,7 +17,7 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 ## Features
 
 **Sessions and connections**
-- Saved sessions with groups and search, plus quick connect
+- Saved sessions with groups and search, favorites and recent connections, plus quick connect (with recent history)
 - Password and public key authentication (OpenSSH, PEM and PuTTY `.ppk` keys), plus keyboard-interactive prompts such as verification codes (OTP)
 - SSH agent login with keys kept in Bitwarden, 1Password, KeePassXC, Windows OpenSSH Agent or Pageant, and optional agent forwarding (`ssh -A`)
 - Jump hosts (ProxyJump), chained up to 8 hops: a jump host can have its own jump host
