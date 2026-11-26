@@ -9,6 +9,7 @@ use russh::client;
 use russh::keys::{HashAlg, PublicKeyOrCertificate};
 use serde::Serialize;
 
+use super::agent::{self, AgentSource};
 use super::forward::RemoteForwards;
 use super::known_hosts::{self, KnownHostsFiles, Lookup, Source};
 
@@ -61,6 +62,8 @@ pub struct HostKeyVerifier {
     pub files: KnownHostsFiles,
     /// 이 연결로 연 원격 포워딩. 서버가 넘겨준 연결을 목적지로 잇는다.
     pub forwards: RemoteForwards,
+    /// 에이전트 포워딩을 켰으면 서버의 요청을 넘길 에이전트. 꺼져 있으면 서버가 열려는 채널을 거절한다.
+    pub agent_forward: Option<AgentSource>,
 }
 
 impl client::Handler for HostKeyVerifier {
@@ -112,6 +115,36 @@ impl client::Handler for HostKeyVerifier {
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         self.forwards.accept(channel, connected_port, reply);
+        Ok(())
+    }
+
+    /// 서버(에서 실행한 ssh 등)가 이 PC의 에이전트를 쓰려고 한다. 포워딩을 켠 연결만 받는다.
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let Some(source) = self.agent_forward.clone() else {
+            reply
+                .reject(russh::ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        };
+        tokio::spawn(async move {
+            match agent::open_stream(&source).await {
+                Ok(mut stream) => {
+                    reply.accept().await;
+                    let mut channel = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut channel, &mut stream).await;
+                }
+                Err(_) => {
+                    reply
+                        .reject(russh::ChannelOpenFailure::ConnectFailed)
+                        .await
+                }
+            }
+        });
         Ok(())
     }
 }

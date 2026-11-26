@@ -5,13 +5,19 @@ import type { TunnelSpec } from "./tunnels";
 /** Rust `connect::Auth`와 같은 모양. */
 export type Auth =
   | { type: "password"; password: string }
-  | { type: "key"; keyPath: string; passphrase: string | null };
+  | { type: "key"; keyPath: string; passphrase: string | null }
+  /** SSH 에이전트의 키. `key`(`SHA256:` 지문)가 있으면 그 키만 쓴다. */
+  | { type: "agent"; key: string | null };
 
 export interface Target {
   host: string;
   port: number;
   username: string;
   auth: Auth;
+  /** 쓸 SSH 에이전트 (`pageant` 또는 파이프 경로). 비우면 자동으로 찾는다. */
+  agent?: string | null;
+  /** 셸에서 이 PC의 에이전트를 쓰게 한다 (`ssh -A`). */
+  forwardAgent?: boolean;
 }
 
 export interface ConnectParams {

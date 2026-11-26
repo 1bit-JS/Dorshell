@@ -132,6 +132,7 @@ impl Store {
             AuthType::Key if c.key_path.is_none() => bail!(tr!("개인키 파일을 선택하세요")),
             AuthType::Password => c.key_path = None,
             AuthType::Key => {}
+            AuthType::Agent => bail!(tr!("계정에는 비밀번호나 키 파일만 쓸 수 있습니다. SSH 에이전트는 세션에서 고르세요.")),
         }
         if c.id.is_empty() {
             c.id = uuid::Uuid::new_v4().to_string();
@@ -207,6 +208,17 @@ impl Store {
         let id = uuid::Uuid::new_v4().to_string();
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
+        let agent: bool = tx
+            .query_row(
+                "SELECT auth_type = 'agent' FROM sessions WHERE id = ?1",
+                [session_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if agent {
+            bail!(tr!("SSH 에이전트로 접속하는 세션은 계정으로 만들 수 없습니다. 저장할 비밀번호가 없습니다."));
+        }
         let n = tx.execute(
             "INSERT INTO credentials (id, name, username, auth_type, key_path, created_at)
              SELECT ?1, CASE WHEN trim(?2) = '' THEN username ELSE trim(?2) END, username, auth_type, key_path, ?3
@@ -249,6 +261,9 @@ mod tests {
                 has_secret: false,
                 credential_id: None,
                 tunnels: Vec::new(),
+                agent_key: None,
+                agent_path: None,
+                forward_agent: false,
             })
             .unwrap()
     }

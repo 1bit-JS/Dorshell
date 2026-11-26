@@ -9,6 +9,20 @@ use serde::Serialize;
 use super::{Config, HostSettings, local_username, parse_jump};
 use crate::storage::{AuthType, SavedSession, Store};
 
+/// `IdentityFile`이 공개키(`.pub`)를 가리키거나 개인키 없이 공개키만 있으면, 에이전트에서 고를 그 키의 지문.
+fn agent_key_of(path: &str) -> Option<String> {
+    let public = if path.to_ascii_lowercase().ends_with(".pub") {
+        path.to_string()
+    } else if !Path::new(path).is_file() {
+        format!("{path}.pub")
+    } else {
+        return None;
+    };
+    let text = std::fs::read_to_string(public).ok()?;
+    let key = russh::keys::PublicKey::from_openssh(text.trim()).ok()?;
+    Some(key.fingerprint(russh::keys::HashAlg::Sha256).to_string())
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportReport {
@@ -175,8 +189,22 @@ impl Importer<'_> {
         jump_id: Option<String>,
     ) -> anyhow::Result<String> {
         let username = user.or(settings.user.clone()).unwrap_or_else(local_username);
+        let agent_key = settings
+            .identity_file
+            .as_deref()
+            .filter(|_| !settings.agent_disabled)
+            .and_then(agent_key_of);
         let (auth_type, key_path) = match &settings.identity_file {
-            Some(path) if Path::new(path).is_file() => (AuthType::Key, Some(path.clone())),
+            // 공개키만 있으면 개인키는 에이전트에 있다 (Bitwarden·1Password가 권하는 설정).
+            Some(_) if agent_key.is_some() => (AuthType::Agent, None),
+            // 에이전트를 쓰지 않는데 공개키를 가리키면, 옆에 있는 개인키를 쓴다.
+            Some(path) if path.to_ascii_lowercase().ends_with(".pub") && Path::new(&path[..path.len() - 4]).is_file() => {
+                (AuthType::Key, Some(path[..path.len() - 4].to_string()))
+            }
+            Some(path) if Path::new(path).is_file() && !path.to_ascii_lowercase().ends_with(".pub") => {
+                (AuthType::Key, Some(path.clone()))
+            }
+            _ if settings.identity_agent.is_some() => (AuthType::Agent, None),
             Some(path) => {
                 self.report.warnings.push(tr!(
                     "{{name}}: 키 파일이 없어 비밀번호 인증으로 만들었습니다 ({{path}})",
@@ -204,6 +232,9 @@ impl Importer<'_> {
             has_secret: false,
             credential_id: None,
             tunnels: settings.tunnels.clone(),
+            agent_key: if auth_type == AuthType::Agent { agent_key } else { None },
+            agent_path: settings.identity_agent.clone(),
+            forward_agent: settings.forward_agent,
         })?;
         let id = saved.id.clone();
         self.sessions.push(saved);

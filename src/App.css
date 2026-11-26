@@ -1034,6 +1034,37 @@ code {
   font-size: 12px;
 }
 
+/* 키 관리 아래: SSH 에이전트에 있는 키 */
+.agent-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.agent-keys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-keys-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.agent-keys-head button {
+  margin: 0;
+  padding: 4px 12px;
+}
+
+.agent-keys .hint,
+.agent-keys .key-card .hint {
+  margin: 0;
+}
+
 .key-actions.confirm {
   color: var(--text);
 }

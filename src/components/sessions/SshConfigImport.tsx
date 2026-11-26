@@ -166,6 +166,8 @@ export function SshConfigImport({ onImported, onClose }: Props) {
                 </label>
                 <div className="ssh-config-details">
                   {h.identityFile && <span>{tr("키: {{path}}", { path: h.identityFile })}</span>}
+                  {h.identityAgent && <span>{tr("에이전트: {{path}}", { path: h.identityAgent })}</span>}
+                  {h.forwardAgent && <span>{tr("에이전트 포워딩")}</span>}
                   {h.proxyJump.length > 0 && <span>{tr("경유: {{route}}", { route: h.proxyJump.join(" → ") })}</span>}
                   {h.tunnels.length > 0 && (
                     <span>{tr("포트 포워딩: {{list}}", { list: h.tunnels.map((t) => tunnelSummary(t)).join(", ") })}</span>

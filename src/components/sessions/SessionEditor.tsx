@@ -9,6 +9,7 @@ import { Field } from "../common/Field";
 import { Modal } from "../common/Modal";
 import { revealSessionSecret } from "../../lib/vault";
 import { RevealSecretDialog } from "../vault/RevealSecretDialog";
+import { AgentKeyField, AgentSourceField } from "./AgentFields";
 import { AuthTypeToggle } from "./AuthTypeToggle";
 import { KeyFileInput } from "./KeyFileInput";
 import { tr, trRich } from "../../lib/i18n";
@@ -28,6 +29,9 @@ export const emptySession: SavedSession = {
   hasSecret: false,
   credentialId: null,
   tunnels: [],
+  agentKey: null,
+  agentPath: null,
+  forwardAgent: false,
 };
 
 /** 저장할 때 비밀번호·패스프레이즈를 어떻게 할지. */
@@ -121,6 +125,7 @@ export function SessionEditor({
     draft.authType === initial.authType &&
     (draft.keyPath ?? null) === (initial.keyPath ?? null);
   const secretLabel = draft.authType === "password" ? tr("비밀번호") : tr("패스프레이즈");
+  const usesAgent = !credential && draft.authType === "agent";
   // 빠른 접속에서는 저장하지 않더라도 접속에 써야 하므로 입력란을 막지 않는다.
   const secretEditable = quick || storeSecret;
 
@@ -135,12 +140,12 @@ export function SessionEditor({
     Number.isInteger(portNumber) &&
     portNumber > 0 &&
     portNumber < 65536 &&
-    (draft.authType === "password" || !!draft.keyPath);
+    (draft.authType !== "key" || !!draft.keyPath);
 
   function secretChange(): SecretChange {
     // 계정을 쓰면 비밀번호는 계정에 있다 (세션 쪽 값은 저장하면서 지워진다).
     if (draft.credentialId) return { kind: "keep" };
-    if (!storeSecret) return { kind: "clear" };
+    if (draft.authType === "agent" || !storeSecret) return { kind: "clear" };
     if (secret !== "") return { kind: "set", value: secret };
     return hasExistingSecret ? { kind: "keep" } : { kind: "clear" };
   }
@@ -160,7 +165,7 @@ export function SessionEditor({
         session: { ...draft, port: portNumber, tunnels: parsed.flatMap((t) => ("spec" in t ? [t.spec] : [])) },
         action,
         secret: secretChange(),
-        entered: draft.credentialId ? "" : secret,
+        entered: draft.credentialId || draft.authType === "agent" ? "" : secret,
       });
     } catch (err) {
       setError(String(err));
@@ -263,10 +268,24 @@ export function SessionEditor({
               <input value={draft.username} onChange={(e) => set({ username: e.target.value })} placeholder="ec2-user" />
             </Field>
 
-            <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} />
+            <AuthTypeToggle value={draft.authType} onChange={(authType) => set({ authType })} agent />
             {draft.authType === "key" && (
               <KeyFileInput value={draft.keyPath ?? ""} onChange={(keyPath) => set({ keyPath })} keys={keys} />
             )}
+            {usesAgent && (
+              <>
+                <AgentSourceField value={draft.agentPath} onChange={(agentPath) => set({ agentPath })} />
+                <AgentKeyField
+                  agentPath={draft.agentPath}
+                  value={draft.agentKey}
+                  onChange={(agentKey) => set({ agentKey })}
+                />
+              </>
+            )}
+          </>
+        )}
+        {!credential && !usesAgent && (
+          <>
             <Field label={draft.authType === "password" ? tr("비밀번호") : tr("패스프레이즈 (있는 경우)")}>
               <input
                 type="password"
@@ -313,6 +332,19 @@ export function SessionEditor({
             </span>
           )}
         </Field>
+
+        <label className="checkbox">
+          <input type="checkbox" checked={draft.forwardAgent} onChange={(e) => set({ forwardAgent: e.target.checked })} />
+          {tr("에이전트 포워딩 (이 서버에서 내 PC의 SSH 에이전트 쓰기)")}
+        </label>
+        {draft.forwardAgent && (
+          <>
+            <p className="hint">
+              {tr("이 서버에서 다른 서버나 GitHub로 접속할 때 내 PC의 키를 씁니다. 접속해 있는 동안 이 서버의 관리자도 내 키로 서명을 요청할 수 있으니 믿는 서버에서만 켜세요.")}
+            </p>
+            {!usesAgent && <AgentSourceField value={draft.agentPath} onChange={(agentPath) => set({ agentPath })} />}
+          </>
+        )}
 
         <Field label={tr("포트 포워딩")}>
           <TunnelList value={tunnels} onChange={setTunnels} />

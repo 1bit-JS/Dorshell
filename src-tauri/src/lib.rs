@@ -52,6 +52,7 @@ pub fn run() {
             i18n::set_language,
             commands::ssh_connect,
             commands::ssh_auth_answer,
+            commands::agent_keys,
             commands::ssh_config_read,
             commands::ssh_config_import,
             commands::ssh_write,

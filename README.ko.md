@@ -19,10 +19,11 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 **세션과 접속**
 - 그룹으로 묶고 검색할 수 있는 저장된 세션, 빠른 접속
 - 비밀번호·공개키 인증 (OpenSSH, PEM, PuTTY `.ppk` 키), 서버가 인증 코드(OTP) 등을 묻는 keyboard-interactive 인증
+- SSH 에이전트 로그인: Bitwarden, 1Password, KeePassXC, Windows OpenSSH Agent, Pageant에 둔 키로 접속하고, 원하면 에이전트 포워딩(`ssh -A`)도 켭니다
 - 점프 서버(ProxyJump): 점프 서버에도 점프 서버를 지정해 최대 8단계까지 거침
 - `known_hosts`로 호스트 키를 확인하고, 키가 바뀌면 경고합니다. `@revoked`로 표시된 키는 접속을 거부합니다
 - 여러 세션이 함께 쓰는 계정 (사용자 이름 + 비밀번호 또는 키)
-- `~/.ssh/config`의 호스트를 세션으로 가져오기 (`HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`, 포트 포워딩, `Include`와 와일드카드 기본값)
+- `~/.ssh/config`의 호스트를 세션으로 가져오기 (`HostName`, `Port`, `User`, `IdentityFile`, `IdentityAgent`, `ForwardAgent`, `ProxyJump`, 포트 포워딩, `Include`와 와일드카드 기본값)
 
 **터미널**
 - 탭과 분할 창, 창·탭을 끌어서 배치 바꾸기
@@ -45,7 +46,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 
 **키와 비밀 정보**
 - Ed25519, RSA(3072/4096), ECDSA P-256 키 생성, 기존 키 가져오기, `.ppk` 변환
-- 서버의 `authorized_keys`에 공개키 추가·삭제
+- 서버의 `authorized_keys`에 공개키 추가·삭제 (Bitwarden 같은 SSH 에이전트에 있는 키도)
 - 저장한 비밀번호·패스프레이즈는 마스터 비밀번호로 암호화합니다 (Argon2id → AES-256-GCM). Windows DPAPI로 자동 잠금 해제도 고를 수 있습니다
 
 **기타**
@@ -53,7 +54,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 - 한국어·영어 화면. 접속을 끊지 않고 언제든 바꿀 수 있습니다
 
 ### 예정
-SSH 에이전트 연동, 설치 파일과 자동 업데이트.
+설치 파일과 자동 업데이트.
 
 ## 소스에서 빌드
 

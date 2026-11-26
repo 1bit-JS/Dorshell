@@ -245,6 +245,29 @@ impl server::Handler for TestServer {
         session.data(channel, GREETING.to_vec())
     }
 
+    /// 에이전트 포워딩 요청 (`ssh -A`): 클라이언트 쪽 에이전트를 열어 키가 몇 개인지 셸로 알린다.
+    async fn agent_request(
+        &mut self,
+        channel: ChannelId,
+        session: &mut ServerSession,
+    ) -> Result<bool, Self::Error> {
+        let handle = session.handle();
+        tokio::spawn(async move {
+            let line = match handle.channel_open_agent().await {
+                Ok(agent) => {
+                    let mut client = russh::keys::agent::client::AgentClient::connect(agent.into_stream());
+                    match client.request_identities().await {
+                        Ok(keys) => format!("agent keys: {}\r\n", keys.len()),
+                        Err(e) => format!("agent error: {e}\r\n"),
+                    }
+                }
+                Err(e) => format!("agent refused: {e}\r\n"),
+            };
+            let _ = handle.data(channel, line.into_bytes()).await;
+        });
+        Ok(true)
+    }
+
     async fn subsystem_request(
         &mut self,
         channel_id: ChannelId,
@@ -434,6 +457,8 @@ pub(crate) fn target(port: u16, auth: Auth) -> Target {
         port,
         username: USER.into(),
         auth,
+        agent: None,
+        forward_agent: false,
     }
 }
 
@@ -1009,6 +1034,197 @@ async fn app_disconnect_is_not_lost() {
     assert!(!closed_event(&mut events).await.1);
 }
 
+/// 테스트용 SSH 에이전트를 이름 있는 파이프에 띄우고 `keys`를 넣는다. 파이프 경로를 돌려준다.
+#[cfg(windows)]
+async fn spawn_agent(keys: &[russh::keys::PrivateKey]) -> String {
+    use russh::keys::agent::client::AgentClient;
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    #[derive(Clone)]
+    struct TestAgent;
+    impl russh::keys::agent::server::Agent for TestAgent {}
+
+    let name = format!(r"\\.\pipe\dorshell-test-agent-{}", uuid::Uuid::new_v4());
+    let first = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(&name)
+        .unwrap();
+    // 연결을 하나 받을 때마다 다음 연결을 받을 파이프를 미리 만들어 둔다.
+    let listener = futures::stream::unfold((first, name.clone()), |(server, name)| async move {
+        server.connect().await.ok()?;
+        let next = ServerOptions::new().create(&name).ok()?;
+        Some((Ok::<_, std::io::Error>(server), (next, name)))
+    });
+    tokio::spawn(russh::keys::agent::server::serve(Box::pin(listener), TestAgent));
+    let mut client = AgentClient::connect_named_pipe(&name).await.unwrap();
+    for key in keys {
+        client.add_identity(key, &[]).await.unwrap();
+    }
+    name
+}
+
+/// 서버에 등록된 클라이언트 키.
+fn authorized_key() -> russh::keys::PrivateKey {
+    load_secret_key(fixture("client_ed25519_enc"), Some("secret")).unwrap()
+}
+
+/// 서버가 모르는 새 키.
+fn stranger_key() -> russh::keys::PrivateKey {
+    let (text, _) = crate::keys::generate(crate::keys::KeyType::Ed25519, "stranger", None).unwrap();
+    russh::keys::PrivateKey::from_openssh(text.as_str()).unwrap()
+}
+
+fn agent_target(port: u16, agent: &str, key: Option<String>) -> Target {
+    Target {
+        agent: Some(agent.to_string()),
+        ..target(port, Auth::Agent { key })
+    }
+}
+
+fn fingerprint_of(key: &russh::keys::PrivateKey) -> String {
+    key.public_key().fingerprint(russh::keys::HashAlg::Sha256).to_string()
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn agent_login_with_chosen_key() {
+    let port = spawn_server().await;
+    let key = authorized_key();
+    let agent = spawn_agent(&[stranger_key(), key.clone()]).await;
+    let connected = connect(&agent_target(port, &agent, Some(fingerprint_of(&key))), &[], &trusted(&[port]))
+        .await
+        .unwrap();
+    assert_shell_works(&connected.session).await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn agent_tries_keys_in_turn() {
+    let port = spawn_server().await;
+    let agent = spawn_agent(&[stranger_key(), authorized_key()]).await;
+    let connected = connect(&agent_target(port, &agent, None), &[], &trusted(&[port]))
+        .await
+        .unwrap();
+    assert_shell_works(&connected.session).await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn agent_failures_explain_what_to_check() {
+    let port = spawn_server().await;
+    let known = trusted(&[port]);
+
+    let agent = spawn_agent(&[stranger_key()]).await;
+    let err = error_text(connect(&agent_target(port, &agent, None), &[], &known).await);
+    assert!(err.contains("에이전트의 키를 허용하지 않았습니다"), "{err}");
+
+    let missing = Some(fingerprint_of(&authorized_key()));
+    let err = error_text(connect(&agent_target(port, &agent, missing), &[], &known).await);
+    assert!(err.contains("고른 키가 없습니다"), "{err}");
+
+    let empty = spawn_agent(&[]).await;
+    let err = error_text(connect(&agent_target(port, &empty, None), &[], &known).await);
+    assert!(err.contains("키가 없습니다"), "{err}");
+
+    let nowhere = format!(r"\\.\pipe\dorshell-no-agent-{}", uuid::Uuid::new_v4());
+    let err = error_text(connect(&agent_target(port, &nowhere, None), &[], &known).await);
+    assert!(err.contains("SSH 에이전트를 찾을 수 없습니다"), "{err}");
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn agent_keys_are_listed() {
+    let key = authorized_key();
+    let agent = spawn_agent(std::slice::from_ref(&key)).await;
+    let listed = super::agent::list_keys(&super::agent::AgentSource::parse(Some(&agent)))
+        .await
+        .unwrap();
+    assert_eq!(listed.source, agent);
+    assert_eq!(listed.keys.len(), 1);
+    assert_eq!(listed.keys[0].fingerprint, fingerprint_of(&key));
+}
+
+#[test]
+fn agent_source_is_parsed_from_saved_value() {
+    use super::agent::AgentSource;
+    assert_eq!(AgentSource::parse(None), AgentSource::Auto);
+    assert_eq!(AgentSource::parse(Some("  ")), AgentSource::Auto);
+    assert_eq!(AgentSource::parse(Some("Pageant")), AgentSource::Pageant);
+    assert_eq!(
+        AgentSource::parse(Some(r"\\.\pipe\x")),
+        AgentSource::Pipe(r"\\.\pipe\x".into())
+    );
+}
+
+/// 셸 출력에 `needle`이 나올 때까지 모은다.
+async fn wait_output(data: &mut tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>, needle: &str) -> String {
+    let mut seen = Vec::new();
+    let found = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if String::from_utf8_lossy(&seen).contains(needle) {
+                return;
+            }
+            match data.recv().await {
+                Some(bytes) => seen.extend(bytes),
+                None => return,
+            }
+        }
+    })
+    .await;
+    let text = String::from_utf8_lossy(&seen).into_owned();
+    assert!(found.is_ok(), "{needle:?}가 나오지 않았습니다: {text:?}");
+    text
+}
+
+/// 셸 세션을 연다 (출력을 받는다).
+async fn shell_with(target: Target, port: u16) -> (super::SshManager, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) {
+    use tauri::ipc::{Channel as IpcChannel, InvokeResponseBody};
+
+    let manager = super::SshManager::new(trusted(&[port]));
+    let (tx, data) = tokio::sync::mpsc::unbounded_channel();
+    let on_data = IpcChannel::new(move |body| {
+        if let InvokeResponseBody::Raw(bytes) = body {
+            let _ = tx.send(bytes);
+        }
+        Ok(())
+    });
+    let params = super::ConnectParams {
+        target,
+        jumps: Vec::new(),
+        tunnels: Vec::new(),
+        cols: 80,
+        rows: 24,
+        prompter: None,
+    };
+    manager.connect(params, on_data, IpcChannel::new(|_| Ok(()))).await.unwrap();
+    (manager, data)
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn agent_forwarding_lets_the_server_use_the_local_agent() {
+    let port = spawn_server().await;
+    let agent = spawn_agent(&[authorized_key(), stranger_key()]).await;
+    let forwarded = Target {
+        agent: Some(agent),
+        forward_agent: true,
+        ..target(port, password(PASSWORD))
+    };
+    let (_manager, mut data) = shell_with(forwarded, port).await;
+    wait_output(&mut data, "agent keys: 2").await;
+}
+
+#[tokio::test]
+async fn agent_is_not_forwarded_unless_asked() {
+    let port = spawn_server().await;
+    let (_manager, mut data) = shell_with(target(port, password(PASSWORD)), port).await;
+    let text = wait_output(&mut data, std::str::from_utf8(GREETING).unwrap()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    while let Ok(more) = data.try_recv() {
+        assert!(!String::from_utf8_lossy(&more).contains("agent"), "{text:?}");
+    }
+}
+
 /// 앱을 직접 띄워 확인할 때 쓰는 개발용 서버. 기본 테스트에서는 실행되지 않는다.
 /// `cargo test dev_server -- --ignored --nocapture`
 /// 사용자 `tester`, 비밀번호 `pw`, 또는 `tests/fixtures`의 클라이언트 키.
@@ -1024,4 +1240,39 @@ async fn dev_server() {
     println!("dev SSH server listening on 127.0.0.1:{port}");
     println!("SFTP root: {}", root.display());
     tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+}
+
+/// 에이전트에 있는 키는 목록의 공개키로 배포하고, 배포한 뒤에는 에이전트로 들어간다.
+#[cfg(windows)]
+#[tokio::test]
+async fn agent_key_can_be_deployed_then_used() {
+    use crate::keys::{DEPLOY_ADDED, deploy_script};
+    use crate::ssh::SshManager;
+
+    let port = spawn_server().await;
+    let files = trusted(&[port]);
+    let (text, _) = crate::keys::generate(crate::keys::KeyType::Ed25519, "bitwarden key", None).unwrap();
+    let key = russh::keys::PrivateKey::from_openssh(text.as_str()).unwrap();
+    let agent = spawn_agent(std::slice::from_ref(&key)).await;
+    let with_agent = || agent_target(port, &agent, Some(fingerprint_of(&key)));
+
+    let err = error_text(connect(&with_agent(), &[], &files).await);
+    assert!(err.contains("에이전트의 키를 허용하지 않았습니다"), "{err}");
+
+    let listed = super::agent::list_keys(&super::agent::AgentSource::parse(Some(&agent)))
+        .await
+        .unwrap();
+    let line = &listed.keys[0].public_key;
+    assert!(line.starts_with("ssh-ed25519 "), "{line}");
+    let public = PublicKey::from_openssh(line).unwrap();
+    assert_eq!(public.fingerprint(russh::keys::HashAlg::Sha256).to_string(), fingerprint_of(&key));
+
+    let out = SshManager::new(files.clone())
+        .run_script(&target(port, password(PASSWORD)), &[], &deploy_script(&public).unwrap(), None)
+        .await
+        .unwrap();
+    assert!(out.stdout.contains(DEPLOY_ADDED), "{}", out.stdout);
+
+    let connected = connect(&with_agent(), &[], &files).await.unwrap();
+    assert_shell_works(&connected.session).await;
 }

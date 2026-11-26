@@ -72,6 +72,14 @@ pub fn ssh_auth_answer(ssh: State<'_, SshManager>, id: String, answers: Option<V
     ssh.prompts().answer(&id, answers);
 }
 
+/// SSH 에이전트에 들어 있는 키 목록. `agent`가 비어 있으면 자동으로 찾는다.
+#[tauri::command]
+pub async fn agent_keys(agent: Option<String>) -> CmdResult<ssh::agent::AgentKeys> {
+    ssh::agent::list_keys(&ssh::agent::AgentSource::parse(agent.as_deref()))
+        .await
+        .map_err(to_message)
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn ssh_connect(
@@ -458,24 +466,34 @@ fn script_outcome(output: &ScriptOutput, yes: &str, no: &str, what: &str) -> any
     anyhow::bail!(tr!("서버에서 {{what}} 못했습니다 (종료 코드 {{code}}): {{detail}}", what = what, code = output.exit_status.map_or(tr!("없음"), |c| c.to_string()), detail = detail))
 }
 
-fn stored_public_key(store: &Store, key_id: &str) -> anyhow::Result<PublicKey> {
-    let record = store.get_key(key_id)?;
-    PublicKey::from_openssh(&record.public_key).context(tr!("저장된 공개키가 올바르지 않습니다"))
+/// 배포할 공개키: 등록한 키(`key_id`)면 저장해 둔 공개키, 아니면 넘겨받은 한 줄 (에이전트에 있는 키).
+fn deploy_public_key(store: &Store, key_id: Option<&str>, public_key: Option<&str>) -> anyhow::Result<PublicKey> {
+    match (key_id, public_key) {
+        (Some(id), _) => {
+            let record = store.get_key(id)?;
+            PublicKey::from_openssh(&record.public_key).context(tr!("저장된 공개키가 올바르지 않습니다"))
+        }
+        (None, Some(line)) => PublicKey::from_openssh(line.trim()).context(tr!("공개키가 올바르지 않습니다")),
+        (None, None) => anyhow::bail!(tr!("배포할 키를 고르세요")),
+    }
 }
 
-/// 공개키를 서버의 `~/.ssh/authorized_keys`에 추가한다. `session_id`가 있으면 배포 기록을 남긴다.
+/// 공개키를 서버의 `~/.ssh/authorized_keys`에 추가한다. 등록한 키(`key_id`)나 에이전트에 있는 키의 공개키(`public_key`)를 넘긴다.
+/// 등록한 키이고 `session_id`가 있으면 배포 기록을 남긴다.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn key_deploy(
     app: AppHandle,
     ssh: State<'_, SshManager>,
     store: State<'_, Store>,
-    key_id: String,
+    key_id: Option<String>,
+    public_key: Option<String>,
     target: Target,
     jumps: Option<Vec<Target>>,
     session_id: Option<String>,
 ) -> ConnectResult<DeployResult> {
     let deploy = async {
-        let public = stored_public_key(&store, &key_id)?;
+        let public = deploy_public_key(&store, key_id.as_deref(), public_key.as_deref())?;
         let prompter = prompter(&ssh, app);
         let script = keys::deploy_script(&public)?;
         let output = ssh
@@ -487,8 +505,9 @@ pub async fn key_deploy(
             keys::DEPLOY_ADDED,
             &tr!("공개키를 추가하지"),
         )?;
-        if let Some(session_id) = &session_id {
-            store.record_deployment(&key_id, session_id)?;
+        // 배포 기록은 등록한 키만 남긴다. 에이전트의 키는 저장해 두지 않는다.
+        if let (Some(key_id), Some(session_id)) = (&key_id, &session_id) {
+            store.record_deployment(key_id, session_id)?;
         }
         anyhow::Ok(DeployResult { already_present })
     };
@@ -504,17 +523,19 @@ pub struct UndeployResult {
 
 /// 서버의 `~/.ssh/authorized_keys`에서 이 공개키 줄을 지운다. `session_id`가 있으면 배포 기록도 지운다.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn key_undeploy(
     app: AppHandle,
     ssh: State<'_, SshManager>,
     store: State<'_, Store>,
-    key_id: String,
+    key_id: Option<String>,
+    public_key: Option<String>,
     target: Target,
     jumps: Option<Vec<Target>>,
     session_id: Option<String>,
 ) -> ConnectResult<UndeployResult> {
     let undeploy = async {
-        let public = stored_public_key(&store, &key_id)?;
+        let public = deploy_public_key(&store, key_id.as_deref(), public_key.as_deref())?;
         let prompter = prompter(&ssh, app);
         let script = keys::undeploy_script(&public)?;
         let output = ssh
@@ -526,8 +547,8 @@ pub async fn key_undeploy(
             keys::UNDEPLOY_NOT_FOUND,
             &tr!("공개키를 지우지"),
         )?;
-        if let Some(session_id) = &session_id {
-            store.remove_deployment(&key_id, session_id)?;
+        if let (Some(key_id), Some(session_id)) = (&key_id, &session_id) {
+            store.remove_deployment(key_id, session_id)?;
         }
         anyhow::Ok(UndeployResult { was_present })
     };

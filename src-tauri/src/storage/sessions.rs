@@ -14,6 +14,8 @@ use crate::ssh::{MAX_JUMPS, TunnelSpec};
 pub enum AuthType {
     Password,
     Key,
+    /// SSH 에이전트 (Bitwarden, 1Password, OpenSSH Agent, Pageant 등). 저장할 비밀 정보가 없다.
+    Agent,
 }
 
 impl AuthType {
@@ -21,12 +23,14 @@ impl AuthType {
         match self {
             AuthType::Password => "password",
             AuthType::Key => "key",
+            AuthType::Agent => "agent",
         }
     }
 
     pub(super) fn parse(s: &str) -> Self {
         match s {
             "key" => AuthType::Key,
+            "agent" => AuthType::Agent,
             _ => AuthType::Password,
         }
     }
@@ -61,6 +65,15 @@ pub struct SavedSession {
     /// 접속할 때 여는 포트 포워딩.
     #[serde(default)]
     pub tunnels: Vec<TunnelSpec>,
+    /// 에이전트 인증에서 쓸 키의 지문 (`SHA256:...`). 비우면 에이전트의 키를 차례로 시도한다.
+    #[serde(default)]
+    pub agent_key: Option<String>,
+    /// 쓸 에이전트: `pageant` 또는 파이프 경로. 비우면 자동으로 찾는다. 에이전트 포워딩에도 쓴다.
+    #[serde(default)]
+    pub agent_path: Option<String>,
+    /// 셸에서 이 PC의 에이전트를 쓰게 한다 (`ssh -A`).
+    #[serde(default)]
+    pub forward_agent: bool,
 }
 
 /// 계정을 쓰는 세션은 사용자 이름·인증 방식·키를 계정에서 가져온다.
@@ -71,7 +84,7 @@ const COLUMNS: &str = "s.id, s.name, s.group_name, s.host, s.port,
      CASE WHEN c.id IS NULL
           THEN EXISTS(SELECT 1 FROM session_secrets WHERE session_id = s.id)
           ELSE EXISTS(SELECT 1 FROM credential_secrets WHERE credential_id = c.id) END,
-     s.credential_id, s.tunnels";
+     s.credential_id, s.tunnels, s.agent_key, s.agent_path, s.forward_agent";
 
 const FROM: &str = "sessions s LEFT JOIN credentials c ON c.id = s.credential_id";
 
@@ -91,6 +104,9 @@ fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
         credential_id: row.get(11)?,
         // 읽을 수 없는 값이면 터널 없이 접속한다 (세션 목록 전체가 막히지 않도록).
         tunnels: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
+        agent_key: row.get(13)?,
+        agent_path: row.get(14)?,
+        forward_agent: row.get(15)?,
     })
 }
 
@@ -150,6 +166,8 @@ impl Store {
         s.group = non_empty(s.group);
         s.key_path = non_empty(s.key_path);
         s.jump_id = non_empty(s.jump_id);
+        s.agent_key = non_empty(s.agent_key);
+        s.agent_path = non_empty(s.agent_path);
         if s.host.is_empty() || s.username.is_empty() {
             bail!(tr!("호스트와 사용자 이름을 입력하세요"));
         }
@@ -163,6 +181,10 @@ impl Store {
             AuthType::Key if s.key_path.is_none() => bail!(tr!("개인키 파일을 선택하세요")),
             AuthType::Password => s.key_path = None,
             AuthType::Key => {}
+            AuthType::Agent => s.key_path = None,
+        }
+        if s.auth_type != AuthType::Agent {
+            s.agent_key = None;
         }
         if s.id.is_empty() {
             s.id = uuid::Uuid::new_v4().to_string();
@@ -217,13 +239,15 @@ impl Store {
             params![s.id, s.auth_type.as_str(), s.key_path, s.credential_id],
         )?;
         tx.execute(
-            "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at, credential_id, tunnels)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at, credential_id, tunnels,
+                                   agent_key, agent_path, forward_agent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name, group_name = excluded.group_name, host = excluded.host,
                 port = excluded.port, username = excluded.username, auth_type = excluded.auth_type,
                 key_path = excluded.key_path, jump_id = excluded.jump_id, credential_id = excluded.credential_id,
-                tunnels = excluded.tunnels",
+                tunnels = excluded.tunnels, agent_key = excluded.agent_key, agent_path = excluded.agent_path,
+                forward_agent = excluded.forward_agent",
             params![
                 s.id,
                 s.name,
@@ -237,6 +261,9 @@ impl Store {
                 now_ms(),
                 s.credential_id,
                 tunnels,
+                s.agent_key,
+                s.agent_path,
+                s.forward_agent,
             ],
         )?;
         let saved = tx.query_row(
@@ -284,6 +311,9 @@ mod tests {
             has_secret: false,
             credential_id: None,
             tunnels: Vec::new(),
+            agent_key: None,
+            agent_path: None,
+            forward_agent: false,
         }
     }
 
@@ -448,5 +478,41 @@ mod tests {
             .id;
         let reopened = Store::open(&path).unwrap();
         assert!(reopened.get_session(&id).unwrap().is_some());
+    }
+
+    #[test]
+    fn agent_settings_are_saved_and_cleared_with_the_auth_type() {
+        let store = Store::open_in_memory().unwrap();
+        let agent = SavedSession {
+            auth_type: AuthType::Agent,
+            key_path: Some("C:\\leftover".into()),
+            agent_key: Some("SHA256:abc".into()),
+            agent_path: Some("pageant".into()),
+            forward_agent: true,
+            ..session("agent", None)
+        };
+        let saved = store.save_session(agent).unwrap();
+        assert_eq!(saved.auth_type, AuthType::Agent);
+        assert_eq!(saved.key_path, None);
+        assert_eq!(saved.agent_key.as_deref(), Some("SHA256:abc"));
+        assert_eq!(saved.agent_path.as_deref(), Some("pageant"));
+        assert!(saved.forward_agent);
+
+        // 비밀번호로 바꾸면 쓸 키는 지우고, 포워딩에 쓰는 에이전트는 남긴다.
+        let changed = store
+            .save_session(SavedSession { auth_type: AuthType::Password, ..saved })
+            .unwrap();
+        assert_eq!(changed.agent_key, None);
+        assert_eq!(changed.agent_path.as_deref(), Some("pageant"));
+        assert!(changed.forward_agent);
+    }
+
+    #[test]
+    fn agent_sessions_cannot_become_accounts() {
+        let store = Store::open_in_memory().unwrap();
+        let saved = store
+            .save_session(SavedSession { auth_type: AuthType::Agent, ..session("agent", None) })
+            .unwrap();
+        assert!(store.create_credential_for_session(&saved.id, "").is_err());
     }
 }

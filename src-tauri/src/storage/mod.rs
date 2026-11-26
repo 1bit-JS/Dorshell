@@ -120,6 +120,10 @@ cd -
     ALTER TABLE sessions ADD COLUMN credential_id TEXT REFERENCES credentials(id) ON DELETE SET NULL;",
     // 9: 접속할 때 여는 포트 포워딩 ([`crate::ssh::TunnelSpec`]의 JSON 배열).
     "ALTER TABLE sessions ADD COLUMN tunnels TEXT NOT NULL DEFAULT '[]';",
+    // 10: SSH 에이전트 (인증에 쓸 키, 쓸 에이전트, 에이전트 포워딩).
+    "ALTER TABLE sessions ADD COLUMN agent_key TEXT;
+    ALTER TABLE sessions ADD COLUMN agent_path TEXT;
+    ALTER TABLE sessions ADD COLUMN forward_agent INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub struct Store {

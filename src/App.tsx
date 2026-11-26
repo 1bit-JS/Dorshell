@@ -89,7 +89,8 @@ import {
   touchSession,
 } from "./lib/sessions";
 import { type HostKeyIssue, setHostKeyConfirmer } from "./lib/hostKeys";
-import { type KeyInfo, deployKey, listKeys, undeployKey } from "./lib/keys";
+import { type DeploySource, type KeyInfo, deployKey, listKeys, undeployKey } from "./lib/keys";
+import type { AgentKey } from "./lib/agent";
 import {
   type Direction,
   type DropSide,
@@ -1768,22 +1769,22 @@ function App() {
   }
 
   /** 키 관리 화면에서: 공개키를 저장된 세션의 서버에 배포한다. */
-  async function deployKeyTo(key: KeyInfo, session: SavedSession) {
+  async function deployKeyTo(source: DeploySource, session: SavedSession) {
     const prepared = await prepareConnect(session, tr("{{name}}에 키 배포", { name: session.name }));
     if (!prepared) return null;
     const { params, toStore } = prepared;
-    const result = await deployKey({ keyId: key.id, target: params.target, jumps: params.jumps, sessionId: session.id });
+    const result = await deployKey({ source, target: params.target, jumps: params.jumps, sessionId: session.id });
     // 접속에 성공했으니 입력한 비밀번호도 저장한다. 다음 단계에서 인증 방식을 바꿀 수 있으므로 끝까지 기다린다.
     if (toStore.length > 0) await storeSecrets(toStore);
     return result;
   }
 
   /** 키 관리 화면에서: 서버의 authorized_keys에서 공개키를 지운다. */
-  async function undeployKeyFrom(key: KeyInfo, session: SavedSession) {
+  async function undeployKeyFrom(source: DeploySource, session: SavedSession) {
     const prepared = await prepareConnect(session, tr("{{name}}에서 키 제거", { name: session.name }));
     if (!prepared) return null;
     const { params, toStore } = prepared;
-    const result = await undeployKey({ keyId: key.id, target: params.target, jumps: params.jumps, sessionId: session.id });
+    const result = await undeployKey({ source, target: params.target, jumps: params.jumps, sessionId: session.id });
     if (toStore.length > 0) await storeSecrets(toStore);
     return result;
   }
@@ -1794,6 +1795,12 @@ function App() {
    */
   async function switchSessionToKey(session: SavedSession, key: KeyInfo) {
     await saveSession({ ...session, credentialId: null, authType: "key", keyPath: key.path });
+    reload();
+  }
+
+  /** 에이전트 키를 배포한 뒤 세션을 SSH 에이전트 로그인으로 바꾸고 그 키를 쓰게 한다. 쓸 에이전트(자동 등)는 그대로 둔다. */
+  async function switchSessionToAgent(session: SavedSession, key: AgentKey) {
+    await saveSession({ ...session, credentialId: null, authType: "agent", keyPath: null, agentKey: key.fingerprint });
     reload();
   }
 
@@ -2217,6 +2224,7 @@ function App() {
           onDeploy={deployKeyTo}
           onUndeploy={undeployKeyFrom}
           onSwitchSessionToKey={switchSessionToKey}
+          onSwitchSessionToAgent={switchSessionToAgent}
           onSwitchSessionToPassword={switchSessionToPassword}
           onClose={() => setKeyManager(false)}
         />

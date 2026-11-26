@@ -503,6 +503,9 @@ mod tests {
                 has_secret: false,
                 credential_id: None,
                 tunnels: Vec::new(),
+                agent_key: None,
+                agent_path: None,
+                forward_agent: false,
             })
             .unwrap();
         (store, session)

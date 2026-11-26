@@ -150,3 +150,59 @@ Host app
     assert!(again.created.is_empty());
     assert_eq!(again.skipped, ["app", "mid"]);
 }
+
+#[test]
+fn agent_settings_are_read() {
+    let config = parse(
+        "Host a\n  IdentityAgent \\\\.\\pipe\\my-agent\n  ForwardAgent yes\nHost b\n  IdentityAgent SSH_AUTH_SOCK\nHost c\n  IdentityAgent none\n  ForwardAgent no\nHost d\n  ForwardAgent \\\\.\\pipe\\fwd\n",
+    );
+    let a = config.settings("a");
+    assert_eq!((a.identity_agent.as_deref(), a.agent_disabled, a.forward_agent), (Some(r"\\.\pipe\my-agent"), false, true));
+    let b = config.settings("b");
+    assert_eq!((b.identity_agent.as_deref(), b.agent_disabled, b.forward_agent), (None, false, false));
+    let c = config.settings("c");
+    assert_eq!((c.identity_agent.as_deref(), c.agent_disabled, c.forward_agent), (None, true, false));
+    // ForwardAgent에 경로를 적으면 그 에이전트를 넘긴다.
+    let d = config.settings("d");
+    assert_eq!((d.identity_agent.as_deref(), d.forward_agent), (Some(r"\\.\pipe\fwd"), true));
+}
+
+#[test]
+fn public_key_identity_file_means_agent_login() {
+    let dir = std::env::temp_dir().join(format!("ssh-project-agent-import-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (_, public) = crate::keys::generate(crate::keys::KeyType::Ed25519, "vault key", None).unwrap();
+    let pub_path = dir.join("vault.pub");
+    std::fs::write(&pub_path, &public).unwrap();
+    let fingerprint = russh::keys::PublicKey::from_openssh(public.trim())
+        .unwrap()
+        .fingerprint(russh::keys::HashAlg::Sha256)
+        .to_string();
+    let text = format!(
+        "Host pubfile\n  User me\n  IdentityFile {pub}\n  IdentitiesOnly yes\n  ForwardAgent yes\n\
+         Host privmissing\n  User me\n  IdentityFile {stem}\n\
+         Host agentonly\n  User me\n  IdentityAgent \\\\.\\pipe\\openssh-ssh-agent\n\
+         Host noagent\n  User me\n  IdentityFile {pub}\n  IdentityAgent none\n",
+        pub = pub_path.display(),
+        stem = dir.join("vault").display(),
+    );
+    let store = Store::open_in_memory().unwrap();
+    let config = parse(&text);
+    let aliases: Vec<String> = ["pubfile", "privmissing", "agentonly", "noagent"].map(String::from).to_vec();
+    import(&store, &config, &aliases, None).unwrap();
+    let sessions = store.list_sessions().unwrap();
+    let get = |name: &str| sessions.iter().find(|s| s.name == name).unwrap().clone();
+
+    let pubfile = get("pubfile");
+    assert_eq!(pubfile.auth_type, AuthType::Agent);
+    assert_eq!(pubfile.agent_key.as_deref(), Some(fingerprint.as_str()));
+    assert!(pubfile.forward_agent);
+    // 개인키는 없고 같은 이름의 .pub만 있으면 그 키를 에이전트에서 쓴다.
+    assert_eq!(get("privmissing").agent_key.as_deref(), Some(fingerprint.as_str()));
+    let agentonly = get("agentonly");
+    assert_eq!((agentonly.auth_type, agentonly.agent_key), (AuthType::Agent, None));
+    assert_eq!(agentonly.agent_path.as_deref(), Some(r"\\.\pipe\openssh-ssh-agent"));
+    // 에이전트를 끈 호스트는 공개키만으로 접속할 수 없으니 비밀번호로 만든다.
+    assert_eq!(get("noagent").auth_type, AuthType::Password);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -57,10 +57,20 @@ export const removeKey = (id: string, deleteFiles: boolean) => invoke<void>("key
 export const changeKeyPassphrase = (id: string, current: string | null, next: string | null) =>
   invoke<KeyInfo>("key_change_passphrase", { id, current, new: next });
 
+/** 서버에 배포할 공개키: 등록한 키, 또는 에이전트에 있는 키의 공개키 한 줄. 배포 기록은 등록한 키만 남는다. */
+export type DeploySource = { keyId: string } | { publicKey: string };
+
+interface DeployArgs {
+  source: DeploySource;
+  target: Target;
+  jumps: Target[];
+  sessionId: string | null;
+}
+
 /** 공개키를 서버의 authorized_keys에 추가한다. */
-export const deployKey = (args: { keyId: string; target: Target; jumps: Target[]; sessionId: string | null }) =>
-  withHostKeyCheck(() => invoke<{ alreadyPresent: boolean }>("key_deploy", args));
+export const deployKey = ({ source, ...args }: DeployArgs) =>
+  withHostKeyCheck(() => invoke<{ alreadyPresent: boolean }>("key_deploy", { ...source, ...args }));
 
 /** 서버의 authorized_keys에서 이 공개키 줄을 지운다. */
-export const undeployKey = (args: { keyId: string; target: Target; jumps: Target[]; sessionId: string | null }) =>
-  withHostKeyCheck(() => invoke<{ wasPresent: boolean }>("key_undeploy", args));
+export const undeployKey = ({ source, ...args }: DeployArgs) =>
+  withHostKeyCheck(() => invoke<{ wasPresent: boolean }>("key_undeploy", { ...source, ...args }));

@@ -10,6 +10,10 @@ export interface SshConfigHost {
   /** 없으면 이 PC의 사용자 이름으로 가져온다. */
   user: string | null;
   identityFile: string | null;
+  /** `IdentityAgent`로 고른 에이전트. 없으면 자동. */
+  identityAgent: string | null;
+  agentDisabled: boolean;
+  forwardAgent: boolean;
   proxyJump: string[];
   tunnels: TunnelSpec[];
   warnings: string[];

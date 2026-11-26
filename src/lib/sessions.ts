@@ -4,7 +4,7 @@ import type { Target } from "./ssh";
 import type { TunnelSpec } from "./tunnels";
 import { tr } from "./i18n";
 
-export type AuthType = "password" | "key";
+export type AuthType = "password" | "key" | "agent";
 
 /** Rust `storage::SavedSession`과 같은 모양. 비밀번호는 따로 암호화해 저장한다 (`vault.ts`). */
 export interface SavedSession {
@@ -28,6 +28,12 @@ export interface SavedSession {
   credentialId: string | null;
   /** 접속할 때 여는 포트 포워딩. */
   tunnels: TunnelSpec[];
+  /** 에이전트 인증에서 쓸 키의 지문 (`SHA256:...`). 비우면 에이전트의 키를 차례로 시도한다. */
+  agentKey: string | null;
+  /** 쓸 에이전트: `pageant` 또는 파이프 경로. 비우면 자동. 에이전트 포워딩에도 쓴다. */
+  agentPath: string | null;
+  /** 셸에서 이 PC의 에이전트를 쓰게 한다 (`ssh -A`). */
+  forwardAgent: boolean;
 }
 
 export const listSessions = () => invoke<SavedSession[]>("sessions_list");
@@ -120,6 +126,7 @@ export async function secretRequests(
   for (const [role, s] of hops) {
     if (known[role] != null) continue;
     const prefix = role === "target" ? "" : tr("점프 서버 ");
+    if (s.authType === "agent") continue;
     if (s.authType === "password") {
       requests.push({ role, kind: "password", label: tr("{{prefix}}{{sessionAddress}} 비밀번호", { prefix, sessionAddress: sessionAddress(s) }) });
     } else if (s.keyPath && (await keyNeedsPassphrase(s.keyPath))) {
@@ -136,13 +143,18 @@ export function toTarget(s: SavedSession, secret: string): Target {
     port: s.port,
     username: s.username,
     auth:
-      s.authType === "password"
-        ? { type: "password", password: secret }
-        : { type: "key", keyPath: s.keyPath ?? "", passphrase: secret || null },
+      s.authType === "agent"
+        ? { type: "agent", key: s.agentKey }
+        : s.authType === "password"
+          ? { type: "password", password: secret }
+          : { type: "key", keyPath: s.keyPath ?? "", passphrase: secret || null },
+    agent: s.agentPath,
+    forwardAgent: s.forwardAgent,
   };
 }
 
 /** 접속 대상에 들어 있는 비밀번호나 패스프레이즈. 없으면 `null`. */
 export function targetSecret(t: Target) {
+  if (t.auth.type === "agent") return null;
   return (t.auth.type === "password" ? t.auth.password : t.auth.passphrase) || null;
 }

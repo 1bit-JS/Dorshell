@@ -1,5 +1,6 @@
 //! SSH 연결과 PTY 셸 세션 관리.
 
+pub mod agent;
 mod connect;
 mod forward;
 mod host_key;
@@ -198,6 +199,9 @@ impl SshManager {
         }
 
         let mut channel = session.channel_open_session().await?;
+        if params.target.forward_agent {
+            channel.agent_forward(false).await?;
+        }
         channel
             .request_pty(false, "xterm-256color", params.cols, params.rows, 0, 0, &[])
             .await?;
