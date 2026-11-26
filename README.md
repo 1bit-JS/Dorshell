@@ -11,7 +11,7 @@
 A desktop SSH client that keeps your sessions, keys and file transfers in one place.
 Built with Tauri 2 and Rust, with a React + xterm.js interface.
 
-> **Status:** early development (v0.1). Windows is the primary target; macOS and Linux are not tested yet.
+> **Status:** early development (v0.5). Windows is the primary target; macOS and Linux are not tested yet.
 > There is no installer yet, so you need to [build from source](#building-from-source).
 
 ## Features
