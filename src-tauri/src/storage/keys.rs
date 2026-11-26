@@ -200,6 +200,7 @@ mod tests {
                 agent_key: None,
                 agent_path: None,
                 forward_agent: false,
+                favorite: false,
             })
             .unwrap()
     }

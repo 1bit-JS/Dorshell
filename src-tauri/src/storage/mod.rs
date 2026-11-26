@@ -124,6 +124,8 @@ cd -
     "ALTER TABLE sessions ADD COLUMN agent_key TEXT;
     ALTER TABLE sessions ADD COLUMN agent_path TEXT;
     ALTER TABLE sessions ADD COLUMN forward_agent INTEGER NOT NULL DEFAULT 0;",
+    // 11: 세션 목록 맨 위에 모아 보는 즐겨찾기.
+    "ALTER TABLE sessions ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub struct Store {

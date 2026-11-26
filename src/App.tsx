@@ -86,10 +86,12 @@ import {
   secretRequests,
   targetSecret,
   toTarget,
+  setSessionFavorite,
   touchSession,
 } from "./lib/sessions";
 import { type HostKeyIssue, setHostKeyConfirmer } from "./lib/hostKeys";
 import { type DeploySource, type KeyInfo, deployKey, listKeys, undeployKey } from "./lib/keys";
+import { rememberQuick } from "./lib/quickHistory";
 import type { AgentKey } from "./lib/agent";
 import {
   type Direction,
@@ -590,6 +592,7 @@ function App() {
         const hook = connectedHooks.current.get(id);
         connectedHooks.current.delete(id);
         hook?.();
+        recordConnected(id);
       }
       // 다시 접속하면 셸이 다시 알려 줄 때까지 현재 폴더를 모른다 (자동 재접속은 끊긴 채로 접속한다).
       const forget = status.state === "connecting" || (status.state === "closed" && status.lost);
@@ -635,6 +638,21 @@ function App() {
     };
     // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다.
     requestAnimationFrame(() => session.connect());
+  }
+
+  /**
+   * 접속에 성공했을 때 (처음 접속·다시 연결·자동 재접속 모두): 저장된 세션이면 최근 접속 시각을 쓰고,
+   * 저장하지 않은 빠른 접속이면 빠른 접속 기록에 남긴다. 실패한 접속은 남기지 않는다.
+   */
+  function recordConnected(paneId: string) {
+    const pane = panesRef.current[paneId];
+    if (!pane) return;
+    if (pane.savedId) {
+      touchSession(pane.savedId).then(reload, () => {});
+    } else if (!pane.source.id) {
+      const { username, host, port } = pane.session.params.target;
+      rememberQuick({ username, host, port });
+    }
   }
 
   /** 창 옆에 같은 서버로 창을 하나 더 연다 (같은 접속 정보, 새 SSH 연결). */
@@ -1652,7 +1670,6 @@ function App() {
         { usedSavedSecret, source: session, onConnected: toStore.length > 0 ? () => storeSecrets(toStore) : undefined },
         placement,
       );
-      if (savedId) touchSession(savedId).then(reload, () => {});
     } catch (e) {
       setError(String(e));
     }
@@ -1683,7 +1700,6 @@ function App() {
         );
         connectPane(pane);
       }
-      if (savedId) touchSession(savedId).then(reload, () => {});
     } catch (e) {
       setError(String(e));
     }
@@ -1964,6 +1980,7 @@ function App() {
             open={openStates}
             onConnect={(s) => connectTo(s)}
             onSplit={activeTab ? (s) => connectTo(s, "", true) : undefined}
+            onToggleFavorite={(s) => setSessionFavorite(s.id, !s.favorite).then(reload, (e) => setError(String(e)))}
             onShowTab={showTab}
             onNew={() => setForm({ mode: "edit", initial: emptySession })}
             onImport={() => setSshConfigOpen(true)}
@@ -1971,7 +1988,7 @@ function App() {
             onDuplicate={(s) =>
               setForm({
                 mode: "edit",
-                initial: { ...s, id: "", name: tr("{{name}} (복사본)", { name: s.name }), lastConnectedAt: null, hasSecret: false },
+                initial: { ...s, id: "", name: tr("{{name}} (복사본)", { name: s.name }), lastConnectedAt: null, hasSecret: false, favorite: false },
               })
             }
             onDelete={remove}

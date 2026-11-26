@@ -249,6 +249,11 @@ pub fn session_delete(store: State<'_, Store>, id: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
+pub fn session_set_favorite(store: State<'_, Store>, id: String, favorite: bool) -> CmdResult<()> {
+    store.set_session_favorite(&id, favorite).map_err(to_message)
+}
+
+#[tauri::command]
 pub fn session_touch(store: State<'_, Store>, id: String) -> CmdResult<()> {
     store.touch_session(&id).map_err(to_message)
 }

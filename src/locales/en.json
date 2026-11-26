@@ -906,5 +906,14 @@
   "인증서는 서버가 발급 기관(CA)을 믿도록 설정해 두면 배포하지 않아도 접속됩니다.": "A certificate works without deploying it, once the server is set up to trust its certificate authority (CA).",
   "공개키가 올바르지 않습니다": "The public key is invalid",
   "배포할 키를 고르세요": "Choose a key to deploy",
-  "Bitwarden·1Password 같은 <b>SSH 에이전트에 있는 키</b>는 키 관리 화면 아래에 나옵니다. 같은 방식으로 배포하고, 배포한 세션을 SSH 에이전트 로그인으로 바꿉니다.": "<b>Keys held by an SSH agent</b> such as Bitwarden or 1Password appear at the bottom of the key manager. Deploy them the same way, and switch those sessions to SSH agent login."
+  "Bitwarden·1Password 같은 <b>SSH 에이전트에 있는 키</b>는 키 관리 화면 아래에 나옵니다. 같은 방식으로 배포하고, 배포한 세션을 SSH 에이전트 로그인으로 바꿉니다.": "<b>Keys held by an SSH agent</b> such as Bitwarden or 1Password appear at the bottom of the key manager. Deploy them the same way, and switch those sessions to SSH agent login.",
+  "최근 빠른 접속": "Recent quick connects",
+  "이 서버로 채우기": "Fill in this server",
+  "기록에서 지우기": "Remove from history",
+  "분할해서 열기": "Open in split",
+  "즐겨찾기 해제": "Remove from favorites",
+  "즐겨찾기에 추가": "Add to favorites",
+  "즐겨찾기": "Favorites",
+  "최근 접속": "Recent",
+  "세션의 별(또는 우클릭 → <b>즐겨찾기에 추가</b>)을 누르면 목록 맨 위 <b>즐겨찾기</b>에 모입니다. 최근에 접속한 세션 5개는 <b>최근 접속</b>에 나옵니다.": "Click a session's star (or right-click → <b>Add to favorites</b>) to keep it under <b>Favorites</b> at the top of the list. The 5 sessions you connected to most recently appear under <b>Recent</b>."
 }

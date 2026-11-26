@@ -17,7 +17,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 ## 기능
 
 **세션과 접속**
-- 그룹으로 묶고 검색할 수 있는 저장된 세션, 빠른 접속
+- 그룹으로 묶고 검색할 수 있는 저장된 세션, 즐겨찾기와 최근 접속, 빠른 접속 (최근 입력 기록)
 - 비밀번호·공개키 인증 (OpenSSH, PEM, PuTTY `.ppk` 키), 서버가 인증 코드(OTP) 등을 묻는 keyboard-interactive 인증
 - SSH 에이전트 로그인: Bitwarden, 1Password, KeePassXC, Windows OpenSSH Agent, Pageant에 둔 키로 접속하고, 원하면 에이전트 포워딩(`ssh -A`)도 켭니다
 - 점프 서버(ProxyJump): 점프 서버에도 점프 서버를 지정해 최대 8단계까지 거침

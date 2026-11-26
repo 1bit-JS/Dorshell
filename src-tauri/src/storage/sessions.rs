@@ -74,6 +74,9 @@ pub struct SavedSession {
     /// 셸에서 이 PC의 에이전트를 쓰게 한다 (`ssh -A`).
     #[serde(default)]
     pub forward_agent: bool,
+    /// 즐겨찾기 (세션 목록 맨 위에 모아 보여 준다). [`Store::set_session_favorite`]로 바꾸고, 저장할 때 보낸 값은 무시한다.
+    #[serde(default)]
+    pub favorite: bool,
 }
 
 /// 계정을 쓰는 세션은 사용자 이름·인증 방식·키를 계정에서 가져온다.
@@ -84,7 +87,7 @@ const COLUMNS: &str = "s.id, s.name, s.group_name, s.host, s.port,
      CASE WHEN c.id IS NULL
           THEN EXISTS(SELECT 1 FROM session_secrets WHERE session_id = s.id)
           ELSE EXISTS(SELECT 1 FROM credential_secrets WHERE credential_id = c.id) END,
-     s.credential_id, s.tunnels, s.agent_key, s.agent_path, s.forward_agent";
+     s.credential_id, s.tunnels, s.agent_key, s.agent_path, s.forward_agent, s.favorite";
 
 const FROM: &str = "sessions s LEFT JOIN credentials c ON c.id = s.credential_id";
 
@@ -107,6 +110,7 @@ fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
         agent_key: row.get(13)?,
         agent_path: row.get(14)?,
         forward_agent: row.get(15)?,
+        favorite: row.get(16)?,
     })
 }
 
@@ -282,6 +286,13 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_session_favorite(&self, id: &str, favorite: bool) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let n = conn.execute("UPDATE sessions SET favorite = ?1 WHERE id = ?2", params![favorite, id])?;
+        (n == 1).then_some(()).context(tr!("세션이 존재하지 않습니다"))
+    }
+
+    /// 접속에 성공한 시각을 기록한다 (최근 접속 목록).
     pub fn touch_session(&self, id: &str) -> anyhow::Result<()> {
         let conn = self.conn.lock().unwrap();
         let n = conn.execute(
@@ -314,6 +325,7 @@ mod tests {
             agent_key: None,
             agent_path: None,
             forward_agent: false,
+            favorite: false,
         }
     }
 
@@ -478,6 +490,50 @@ mod tests {
             .id;
         let reopened = Store::open(&path).unwrap();
         assert!(reopened.get_session(&id).unwrap().is_some());
+    }
+
+    #[test]
+    fn favorite_is_set_separately_and_kept_when_saving() {
+        let store = Store::open_in_memory().unwrap();
+        let saved = store.save_session(session("f", None)).unwrap();
+        assert!(!saved.favorite);
+        store.set_session_favorite(&saved.id, true).unwrap();
+        // 세션 편집에서 저장해도 즐겨찾기는 그대로다 (보낸 값은 무시한다).
+        let edited = store
+            .save_session(SavedSession { name: "renamed".into(), favorite: false, ..saved.clone() })
+            .unwrap();
+        assert!(edited.favorite);
+        // 새로 만드는 세션(복제 등)은 즐겨찾기가 아니다.
+        let copy = store
+            .save_session(SavedSession { id: String::new(), favorite: true, ..saved.clone() })
+            .unwrap();
+        assert!(!copy.favorite);
+        store.set_session_favorite(&saved.id, false).unwrap();
+        assert!(!store.get_session(&saved.id).unwrap().unwrap().favorite);
+        assert!(store.set_session_favorite("missing", true).is_err());
+    }
+
+    /// 즐겨찾기 칸이 없던 저장소(스키마 10)를 열면 칸이 생기고, 있던 세션은 즐겨찾기가 아니다.
+    #[test]
+    fn favorite_column_is_added_to_older_databases() {
+        let dir = std::env::temp_dir().join(format!("ssh-project-db-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("sessions.db");
+        let id = Store::open(&path)
+            .unwrap()
+            .save_session(session("old", None))
+            .unwrap()
+            .id;
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch("ALTER TABLE sessions DROP COLUMN favorite; PRAGMA user_version = 10;")
+                .unwrap();
+        }
+        let reopened = Store::open(&path).unwrap();
+        let old = reopened.get_session(&id).unwrap().unwrap();
+        assert!(!old.favorite);
+        reopened.set_session_favorite(&id, true).unwrap();
+        drop(reopened);
+        assert!(Store::open(&path).unwrap().get_session(&id).unwrap().unwrap().favorite);
     }
 
     #[test]

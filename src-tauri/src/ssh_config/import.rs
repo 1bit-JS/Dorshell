@@ -235,6 +235,7 @@ impl Importer<'_> {
             agent_key: if auth_type == AuthType::Agent { agent_key } else { None },
             agent_path: settings.identity_agent.clone(),
             forward_agent: settings.forward_agent,
+            favorite: false,
         })?;
         let id = saved.id.clone();
         self.sessions.push(saved);

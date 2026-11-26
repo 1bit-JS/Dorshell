@@ -1,8 +1,9 @@
 import { useState } from "react";
 
-import { type SavedSession, sessionAddress, sessionGroups } from "../../lib/sessions";
+import { type SavedSession, recentSessions, sessionAddress, sessionGroups } from "../../lib/sessions";
 import type { SessionStatus } from "../../lib/terminalSession";
-import { Chevron, FolderIcon, KeyIcon } from "../common/icons";
+import { ContextMenu, type MenuEntry } from "../common/ContextMenu";
+import { Chevron, ClockIcon, FolderIcon, KeyIcon, StarIcon } from "../common/icons";
 import { statusClass, statusText } from "../terminal/TerminalTabs";
 import { tr } from "../../lib/i18n";
 
@@ -29,7 +30,15 @@ interface Props {
   onEdit: (session: SavedSession) => void;
   onDuplicate: (session: SavedSession) => void;
   onDelete: (session: SavedSession) => void;
+  onToggleFavorite: (session: SavedSession) => void;
 }
+
+/** 최근 접속 묶음에 보여 줄 세션 수. */
+export const RECENT_LIMIT = 5;
+
+/** 즐겨찾기·최근 접속 묶음의 접힘 상태를 그룹과 같은 곳에 저장할 때 쓰는 이름 (그룹 이름과 겹치지 않게). */
+const FAVORITES_KEY = "\u0001favorites";
+const RECENT_KEY = "\u0001recent";
 
 function matches(s: SavedSession, query: string) {
   const q = query.trim().toLowerCase();
@@ -87,8 +96,21 @@ function loadSectionCollapsed() {
   }
 }
 
-export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onNew, onImport, onEdit, onDuplicate, onDelete }: Props) {
+export function SessionList({
+  sessions,
+  open,
+  onConnect,
+  onSplit,
+  onShowTab,
+  onNew,
+  onImport,
+  onEdit,
+  onDuplicate,
+  onDelete,
+  onToggleFavorite,
+}: Props) {
   const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState<{ x: number; y: number; session: SavedSession } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [sectionCollapsed, setSectionCollapsed] = useState(loadSectionCollapsed);
@@ -98,6 +120,9 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
   const searching = query.trim() !== "";
   const groupNames = sessionGroups(sessions);
   const anyGroupExpanded = groupNames.some((g) => !collapsed.has(g));
+  // 즐겨찾기와 최근 접속은 검색 중에는 숨긴다 (검색 결과는 아래 그룹에 나온다).
+  const favorites = searching ? [] : sessions.filter((s) => s.favorite);
+  const recent = searching ? [] : recentSessions(sessions, RECENT_LIMIT);
 
   function updateCollapsed(next: Set<string>) {
     saveCollapsed(next);
@@ -136,12 +161,26 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
     return names;
   }
 
-  function renderSession(s: SavedSession) {
+  function menuItems(s: SavedSession): MenuEntry[] {
+    return [
+      { label: tr("접속"), onSelect: () => onConnect(s) },
+      ...(onSplit ? [{ label: tr("분할해서 열기"), onSelect: () => onSplit(s) }] : []),
+      null,
+      { label: s.favorite ? tr("즐겨찾기 해제") : tr("즐겨찾기에 추가"), onSelect: () => onToggleFavorite(s) },
+      { label: tr("편집"), onSelect: () => onEdit(s) },
+      { label: tr("복제"), onSelect: () => onDuplicate(s) },
+      null,
+      { label: tr("삭제"), onSelect: () => setConfirmDeleteId(s.id), danger: true },
+    ];
+  }
+
+  /** 세션 하나. 같은 세션이 즐겨찾기·최근 접속·그룹에 함께 나오므로 `where`로 구분한다. */
+  function renderSession(s: SavedSession, where = "") {
     const jumps = jumpNames(s);
     const state = open.get(s.id);
     return (
       <div
-        key={s.id}
+        key={`${where}${s.id}`}
         className={`session-item ${state?.active ? "active" : ""}`}
         tabIndex={0}
         title={
@@ -152,7 +191,21 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
         onClick={(e) => state && !(e.target as HTMLElement).closest("button") && onShowTab(s)}
         onDoubleClick={() => onConnect(s)}
         onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onConnect(s)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY, session: s });
+        }}
       >
+        <button
+          type="button"
+          className={`favorite-toggle ${s.favorite ? "on" : ""}`}
+          onClick={() => onToggleFavorite(s)}
+          onDoubleClick={(e) => e.stopPropagation()}
+          title={s.favorite ? tr("즐겨찾기 해제") : tr("즐겨찾기에 추가")}
+          aria-pressed={s.favorite}
+        >
+          <StarIcon filled={s.favorite} />
+        </button>
         <div className="session-item-text">
           <span className="session-name">
             {state && <span className={`status-dot ${statusClass(state.status)}`} />}
@@ -250,6 +303,35 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
         </>
       )}
 
+      {!sectionCollapsed &&
+        [
+          { key: FAVORITES_KEY, label: tr("즐겨찾기"), icon: <StarIcon filled />, items: favorites },
+          { key: RECENT_KEY, label: tr("최근 접속"), icon: <ClockIcon />, items: recent },
+        ]
+          .filter((section) => section.items.length > 0)
+          .map((section) => {
+            const expanded = !collapsed.has(section.key);
+            return (
+              <div key={section.key} className="session-group named pinned">
+                <button
+                  type="button"
+                  className="session-group-header"
+                  onClick={() => toggleGroup(section.key)}
+                  aria-expanded={expanded}
+                  title={expanded ? tr("접기") : tr("펼치기")}
+                >
+                  <Chevron open={expanded} />
+                  {section.icon}
+                  <span className="session-group-name">{section.label}</span>
+                  <span className="session-group-count">{section.items.length}</span>
+                </button>
+                {expanded && (
+                  <div className="session-group-items">{section.items.map((s) => renderSession(s, section.key))}</div>
+                )}
+              </div>
+            );
+          })}
+
       {!sectionCollapsed && groups.map((group) => {
         const expanded = !group.name || searching || !collapsed.has(group.name);
         const openCount = group.items.filter((s) => open.has(s.id)).length;
@@ -270,10 +352,12 @@ export function SessionList({ sessions, open, onConnect, onSplit, onShowTab, onN
                 <span className="session-group-count">{group.items.length}</span>
               </button>
             )}
-            {expanded && <div className="session-group-items">{group.items.map(renderSession)}</div>}
+            {expanded && <div className="session-group-items">{group.items.map((s) => renderSession(s))}</div>}
           </div>
         );
       })}
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.session)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

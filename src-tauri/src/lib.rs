@@ -68,6 +68,7 @@ pub fn run() {
             commands::session_save,
             commands::session_delete,
             commands::session_touch,
+            commands::session_set_favorite,
             commands::session_secret_get,
             commands::session_secret_set,
             commands::credentials_list,
