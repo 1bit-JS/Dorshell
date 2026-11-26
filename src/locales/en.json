@@ -915,5 +915,7 @@
   "즐겨찾기에 추가": "Add to favorites",
   "즐겨찾기": "Favorites",
   "최근 접속": "Recent",
-  "세션의 별(또는 우클릭 → <b>즐겨찾기에 추가</b>)을 누르면 목록 맨 위 <b>즐겨찾기</b>에 모입니다. 최근에 접속한 세션 5개는 <b>최근 접속</b>에 나옵니다.": "Click a session's star (or right-click → <b>Add to favorites</b>) to keep it under <b>Favorites</b> at the top of the list. The 5 sessions you connected to most recently appear under <b>Recent</b>."
+  "세션의 별(또는 우클릭 → <b>즐겨찾기에 추가</b>)을 누르면 목록 맨 위 <b>즐겨찾기</b>에 모입니다. 최근에 접속한 세션 5개는 <b>최근 접속</b>에 나옵니다.": "Click a session's star (or right-click → <b>Add to favorites</b>) to keep it under <b>Favorites</b> at the top of the list. The 5 sessions you connected to most recently appear under <b>Recent</b>.",
+  "GPU 렌더링": "GPU rendering",
+  "출력이 많을 때 빠르게 그립니다. 글자가 깨지거나 화면이 멈추면 끄세요. 그래픽 드라이버에 문제가 있으면 저절로 기본 방식으로 그립니다.": "Draws faster when there is a lot of output. Turn it off if text looks garbled or the screen freezes. If the graphics driver has a problem, it falls back to the standard renderer on its own."
 }

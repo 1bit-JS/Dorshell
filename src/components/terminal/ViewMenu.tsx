@@ -134,6 +134,14 @@ export function ViewMenu({ onSearch }: Props) {
               {tr("네트워크가 끊기거나 서버가 응답하지 않아 연결이 끊기면 약 5분 동안 다시 연결해 봅니다. exit로 셸을 끝낸 창은 다시 연결하지 않습니다.")}
             </p>
 
+            <label className="checkbox view-row">
+              <input type="checkbox" checked={settings.gpu} onChange={(e) => updateTerminalSettings({ gpu: e.target.checked })} />
+              {tr("GPU 렌더링")}
+            </label>
+            <p className="hint view-hint">
+              {tr("출력이 많을 때 빠르게 그립니다. 글자가 깨지거나 화면이 멈추면 끄세요. 그래픽 드라이버에 문제가 있으면 저절로 기본 방식으로 그립니다.")}
+            </p>
+
             <button
               type="button"
               className="secondary view-search"

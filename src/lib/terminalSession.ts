@@ -2,6 +2,7 @@ import { readText as readClipboard, writeText as writeClipboard } from "@tauri-a
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 
 import { UnreachableError, withHostKeyCheck } from "./hostKeys";
@@ -66,6 +67,8 @@ export class TerminalSession {
   /** 창 밖으로 띄울 때 화면·스크롤 기록을 옮긴다. */
   private readonly serializer = new SerializeAddon();
   private readonly highlighter: LogHighlighter;
+  /** WebGL 렌더러. 끄거나, 붙이지 못했거나, GPU 컨텍스트를 잃으면 `null` (기본 DOM 렌더러로 그린다). */
+  private webgl: WebglAddon | null = null;
   private readonly stopSettings: () => void;
   /** 마지막으로 알린 상태. */
   private current: SessionStatus = { state: "connecting" };
@@ -131,7 +134,40 @@ export class TerminalSession {
   attach(container: HTMLElement) {
     if (this.term.element) container.appendChild(this.term.element);
     else this.term.open(container);
+    // WebGL 렌더러는 터미널을 DOM에 연 뒤에만 붙일 수 있다.
+    this.useGpu(terminalSettings().gpu);
     this.fit();
+  }
+
+  /** 지금 WebGL(GPU)로 그리는지. */
+  get gpuRendering() {
+    return this.webgl !== null;
+  }
+
+  /**
+   * WebGL 렌더러를 붙이거나 뗀다. 붙이지 못하면 기본 렌더러로 그린다.
+   * 창이 많으면 브라우저가 오래된 WebGL 컨텍스트부터 거둬 가는데(16개 안팎), 그러면 그 창만 기본 렌더러로 돌아간다.
+   */
+  private useGpu(enabled: boolean) {
+    if (!enabled) {
+      this.webgl?.dispose();
+      this.webgl = null;
+      return;
+    }
+    if (this.webgl || !this.term.element || this.disposed) return;
+    try {
+      const addon = new WebglAddon();
+      addon.onContextLoss(() => {
+        if (this.webgl !== addon) return;
+        this.webgl = null;
+        addon.dispose();
+      });
+      this.term.loadAddon(addon);
+      this.webgl = addon;
+    } catch {
+      // WebGL2를 쓸 수 없는 환경: 기본 렌더러로 그린다.
+      this.webgl = null;
+    }
   }
 
   /** 지금 연결의 ID (백엔드 셸 세션). 연결되어 있지 않으면 `null`. 같은 연결로 SFTP를 연다. */
@@ -231,6 +267,8 @@ export class TerminalSession {
     }
     if (this.term.options.scrollback !== s.scrollback) this.term.options.scrollback = s.scrollback;
     this.highlighter.setEnabled(s.highlight);
+    // 끄면 떼고, 켜면 다시 붙인다 (컨텍스트를 잃어 기본 렌더러로 돌아간 창도 다시 시도한다).
+    if (s.gpu !== this.gpuRendering) this.useGpu(s.gpu);
   }
 
   private onStatus(status: SessionStatus) {
@@ -391,6 +429,7 @@ export class TerminalSession {
     this.disposed = true;
     this.stopSettings();
     this.highlighter.dispose();
+    this.webgl = null;
     if (this.id) sshDisconnect(this.id).catch(() => {});
     this.id = null;
     this.term.dispose();
