@@ -51,6 +51,12 @@ pub struct HostSettings {
     pub user: Option<String>,
     /// 첫 번째 `IdentityFile` (`~` 등을 풀어 쓴 경로).
     pub identity_file: Option<String>,
+    /// `IdentityAgent`로 고른 에이전트 (파이프 경로). 없거나 `SSH_AUTH_SOCK`이면 `None` (자동).
+    pub identity_agent: Option<String>,
+    /// `IdentityAgent none`: 에이전트를 쓰지 않는다.
+    pub agent_disabled: bool,
+    /// `ForwardAgent yes` (또는 에이전트 경로).
+    pub forward_agent: bool,
     /// `ProxyJump` 목록 (첫 번째 서버부터). `none`이면 비어 있다.
     pub proxy_jump: Vec<String>,
     /// `LocalForward`·`RemoteForward`·`DynamicForward`.
@@ -218,6 +224,30 @@ impl Config {
         let identity_file = identity_files
             .first()
             .map(|f| expand_tokens(f, name, &host, port, user.as_deref()));
+        let agent_path = |v: &str| {
+            let v = v.trim().trim_matches('"');
+            // `SSH_AUTH_SOCK`, `$SSH_AUTH_SOCK`: 환경 변수에 적힌 에이전트 = 자동으로 찾는 것과 같다.
+            (!v.trim_start_matches('$').eq_ignore_ascii_case("SSH_AUTH_SOCK"))
+                .then(|| expand_tokens(v, name, &host, port, user.as_deref()))
+        };
+        let (mut identity_agent, mut agent_disabled) = (None, false);
+        match first.get("identityagent") {
+            Some(v) if v.eq_ignore_ascii_case("none") => agent_disabled = true,
+            Some(v) => identity_agent = agent_path(v),
+            None => {}
+        }
+        let forward_agent = match first.get("forwardagent").map(|v| v.trim()) {
+            None => false,
+            Some(v) if ["no", "none"].iter().any(|n| v.eq_ignore_ascii_case(n)) => false,
+            Some(v) if v.eq_ignore_ascii_case("yes") => true,
+            // 경로를 적으면 그 에이전트를 넘긴다. 쓸 에이전트가 따로 없으면 그것을 쓴다.
+            Some(v) => {
+                if identity_agent.is_none() && !agent_disabled {
+                    identity_agent = agent_path(v);
+                }
+                true
+            }
+        };
         let proxy_jump = match first.get("proxyjump") {
             Some(v) if v.eq_ignore_ascii_case("none") => Vec::new(),
             Some(v) => v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
@@ -242,6 +272,9 @@ impl Config {
             port,
             user,
             identity_file,
+            identity_agent,
+            agent_disabled,
+            forward_agent,
             proxy_jump,
             tunnels,
             warnings,

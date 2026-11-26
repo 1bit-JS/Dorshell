@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import type { KeyInfo } from "../../lib/keys";
 import { type SavedSession, sessionAddress } from "../../lib/sessions";
 import { Modal } from "../common/Modal";
 import { tr, trRich } from "../../lib/i18n";
@@ -15,13 +14,22 @@ type Status =
 interface Props {
   /** deploy: 공개키 추가, undeploy: 공개키 제거. */
   mode: "deploy" | "undeploy";
-  keyInfo: KeyInfo;
+  /** 창 제목에 보일 키 이름. */
+  keyName: string;
+  /** 접속할 때 패스프레이즈를 묻는 키. */
+  encrypted: boolean;
+  /** SSH 에이전트에 있는 키. 세션을 바꾸면 에이전트 로그인이 된다. */
+  agent: boolean;
+  /** 이 앱으로 배포한 세션 (등록한 키만 기록한다). */
+  deployedSessionIds: string[];
+  /** 이 키로 접속하는 세션. */
+  usesKey: (session: SavedSession) => boolean;
   sessions: SavedSession[];
   /** 서버에 배포한다. 비밀번호 입력을 취소하면 `null`. */
-  onDeploy: (key: KeyInfo, session: SavedSession) => Promise<{ alreadyPresent: boolean } | null>;
+  onDeploy: (session: SavedSession) => Promise<{ alreadyPresent: boolean } | null>;
   /** 서버에서 제거한다. 비밀번호 입력을 취소하면 `null`. */
-  onUndeploy: (key: KeyInfo, session: SavedSession) => Promise<{ wasPresent: boolean } | null>;
-  onSwitchSessionToKey: (session: SavedSession, key: KeyInfo) => Promise<void>;
+  onUndeploy: (session: SavedSession) => Promise<{ wasPresent: boolean } | null>;
+  onSwitchSessionToKey: (session: SavedSession) => Promise<void>;
   onSwitchSessionToPassword: (session: SavedSession) => Promise<void>;
   onFinished: () => void;
   onClose: () => void;
@@ -37,13 +45,17 @@ const STATUS_CLASS: Record<Status["state"], string> = {
 
 /**
  * 공개키를 고른 서버들의 `~/.ssh/authorized_keys`에 차례로 추가하거나 지운다.
- * 각 서버에는 세션에 설정된 방식으로 접속한다.
- * - 추가: 원하면 그 세션을 이 키로 접속하도록 바꾼다.
+ * 등록한 키 파일과 SSH 에이전트에 있는 키 모두 쓴다. 각 서버에는 세션에 설정된 방식으로 접속한다.
+ * - 추가: 원하면 그 세션을 이 키로 접속하도록 바꾼다 (에이전트 키면 에이전트 로그인).
  * - 제거: 이 키로 접속하던 세션은 더 이상 키로 들어갈 수 없으므로 비밀번호 접속으로 되돌린다.
  */
 export function KeyDeployDialog({
   mode,
-  keyInfo,
+  keyName,
+  encrypted,
+  agent,
+  deployedSessionIds,
+  usesKey,
   sessions,
   onDeploy,
   onUndeploy,
@@ -53,8 +65,7 @@ export function KeyDeployDialog({
   onClose,
 }: Props) {
   const removing = mode === "undeploy";
-  const deployedIds = new Set(keyInfo.deployments.map((d) => d.sessionId));
-  const usesKey = (s: SavedSession) => s.authType === "key" && s.keyPath === keyInfo.path;
+  const deployedIds = new Set(deployedSessionIds);
   // 제거할 때는 이 앱으로 배포한 서버를 미리 골라 둔다.
   const [selected, setSelected] = useState<Set<string>>(() => (removing ? new Set(deployedIds) : new Set()));
   const [switchAuth, setSwitchAuth] = useState(true);
@@ -75,7 +86,7 @@ export function KeyDeployDialog({
   /** 서버 하나를 처리하고 결과 문구를 돌려준다. 비밀번호 입력을 취소하면 `null`. */
   async function runOne(session: SavedSession): Promise<string | null> {
     if (removing) {
-      const result = await onUndeploy(keyInfo, session);
+      const result = await onUndeploy(session);
       if (!result) return null;
       let message = result.wasPresent ? tr("공개키 제거됨") : tr("서버에 없었음");
       if (switchAuth && usesKey(session)) {
@@ -84,12 +95,12 @@ export function KeyDeployDialog({
       }
       return message;
     }
-    const result = await onDeploy(keyInfo, session);
+    const result = await onDeploy(session);
     if (!result) return null;
     let message = result.alreadyPresent ? tr("이미 등록되어 있음") : tr("공개키 추가됨");
     if (switchAuth && !usesKey(session)) {
-      await onSwitchSessionToKey(session, keyInfo);
-      message += tr(" · 이 키로 접속하도록 변경");
+      await onSwitchSessionToKey(session);
+      message += agent ? tr(" · SSH 에이전트 로그인으로 변경") : tr(" · 이 키로 접속하도록 변경");
     }
     return message;
   }
@@ -120,7 +131,7 @@ export function KeyDeployDialog({
 
   return (
     <Modal
-      title={removing ? tr("\"{{name}}\" 서버에서 제거", { name: keyInfo.name }) : tr("\"{{name}}\" 서버에 배포", { name: keyInfo.name })}
+      title={removing ? tr("\"{{name}}\" 서버에서 제거", { name: keyName }) : tr("\"{{name}}\" 서버에 배포", { name: keyName })}
       onClose={() => !running && onClose()}
     >
       <div className="connect-form">
@@ -180,7 +191,10 @@ export function KeyDeployDialog({
             ? tr("이 키로 접속하던 세션은 비밀번호 접속으로 되돌리기")
             : tr("배포한 뒤 그 세션을 이 키로 접속하도록 바꾸기")}
         </label>
-        {!removing && switchAuth && keyInfo.encrypted && (
+        {!removing && switchAuth && agent && (
+          <p className="hint">{tr("세션의 인증 방식을 SSH 에이전트로 바꾸고 이 키를 쓰게 합니다.")}</p>
+        )}
+        {!removing && switchAuth && encrypted && (
           <p className="hint">{tr("암호가 걸린 키라서 접속할 때 패스프레이즈를 묻습니다 (저장할 수 있습니다).")}</p>
         )}
         {removing && !switchAuth && selectedUsingKey.length > 0 && (

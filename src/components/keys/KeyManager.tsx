@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { type AgentKey, type AgentKeys, agentKeys } from "../../lib/agent";
 import { isComposing } from "../../lib/ime";
-import { FORMAT_LABELS, type KeyInfo, removeKey, renameKey } from "../../lib/keys";
+import { type DeploySource, FORMAT_LABELS, type KeyInfo, removeKey, renameKey } from "../../lib/keys";
 import type { SavedSession } from "../../lib/sessions";
 import { KeyIcon } from "../common/icons";
 import { Modal } from "../common/Modal";
@@ -16,9 +17,11 @@ interface Props {
   sessions: SavedSession[];
   /** 키나 세션이 바뀌었을 때 (목록 다시 읽기). */
   onChanged: () => void;
-  onDeploy: (key: KeyInfo, session: SavedSession) => Promise<{ alreadyPresent: boolean } | null>;
-  onUndeploy: (key: KeyInfo, session: SavedSession) => Promise<{ wasPresent: boolean } | null>;
+  onDeploy: (source: DeploySource, session: SavedSession) => Promise<{ alreadyPresent: boolean } | null>;
+  onUndeploy: (source: DeploySource, session: SavedSession) => Promise<{ wasPresent: boolean } | null>;
   onSwitchSessionToKey: (session: SavedSession, key: KeyInfo) => Promise<void>;
+  /** 세션을 SSH 에이전트 로그인으로 바꾸고 이 키를 쓰게 한다. */
+  onSwitchSessionToAgent: (session: SavedSession, key: AgentKey) => Promise<void>;
   onSwitchSessionToPassword: (session: SavedSession) => Promise<void>;
   onClose: () => void;
 }
@@ -26,11 +29,11 @@ interface Props {
 type SubDialog =
   | { kind: "create" }
   | { kind: "import" }
-  | { kind: "deploy"; key: KeyInfo }
-  | { kind: "undeploy"; key: KeyInfo }
+  | { kind: "deploy" | "undeploy"; key: KeyInfo }
+  | { kind: "deploy" | "undeploy"; agentKey: AgentKey }
   | { kind: "passphrase"; key: KeyInfo };
 
-/** 키 목록과 생성·가져오기·배포·패스프레이즈 변경·삭제. */
+/** 키 목록과 생성·가져오기·배포·패스프레이즈 변경·삭제. SSH 에이전트에 있는 키도 보여 주고 배포한다. */
 export function KeyManager({
   keys,
   sessions,
@@ -38,6 +41,7 @@ export function KeyManager({
   onDeploy,
   onUndeploy,
   onSwitchSessionToKey,
+  onSwitchSessionToAgent,
   onSwitchSessionToPassword,
   onClose,
 }: Props) {
@@ -49,7 +53,32 @@ export function KeyManager({
   const [error, setError] = useState<string | null>(null);
   const sessionsById = new Map(sessions.map((s) => [s.id, s]));
   // 이 키를 쓰는 세션 (세션 편집에서 고른 키 파일 경로가 같은 것).
-  const usedBy = (key: KeyInfo) => sessions.filter((s) => s.authType === "key" && s.keyPath === key.path);
+  const usesFile = (key: KeyInfo) => (s: SavedSession) => s.authType === "key" && s.keyPath === key.path;
+  const usedBy = (key: KeyInfo) => sessions.filter(usesFile(key));
+  // 에이전트 키는 세션 편집에서 그 키를 고른 세션만 센다 ("차례로 시도"는 어느 키로 들어갈지 모른다).
+  const usesAgentKey = (key: AgentKey) => (s: SavedSession) => s.authType === "agent" && s.agentKey === key.fingerprint;
+
+  const [agent, setAgent] = useState<{ found: AgentKeys | null; error: string | null; loading: boolean }>({
+    found: null,
+    error: null,
+    loading: true,
+  });
+  const loadAgent = useCallback(async (cancelled: () => boolean = () => false) => {
+    setAgent((prev) => ({ ...prev, loading: true }));
+    try {
+      const found = await agentKeys(null);
+      if (!cancelled()) setAgent({ found, error: null, loading: false });
+    } catch (err) {
+      if (!cancelled()) setAgent({ found: null, error: String(err), loading: false });
+    }
+  }, []);
+  useEffect(() => {
+    let stop = false;
+    void loadAgent(() => stop);
+    return () => {
+      stop = true;
+    };
+  }, [loadAgent]);
 
   function done(message: string) {
     setDialog(null);
@@ -69,7 +98,7 @@ export function KeyManager({
     }
   }
 
-  async function copyPublicKey(key: KeyInfo) {
+  async function copyPublicKey(key: { name: string; publicKey: string }) {
     try {
       await navigator.clipboard.writeText(key.publicKey);
       setNotice(tr("\"{{name}}\" 공개키를 클립보드에 복사했습니다.", { name: key.name }));
@@ -257,6 +286,94 @@ export function KeyManager({
             })}
           </ul>
         )}
+
+        <section className="agent-keys">
+          <div className="agent-keys-head">
+            <h3>{tr("SSH 에이전트의 키")}</h3>
+            <button type="button" className="secondary" onClick={() => void loadAgent()} disabled={agent.loading}>
+              {tr("다시 찾기")}
+            </button>
+          </div>
+          <p className="hint">
+            {tr("Bitwarden·1Password·KeePassXC·Pageant 같은 에이전트 앱에 있는 키입니다. 서버에 배포하면서 세션을 SSH 에이전트 로그인으로 바꿀 수 있습니다.")}
+          </p>
+          {agent.loading ? (
+            <p className="hint">{tr("에이전트에서 키를 찾는 중...")}</p>
+          ) : agent.error ? (
+            <p className="hint">{agent.error}</p>
+          ) : agent.found && agent.found.keys.length === 0 ? (
+            <p className="hint">
+              {tr("{{source}} 에이전트에 키가 없습니다. 에이전트 앱에 SSH 키를 넣으세요.", { source: agent.found.source })}
+            </p>
+          ) : (
+            agent.found && (
+              <ul className="key-list">
+                {agent.found.keys.map((key) => {
+                  const name = agentKeyName(key);
+                  const users = sessions.filter(usesAgentKey(key));
+                  return (
+                    <li key={key.fingerprint} className="key-card">
+                      <div className="key-card-head">
+                        <span className="key-card-icon">
+                          <KeyIcon size={16} />
+                        </span>
+                        <span className="key-name">{name}</span>
+                        <span className="badge">{key.algorithm}</span>
+                        {key.certificate && <span className="badge">{tr("인증서")}</span>}
+                        <span className="badge badge-muted">{agent.found?.source}</span>
+                      </div>
+                      <div className="key-meta">
+                        <span className="mono" title={tr("SHA-256 지문")}>
+                          {key.fingerprint}
+                        </span>
+                      </div>
+                      {users.length > 0 && (
+                        <div className="key-usage">
+                          <span>
+                            {tr("이 키로 접속하는 세션:")}{" "}
+                            {users.map((s) => (
+                              <span key={s.id} className="chip">
+                                {s.name}
+                              </span>
+                            ))}
+                          </span>
+                        </div>
+                      )}
+                      <div className="key-actions">
+                        {!key.certificate && (
+                          <>
+                            <button type="button" onClick={() => setDialog({ kind: "deploy", agentKey: key })} disabled={!key.publicKey}>
+                              {tr("서버에 배포")}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => setDialog({ kind: "undeploy", agentKey: key })}
+                              disabled={!key.publicKey}
+                            >
+                              {tr("서버에서 제거")}
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => copyPublicKey({ name, publicKey: key.publicKey })}
+                          disabled={!key.publicKey}
+                        >
+                          {tr("공개키 복사")}
+                        </button>
+                      </div>
+                      {key.certificate && (
+                        <p className="hint">{tr("인증서는 서버가 발급 기관(CA)을 믿도록 설정해 두면 배포하지 않아도 접속됩니다.")}</p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          )}
+        </section>
       </div>
 
       {dialog?.kind === "create" && (
@@ -272,19 +389,45 @@ export function KeyManager({
           onClose={() => setDialog(null)}
         />
       )}
-      {(dialog?.kind === "deploy" || dialog?.kind === "undeploy") && (
-        <KeyDeployDialog
-          mode={dialog.kind}
-          keyInfo={dialog.key}
-          sessions={sessions}
-          onDeploy={onDeploy}
-          onUndeploy={onUndeploy}
-          onSwitchSessionToKey={onSwitchSessionToKey}
-          onSwitchSessionToPassword={onSwitchSessionToPassword}
-          onFinished={onChanged}
-          onClose={() => setDialog(null)}
-        />
-      )}
+      {(dialog?.kind === "deploy" || dialog?.kind === "undeploy") &&
+        ("key" in dialog ? (
+          <KeyDeployDialog
+            mode={dialog.kind}
+            keyName={dialog.key.name}
+            encrypted={dialog.key.encrypted}
+            agent={false}
+            deployedSessionIds={dialog.key.deployments.map((d) => d.sessionId)}
+            usesKey={usesFile(dialog.key)}
+            sessions={sessions}
+            onDeploy={(s) => onDeploy({ keyId: dialog.key.id }, s)}
+            onUndeploy={(s) => onUndeploy({ keyId: dialog.key.id }, s)}
+            onSwitchSessionToKey={(s) => onSwitchSessionToKey(s, dialog.key)}
+            onSwitchSessionToPassword={onSwitchSessionToPassword}
+            onFinished={onChanged}
+            onClose={() => setDialog(null)}
+          />
+        ) : (
+          <KeyDeployDialog
+            mode={dialog.kind}
+            keyName={agentKeyName(dialog.agentKey)}
+            encrypted={false}
+            agent
+            deployedSessionIds={[]}
+            usesKey={usesAgentKey(dialog.agentKey)}
+            sessions={sessions}
+            onDeploy={(s) => onDeploy({ publicKey: dialog.agentKey.publicKey }, s)}
+            onUndeploy={(s) => onUndeploy({ publicKey: dialog.agentKey.publicKey }, s)}
+            onSwitchSessionToKey={(s) => onSwitchSessionToAgent(s, dialog.agentKey)}
+            onSwitchSessionToPassword={onSwitchSessionToPassword}
+            onFinished={onChanged}
+            onClose={() => setDialog(null)}
+          />
+        ))}
     </Modal>
   );
+}
+
+/** 에이전트 키 이름: 에이전트 앱에서 붙인 이름(주석), 없으면 알고리즘. */
+function agentKeyName(key: AgentKey) {
+  return key.comment || key.algorithm;
 }

@@ -19,10 +19,11 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 **Sessions and connections**
 - Saved sessions with groups and search, plus quick connect
 - Password and public key authentication (OpenSSH, PEM and PuTTY `.ppk` keys), plus keyboard-interactive prompts such as verification codes (OTP)
+- SSH agent login with keys kept in Bitwarden, 1Password, KeePassXC, Windows OpenSSH Agent or Pageant, and optional agent forwarding (`ssh -A`)
 - Jump hosts (ProxyJump), chained up to 8 hops: a jump host can have its own jump host
 - Host key verification against `known_hosts`, with a warning when a key changes; keys marked `@revoked` are refused
 - Named accounts (user name + password or key) that several sessions can share
-- Import hosts from `~/.ssh/config` (`HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`, port forwards, `Include` and wildcard defaults)
+- Import hosts from `~/.ssh/config` (`HostName`, `Port`, `User`, `IdentityFile`, `IdentityAgent`, `ForwardAgent`, `ProxyJump`, port forwards, `Include` and wildcard defaults)
 
 **Terminal**
 - Tabs and split panes; drag panes and tabs to rearrange them
@@ -45,7 +46,7 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 
 **Keys and secrets**
 - Generate Ed25519, RSA (3072/4096) and ECDSA P-256 keys; import existing keys; convert `.ppk`
-- Install or remove a public key in the server's `authorized_keys`
+- Install or remove a public key in the server's `authorized_keys` (including keys held by an SSH agent such as Bitwarden)
 - Saved passwords and passphrases are encrypted with a master password (Argon2id → AES-256-GCM); optional auto-unlock with Windows DPAPI
 
 **Other**
@@ -53,7 +54,7 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 - English and Korean interface, switchable at any time without dropping connections
 
 ### Planned
-SSH agent support, and installers with automatic updates.
+Installers with automatic updates.
 
 ## Building from source
 

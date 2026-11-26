@@ -11,6 +11,8 @@ use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, load_secret_key};
 use russh::{MethodKind, MethodSet};
 use serde::Deserialize;
 
+use super::agent::{self, AgentSource};
+use russh::keys::agent::AgentIdentity;
 use super::forward::RemoteForwards;
 use super::host_key::HostKeyVerifier;
 use super::interactive::{AuthPrompt, PromptField, Prompter, is_password_prompt};
@@ -43,6 +45,11 @@ pub enum Auth {
         key_path: String,
         passphrase: Option<String>,
     },
+    /// SSH 에이전트에 있는 키. `key`(`SHA256:` 지문)가 있으면 그 키만 쓰고, 없으면 차례로 시도한다.
+    Agent {
+        #[serde(default)]
+        key: Option<String>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -52,6 +59,12 @@ pub struct Target {
     pub port: u16,
     pub username: String,
     pub auth: Auth,
+    /// 쓸 SSH 에이전트 ([`AgentSource::parse`], 비우면 자동). 에이전트 인증과 포워딩에 쓴다.
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// 셸에서 이 PC의 에이전트를 쓰게 한다 (`ssh -A`). 대상 서버에만 적용한다.
+    #[serde(default)]
+    pub forward_agent: bool,
 }
 
 impl Target {
@@ -111,7 +124,10 @@ pub async fn connect_with(
             let session = open_hop(&config, opened.last(), hop, known_hosts, true, prompter).await?;
             opened.push(session);
         }
-        let verifier = verifier(target, known_hosts);
+        let mut verifier = verifier(target, known_hosts);
+        if target.forward_agent {
+            verifier.agent_forward = Some(AgentSource::parse(target.agent.as_deref()));
+        }
         let remote_forwards = verifier.forwards.clone();
         let session = open_hop_with(&config, opened.last(), target, verifier, false, prompter).await?;
         anyhow::Ok((session, remote_forwards))
@@ -145,6 +161,7 @@ fn verifier(t: &Target, known_hosts: &KnownHostsFiles) -> HostKeyVerifier {
         port: t.port,
         files: known_hosts.clone(),
         forwards: RemoteForwards::default(),
+        agent_forward: None,
     }
 }
 
@@ -256,6 +273,7 @@ async fn authenticate(
                 .authenticate_publickey(&target.username, key)
                 .await?
         }
+        Auth::Agent { key } => agent_auth(session, target, key.as_deref()).await?,
     };
     let AuthResult::Failure {
         remaining_methods,
@@ -282,7 +300,84 @@ async fn authenticate(
         Auth::Password { .. } => tr!("사용자 이름 또는 비밀번호가 올바르지 않습니다."),
         Auth::Key { .. } =>
             tr!("서버가 이 키를 허용하지 않았습니다. 사용자 이름과 키를 확인하세요."),
+        Auth::Agent { .. } => tr!(
+            "서버가 에이전트의 키를 허용하지 않았습니다. 사용자 이름을 확인하고, 에이전트에 이 서버용 키가 있는지 확인하세요."
+        ),
     });
+}
+
+/// 에이전트의 키를 차례로 시도한다. 통과했거나 서버가 다음 단계(인증 코드 등)를 물으면 거기서 멈추고,
+/// 모두 거절되면 마지막 결과를 돌려준다.
+async fn agent_auth(
+    session: &mut Session,
+    target: &Target,
+    key: Option<&str>,
+) -> anyhow::Result<AuthResult> {
+    let (mut client, identities, source) =
+        agent::connect(&AgentSource::parse(target.agent.as_deref())).await?;
+    let chosen: Vec<_> = identities
+        .into_iter()
+        .filter(|id| key.is_none_or(|k| agent::fingerprint(id) == k))
+        .collect();
+    if chosen.is_empty() {
+        bail!(match key {
+            Some(_) => tr!(
+                "에이전트({{source}})에 이 세션에서 고른 키가 없습니다. 에이전트 앱에 키가 있는지 확인하거나 세션 편집에서 다시 고르세요.",
+                source = source
+            ),
+            None => tr!("에이전트({{source}})에 키가 없습니다. 에이전트 앱에 SSH 키를 넣으세요.", source = source),
+        });
+    }
+    let mut last = None;
+    for identity in &chosen {
+        let public = identity.public_key();
+        let hash_alg = if public.algorithm().is_rsa() {
+            session
+                .best_supported_rsa_hash()
+                .await?
+                .unwrap_or(Some(HashAlg::Sha256))
+        } else {
+            None
+        };
+        let result = sign_in_with(session, &target.username, identity, hash_alg, &mut client).await;
+        let result = result.map_err(|e| match e {
+            russh::AgentAuthError::Send(_) => anyhow!(tr!(
+                "서버가 연결을 끊었습니다. 에이전트에 키가 많으면 서버가 시도 횟수를 넘었다고 끊을 수 있습니다. 세션 편집에서 쓸 키를 고르세요."
+            )),
+            russh::AgentAuthError::Key(e) => anyhow!(tr!(
+                "에이전트가 서명하지 않았습니다 (에이전트 앱에서 거절했거나 잠겨 있을 수 있습니다): {{e}}",
+                e = e
+            )),
+        })?;
+        match result {
+            AuthResult::Success => return Ok(result),
+            AuthResult::Failure { partial_success: true, .. } => return Ok(result),
+            failure => last = Some(failure),
+        }
+    }
+    Ok(last.expect("chosen is not empty"))
+}
+
+/// 에이전트의 키(또는 인증서) 하나로 로그인해 본다. 서명은 에이전트가 한다.
+async fn sign_in_with(
+    session: &mut Session,
+    username: &str,
+    identity: &AgentIdentity,
+    hash_alg: Option<HashAlg>,
+    client: &mut agent::Client,
+) -> Result<AuthResult, russh::AgentAuthError> {
+    match identity {
+        AgentIdentity::PublicKey { key, .. } => {
+            session
+                .authenticate_publickey_with(username, key.clone(), hash_alg, client)
+                .await
+        }
+        AgentIdentity::Certificate { certificate, .. } => {
+            session
+                .authenticate_certificate_with(username, certificate.clone(), hash_alg, client)
+                .await
+        }
+    }
 }
 
 fn unsupported_methods(methods: &MethodSet) -> String {
