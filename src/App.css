@@ -2837,7 +2837,9 @@ code {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 290px;
+  width: 310px;
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
   padding: 12px;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -2895,12 +2897,82 @@ code {
   font-size: 11px;
 }
 
-.hl-red { color: #f0706a; }
-.hl-yellow { color: #e5c07b; }
-.hl-green { color: #7ec699; }
-.hl-gray { color: #7f848e; }
-.hl-blue { color: #61afef; }
-.hl-purple { color: #c678dd; }
+/* 보기 메뉴: 테마 고르기 */
+.view-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.view-themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.view-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 3px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  text-align: left;
+}
+
+.view-theme:hover {
+  border-color: var(--muted);
+}
+
+.view-theme.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.view-theme-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.view-theme-swatches {
+  display: flex;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.view-theme-swatches i {
+  width: 8px;
+  height: 6px;
+  border-radius: 1px;
+}
+
+.view-theme-name {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-font {
+  flex: 1;
+  max-width: 170px;
+}
+
+.view-hl-sample {
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
 
 .command-confirm {
   display: flex;

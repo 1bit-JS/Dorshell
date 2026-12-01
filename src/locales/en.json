@@ -490,7 +490,6 @@
   "앱 밖의 창에 띄워 둔 탭": "Tab popped out of the app",
   "모두 선택": "Select all",
   "스크롤 기록 지우기": "Clear scrollback",
-  "보기: 글꼴 크기, 로그 강조, 자동 재접속, 찾기": "View: font size, log highlighting, auto reconnect, find",
   "보기 설정": "View settings",
   "글꼴 크기": "Font size",
   "작게 (Ctrl+-)": "Smaller (Ctrl+-)",
@@ -499,8 +498,6 @@
   "기본": "Default",
   "Ctrl+휠, Ctrl+= / Ctrl+- / Ctrl+0으로도 바꿉니다.": "Also Ctrl+Wheel, Ctrl+= / Ctrl+- / Ctrl+0.",
   "로그 강조": "Log highlighting",
-  "시각": "time",
-  "를 색으로 칠합니다. 이미 색이 있는 출력과 vim 같은 전체 화면 프로그램은 그대로 둡니다.": " are colored. Output that already has color and full-screen programs like vim are left as is.",
   "스크롤백": "Scrollback",
   "{{value}}줄": "{{value}} lines",
   " → {{value}}에 분할": " → Split: {{value}}",
@@ -917,5 +914,13 @@
   "최근 접속": "Recent",
   "세션의 별(또는 우클릭 → <b>즐겨찾기에 추가</b>)을 누르면 목록 맨 위 <b>즐겨찾기</b>에 모입니다. 최근에 접속한 세션 5개는 <b>최근 접속</b>에 나옵니다.": "Click a session's star (or right-click → <b>Add to favorites</b>) to keep it under <b>Favorites</b> at the top of the list. The 5 sessions you connected to most recently appear under <b>Recent</b>.",
   "GPU 렌더링": "GPU rendering",
-  "출력이 많을 때 빠르게 그립니다. 글자가 깨지거나 화면이 멈추면 끄세요. 그래픽 드라이버에 문제가 있으면 저절로 기본 방식으로 그립니다.": "Draws faster when there is a lot of output. Turn it off if text looks garbled or the screen freezes. If the graphics driver has a problem, it falls back to the standard renderer on its own."
+  "고대비": "High contrast",
+  "보기: 테마, 글꼴, 로그 강조, 자동 재접속, 찾기": "View: theme, font, log highlighting, auto reconnect, search",
+  "테마": "Theme",
+  "글꼴": "Font",
+  "기본 (Cascadia Mono · Consolas · D2Coding)": "Default (Cascadia Mono · Consolas · D2Coding)",
+  "이 PC에 있는 고정폭 글꼴을 고르거나 이름을 직접 넣습니다. 그 글꼴에 없는 한글은 기본 글꼴로 그립니다.": "Pick a monospace font installed on this PC, or type its name. Korean characters missing from that font are drawn with the default font.",
+  "로그 수준, 시각, HTTP 5xx·4xx, IP를 색으로 칠합니다. 이미 색이 있는 출력과 vim 같은 전체 화면 프로그램은 그대로 둡니다.": "Colors log levels, timestamps, HTTP 5xx/4xx and IP addresses. Output that already has colors and full-screen programs such as vim are left alone.",
+  "밝은 테마": "Light",
+  "그래픽 카드로 그려서 CPU를 덜 쓰고, 큰 창이나 전체 화면 프로그램을 부드럽게 그립니다. 글자가 깨지거나 화면이 멈추면 끄세요. 쓸 수 없으면 저절로 기본 방식으로 그립니다.": "Draws with the graphics card, using less CPU and keeping large panes and full-screen programs smooth. Turn it off if text looks garbled or the screen freezes. If it is unavailable, the standard renderer is used on its own."
 }

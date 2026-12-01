@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { isComposing } from "../../lib/ime";
 import type { TerminalSession } from "../../lib/terminalSession";
+import { terminalSettings } from "../../lib/terminalSettings";
+import { themeById } from "../../lib/terminalThemes";
 import { tr } from "../../lib/i18n";
 
 interface Props {
@@ -10,15 +12,18 @@ interface Props {
   onClose: () => void;
 }
 
-/** 찾은 곳 표시 색. `#RRGGBB`만 된다. */
-const DECORATIONS: ISearchOptions["decorations"] = {
-  matchBackground: "#5c4b1a",
-  matchBorder: "#7a6424",
-  matchOverviewRuler: "#a8862a",
-  activeMatchBackground: "#b8862a",
-  activeMatchBorder: "#ffd27a",
-  activeMatchColorOverviewRuler: "#ffd27a",
-};
+/** 찾은 곳 표시 색: 지금 테마에 맞춘다 (밝은 배경에서 어두운 표시가 글자를 가리지 않게). */
+function decorations(): ISearchOptions["decorations"] {
+  const { search } = themeById(terminalSettings().theme);
+  return {
+    matchBackground: search.match,
+    matchBorder: search.matchBorder,
+    matchOverviewRuler: search.matchBorder,
+    activeMatchBackground: search.active,
+    activeMatchBorder: search.activeBorder,
+    activeMatchColorOverviewRuler: search.activeBorder,
+  };
+}
 
 /** 터미널 내용(스크롤백 포함)에서 찾기. 긴 로그에서 원하는 줄로 바로 간다. Enter 다음, Shift+Enter 이전, Esc 닫기. */
 export function TerminalSearch({ session, onClose }: Props) {
@@ -40,7 +45,7 @@ export function TerminalSearch({ session, onClose }: Props) {
     };
   }, [session]);
 
-  const options = (incremental: boolean): ISearchOptions => ({ caseSensitive, regex, incremental, decorations: DECORATIONS });
+  const options = (incremental: boolean): ISearchOptions => ({ caseSensitive, regex, incremental, decorations: decorations() });
 
   function find(backward: boolean, incremental = false) {
     if (!query) {

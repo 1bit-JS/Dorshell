@@ -9,6 +9,7 @@ import { UnreachableError, withHostKeyCheck } from "./hostKeys";
 import { LogHighlighter } from "./logHighlight";
 import { confirmPaste, pasteMayRun, sanitizePaste } from "./pasteGuard";
 import { type TerminalSettings, onTerminalSettings, terminalSettings } from "./terminalSettings";
+import { fontFamilyCss, themeById } from "./terminalThemes";
 import { type ConnectParams, sshConnect, sshDisconnect, sshRedirect, sshResize, sshWrite } from "./ssh";
 import { tr } from "./i18n";
 
@@ -67,8 +68,17 @@ export class TerminalSession {
   /** 창 밖으로 띄울 때 화면·스크롤 기록을 옮긴다. */
   private readonly serializer = new SerializeAddon();
   private readonly highlighter: LogHighlighter;
+  /** 지금 쓰는 테마 id (바뀌었을 때만 색을 다시 넣는다). */
+  private themeId: string;
   /** WebGL 렌더러. 끄거나, 붙이지 못했거나, GPU 컨텍스트를 잃으면 `null` (기본 DOM 렌더러로 그린다). */
   private webgl: WebglAddon | null = null;
+  /** 마지막으로 본 GPU 렌더링 설정. 설정이 꺼짐→켜짐으로 바뀔 때만 다시 붙인다. */
+  private gpuSetting = terminalSettings().gpu;
+  /**
+   * 붙이지 못했거나 컨텍스트를 잃었다. 다른 설정이 바뀌거나 창을 옮길 때마다 다시 붙이면
+   * 컨텍스트 한도를 넘은 창끼리 서로 빼앗는 일이 생기므로, 설정을 껐다 켤 때까지 기본 렌더러로 둔다.
+   */
+  private gpuFailed = false;
   private readonly stopSettings: () => void;
   /** 마지막으로 알린 상태. */
   private current: SessionStatus = { state: "connecting" };
@@ -79,19 +89,22 @@ export class TerminalSession {
     private readonly notify: (status: SessionStatus) => void,
   ) {
     const settings = terminalSettings();
+    const theme = themeById(settings.theme);
+    this.themeId = settings.theme;
     this.term = new Terminal({
       cursorBlink: true,
-      fontFamily: '"Cascadia Mono", Consolas, "D2Coding", monospace',
+      fontFamily: fontFamilyCss(settings.fontFamily),
       fontSize: settings.fontSize,
       scrollback: settings.scrollback,
-      theme: { background: "#1e1f22" },
+      theme: theme.colors,
+      minimumContrastRatio: theme.minimumContrastRatio ?? 1,
       // 로그 강조와 검색 결과 표시는 장식(decoration) API를 쓴다.
       allowProposedApi: true,
     });
     this.term.loadAddon(this.fitAddon);
     this.term.loadAddon(this.search);
     this.term.loadAddon(this.serializer);
-    this.highlighter = new LogHighlighter(this.term);
+    this.highlighter = new LogHighlighter(this.term, theme.highlight);
     this.highlighter.setEnabled(settings.highlight);
     this.stopSettings = onTerminalSettings((s) => this.applySettings(s));
     // 셸 연동: 명령이 끝날 때마다 `ESC ] 1337 ; SshProjectCommand=<연결 ID>;<종료 코드>;<명령 base64> ESC \`
@@ -135,7 +148,7 @@ export class TerminalSession {
     if (this.term.element) container.appendChild(this.term.element);
     else this.term.open(container);
     // WebGL 렌더러는 터미널을 DOM에 연 뒤에만 붙일 수 있다.
-    this.useGpu(terminalSettings().gpu);
+    if (!this.gpuFailed) this.useGpu(this.gpuSetting);
     this.fit();
   }
 
@@ -160,6 +173,7 @@ export class TerminalSession {
       addon.onContextLoss(() => {
         if (this.webgl !== addon) return;
         this.webgl = null;
+        this.gpuFailed = true;
         addon.dispose();
       });
       this.term.loadAddon(addon);
@@ -167,6 +181,7 @@ export class TerminalSession {
     } catch {
       // WebGL2를 쓸 수 없는 환경: 기본 렌더러로 그린다.
       this.webgl = null;
+      this.gpuFailed = true;
     }
   }
 
@@ -261,14 +276,28 @@ export class TerminalSession {
   }
 
   private applySettings(s: TerminalSettings) {
-    if (this.term.options.fontSize !== s.fontSize) {
+    if (this.themeId !== s.theme) {
+      this.themeId = s.theme;
+      const theme = themeById(s.theme);
+      // 렌더러(WebGL 포함)가 글자를 새 색으로 다시 그린다.
+      this.term.options.theme = theme.colors;
+      this.term.options.minimumContrastRatio = theme.minimumContrastRatio ?? 1;
+      this.highlighter.setColors(theme.highlight);
+    }
+    const fontFamily = fontFamilyCss(s.fontFamily);
+    if (this.term.options.fontFamily !== fontFamily || this.term.options.fontSize !== s.fontSize) {
+      this.term.options.fontFamily = fontFamily;
       this.term.options.fontSize = s.fontSize;
       this.fit();
     }
     if (this.term.options.scrollback !== s.scrollback) this.term.options.scrollback = s.scrollback;
     this.highlighter.setEnabled(s.highlight);
-    // 끄면 떼고, 켜면 다시 붙인다 (컨텍스트를 잃어 기본 렌더러로 돌아간 창도 다시 시도한다).
-    if (s.gpu !== this.gpuRendering) this.useGpu(s.gpu);
+    // 설정을 바꿨을 때만: 끄면 떼고, 켜면 다시 붙인다 (컨텍스트를 잃었던 창도 이때 다시 시도한다).
+    if (s.gpu !== this.gpuSetting) {
+      this.gpuSetting = s.gpu;
+      this.gpuFailed = false;
+      this.useGpu(s.gpu);
+    }
   }
 
   private onStatus(status: SessionStatus) {

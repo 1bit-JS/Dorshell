@@ -30,8 +30,8 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 - Synchronized input across panes
 - Pop a pane, or a whole tab, out into its own window (for example on another monitor), with an always-on-top option
 - Log highlighting (levels, timestamps, HTTP errors, IP addresses) that only colors the screen, never the output
-- Search, adjustable font size and scrollback
-- WebGL (GPU) rendering keeps heavy output fast; it falls back to the standard renderer when unavailable and can be turned off in the View menu
+- Five color themes (Default, Light, High contrast, Solarized Dark and Light), font choice, search, adjustable font size and scrollback; log highlighting follows the theme
+- WebGL (GPU) rendering uses less CPU and keeps large panes and full-screen redraws smooth; it falls back to the standard renderer when unavailable and can be turned off in the View menu
 - Automatic reconnect when the network drops or the server stops responding (not when you end the shell with `exit`), retrying for about 5 minutes
 - Copy and paste like Windows Terminal; multi-line pastes are confirmed first when the receiving program would run them right away
 

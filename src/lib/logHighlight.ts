@@ -1,5 +1,7 @@
 import type { IDecoration, IDisposable, IMarker, Terminal } from "@xterm/xterm";
 
+import type { HighlightColors } from "./terminalThemes";
+
 /**
  * 로그 강조: 화면에 그려진 줄에서 로그 수준(ERROR·WARN…), 시각, HTTP 4xx/5xx 같은 부분에 글자색을 덧입힌다.
  *
@@ -8,18 +10,20 @@ import type { IDecoration, IDisposable, IMarker, Terminal } from "@xterm/xterm";
  * 화면이 다시 그려질 때 그 줄을 다시 보고 칠하므로, less처럼 같은 줄을 덮어쓰는 프로그램에서도 맞는다.
  */
 
+/** 칠할 색. 실제 색은 테마가 정한다 (밝은 배경에서도 잘 보이게). */
+type Color = keyof HighlightColors;
+
 interface Rule {
   pattern: RegExp;
-  color: string;
+  color: Color;
 }
 
-// 색은 터미널 배경(#1e1f22)에서 잘 보이는 것으로 고른다. `#RRGGBB`만 된다.
-const RED = "#f0706a";
-const YELLOW = "#e5c07b";
-const GREEN = "#7ec699";
-const BLUE = "#61afef";
-const GRAY = "#7f848e";
-const PURPLE = "#c678dd";
+const RED: Color = "red";
+const YELLOW: Color = "yellow";
+const GREEN: Color = "green";
+const BLUE: Color = "blue";
+const GRAY: Color = "gray";
+const PURPLE: Color = "purple";
 
 const RULES: Rule[] = [
   // 로그 수준
@@ -45,8 +49,8 @@ const RULES: Rule[] = [
 ];
 
 /** 한 줄에서 칠할 구간 (글자 위치 기준). 앞의 규칙이 먼저 차지한 구간은 겹치지 않게 건너뛴다. */
-export function findHighlights(text: string): { start: number; end: number; color: string }[] {
-  const found: { start: number; end: number; color: string }[] = [];
+export function findHighlights(text: string): { start: number; end: number; color: Color }[] {
+  const found: { start: number; end: number; color: Color }[] = [];
   for (const { pattern, color } of RULES) {
     pattern.lastIndex = 0;
     for (const m of text.matchAll(pattern)) {
@@ -71,17 +75,27 @@ export class LogHighlighter {
   private lines: LineDecorations[] = [];
   private enabled = false;
   private listener: IDisposable | null = null;
-  private pending: { start: number; end: number } | null = null;
   private scheduled = false;
 
-  constructor(private readonly term: Terminal) {}
+  constructor(
+    private readonly term: Terminal,
+    private colors: HighlightColors,
+  ) {}
+
+  /** 테마가 바뀌면 칠해 둔 줄을 지우고 새 색으로 다시 칠한다. */
+  setColors(colors: HighlightColors) {
+    this.colors = colors;
+    if (!this.enabled) return;
+    this.clear();
+    this.queue();
+  }
 
   setEnabled(enabled: boolean) {
     if (enabled === this.enabled) return;
     this.enabled = enabled;
     if (enabled) {
-      this.listener = this.term.onRender(({ start, end }) => this.queue(start, end));
-      this.queue(0, this.term.rows - 1);
+      this.listener = this.term.onRender(() => this.queue());
+      this.queue();
     } else {
       this.listener?.dispose();
       this.listener = null;
@@ -103,18 +117,18 @@ export class LogHighlighter {
     line.marker.dispose();
   }
 
-  /** 출력이 몰릴 때 렌더마다 다시 보지 않도록 한 프레임에 한 번 모아서 본다. */
-  private queue(start: number, end: number) {
-    this.pending = this.pending
-      ? { start: Math.min(this.pending.start, start), end: Math.max(this.pending.end, end) }
-      : { start, end };
+  /**
+   * 렌더가 끝나면 한 프레임에 한 번 화면 전체를 다시 본다.
+   * onRender가 알려 주는 줄 범위만 보면 안 된다: xterm은 출력이 바뀐 줄을 커서 위치로 세서, 여러 줄이 한꺼번에 와서
+   * 화면이 밀리면 맨 아래 줄만 알려 준다. 그러면 함께 온 위쪽 줄은 칠하지 못한 채 남는다
+   * (예: `journalctl -f`가 처음 한꺼번에 보여 주는 줄). 이미 본 줄은 글자가 같으면 건너뛰므로 화면 전체를 봐도 싸다.
+   */
+  private queue() {
     if (this.scheduled) return;
     this.scheduled = true;
     requestAnimationFrame(() => {
       this.scheduled = false;
-      const rows = this.pending;
-      this.pending = null;
-      if (rows && this.enabled) this.scan(rows.start, rows.end);
+      if (this.enabled) this.scan(0, this.term.rows - 1);
     });
   }
 
@@ -168,7 +182,7 @@ export class LogHighlighter {
       if (!marker) continue;
       const decorations = highlights
         .map((h) =>
-          this.term.registerDecoration({ marker, x: h.x, width: h.end - h.x, foregroundColor: h.color }),
+          this.term.registerDecoration({ marker, x: h.x, width: h.end - h.x, foregroundColor: this.colors[h.color] }),
         )
         .filter((d): d is IDecoration => !!d);
       const entry: LineDecorations = { marker, text, decorations };
