@@ -3,7 +3,7 @@ import { useState } from "react";
 import { type SavedSession, recentSessions, sessionAddress, sessionGroups } from "../../lib/sessions";
 import type { SessionStatus } from "../../lib/terminalSession";
 import { ContextMenu, type MenuEntry } from "../common/ContextMenu";
-import { Chevron, ClockIcon, FolderIcon, KeyIcon, StarIcon } from "../common/icons";
+import { Chevron, ClockIcon, FolderIcon, ImportIcon, KeyIcon, StarIcon } from "../common/icons";
 import { statusClass, statusText } from "../terminal/TerminalTabs";
 import { tr } from "../../lib/i18n";
 
@@ -272,14 +272,9 @@ export function SessionList({
           {tr("저장된 세션")}
           {sessions.length > 0 && <span className="session-group-count">{sessions.length}</span>}
         </button>
-        <div className="section-header-actions">
-          <button type="button" className="link-button" onClick={onImport} title={tr("~/.ssh/config의 호스트를 세션으로 가져오기")}>
-            {tr("가져오기")}
-          </button>
-          <button type="button" className="link-button" onClick={onNew}>
-            {tr("+ 새 세션")}
-          </button>
-        </div>
+        <button type="button" className="link-button" onClick={onNew}>
+          {tr("+ 새 세션")}
+        </button>
       </div>
 
       {!sectionCollapsed && (
@@ -290,12 +285,18 @@ export function SessionList({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={tr("이름, 호스트, 그룹 검색")}
           />
-          {groupNames.length > 0 && !searching && (
+          {!searching && (
             <div className="session-list-toolbar">
-              <button type="button" className="text-button" onClick={toggleAllGroups}>
-                <CollapseAllIcon collapse={anyGroupExpanded} />
-                {anyGroupExpanded ? tr("모든 그룹 접기") : tr("모든 그룹 펼치기")}
+              <button type="button" className="text-button" onClick={onImport} title={tr("~/.ssh/config의 호스트를 세션으로 가져오기")}>
+                <ImportIcon />
+                {tr("SSH 설정 가져오기")}
               </button>
+              {groupNames.length > 0 && (
+                <button type="button" className="text-button" onClick={toggleAllGroups}>
+                  <CollapseAllIcon collapse={anyGroupExpanded} />
+                  {anyGroupExpanded ? tr("모든 그룹 접기") : tr("모든 그룹 펼치기")}
+                </button>
+              )}
             </div>
           )}
           {sessions.length === 0 && <p className="hint">{tr("저장된 세션이 없습니다. \"+ 새 세션\"으로 추가하세요.")}</p>}
