@@ -17,6 +17,14 @@ export interface HighlightColors {
   purple: string;
 }
 
+/** 찾기 표시 색 (`#RRGGBB`만 된다). 일치한 글자가 그 테마의 글자색으로 읽혀야 한다. */
+export interface SearchColors {
+  match: string;
+  matchBorder: string;
+  active: string;
+  activeBorder: string;
+}
+
 export interface TerminalTheme {
   id: string;
   /** 보기 메뉴에 보일 이름. */
@@ -50,6 +58,9 @@ export interface TerminalTheme {
     >
   >;
   highlight: HighlightColors;
+  search: SearchColors;
+  /** 서버 프로그램이 배경과 비슷한 글자색을 써도 이 대비까지 올려 그린다 (xterm `minimumContrastRatio`). 없으면 1 (그대로). */
+  minimumContrastRatio?: number;
 }
 
 /** Solarized (Ethan Schoonover, MIT). 어두운·밝은 테마가 같은 강조색을 쓴다. */
@@ -102,6 +113,7 @@ export const THEMES: TerminalTheme[] = [
       brightWhite: "#eeeeec",
     },
     highlight: { red: "#f0706a", yellow: "#e5c07b", green: "#7ec699", blue: "#61afef", gray: "#7f848e", purple: "#c678dd" },
+    search: { match: "#5c4b1a", matchBorder: "#7a6424", active: "#b8862a", activeBorder: "#ffd27a" },
   },
   {
     id: "light",
@@ -131,6 +143,7 @@ export const THEMES: TerminalTheme[] = [
       brightWhite: "#8c959f",
     },
     highlight: { red: "#cf222e", yellow: "#9a6700", green: "#1a7f37", blue: "#0969da", gray: "#6e7781", purple: "#8250df" },
+    search: { match: "#fff8c5", matchBorder: "#d4a72c", active: "#ffd33d", activeBorder: "#9a6700" },
   },
   {
     id: "high-contrast",
@@ -160,6 +173,8 @@ export const THEMES: TerminalTheme[] = [
       brightWhite: "#ffffff",
     },
     highlight: { red: "#ff6b6b", yellow: "#ffe14d", green: "#3df06a", blue: "#5ca8ff", gray: "#b3b3b3", purple: "#ff7bff" },
+    search: { match: "#3d3d00", matchBorder: "#b3b300", active: "#6b5600", activeBorder: "#ffff00" },
+    minimumContrastRatio: 4.5,
   },
   {
     id: "solarized-dark",
@@ -174,6 +189,7 @@ export const THEMES: TerminalTheme[] = [
       ...SOLARIZED_ANSI,
     },
     highlight: { red: "#dc322f", yellow: "#b58900", green: "#859900", blue: "#268bd2", gray: "#657b83", purple: "#6c71c4" },
+    search: { match: "#0a3d47", matchBorder: "#2aa198", active: "#3d3300", activeBorder: "#b58900" },
   },
   {
     id: "solarized-light",
@@ -189,6 +205,7 @@ export const THEMES: TerminalTheme[] = [
     },
     // 밝은 배경에서는 Solarized 노랑·회색이 흐려서 조금 진하게 쓴다.
     highlight: { red: "#dc322f", yellow: "#8a6800", green: "#6c7c00", blue: "#1f72ad", gray: "#6c8187", purple: "#5b60b8" },
+    search: { match: "#f7ecc4", matchBorder: "#b58900", active: "#f3dc94", activeBorder: "#8a6800" },
   },
 ];
 

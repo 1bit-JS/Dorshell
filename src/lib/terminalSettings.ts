@@ -1,3 +1,5 @@
+import { DEFAULT_THEME } from "./terminalThemes";
+
 /**
  * 모든 터미널 창이 같이 쓰는 보기 설정 (테마, 글꼴, 글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, GPU 렌더링). 바꾸면 열린 창에도 바로 적용된다.
  * 이 PC에서만 쓰는 편의 설정이라 localStorage에 둔다.
@@ -18,8 +20,6 @@ export interface TerminalSettings {
   /** 터미널을 WebGL(GPU)로 그린다. 쓸 수 없거나 문제가 생기면 기본(DOM) 렌더러로 그린다. */
   gpu: boolean;
 }
-
-import { DEFAULT_THEME } from "./terminalThemes";
 
 export const FONT_MIN = 9;
 export const FONT_MAX = 32;
