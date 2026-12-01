@@ -75,7 +75,6 @@ export class LogHighlighter {
   private lines: LineDecorations[] = [];
   private enabled = false;
   private listener: IDisposable | null = null;
-  private pending: { start: number; end: number } | null = null;
   private scheduled = false;
 
   constructor(
@@ -88,15 +87,15 @@ export class LogHighlighter {
     this.colors = colors;
     if (!this.enabled) return;
     this.clear();
-    this.queue(0, this.term.rows - 1);
+    this.queue();
   }
 
   setEnabled(enabled: boolean) {
     if (enabled === this.enabled) return;
     this.enabled = enabled;
     if (enabled) {
-      this.listener = this.term.onRender(({ start, end }) => this.queue(start, end));
-      this.queue(0, this.term.rows - 1);
+      this.listener = this.term.onRender(() => this.queue());
+      this.queue();
     } else {
       this.listener?.dispose();
       this.listener = null;
@@ -118,18 +117,18 @@ export class LogHighlighter {
     line.marker.dispose();
   }
 
-  /** 출력이 몰릴 때 렌더마다 다시 보지 않도록 한 프레임에 한 번 모아서 본다. */
-  private queue(start: number, end: number) {
-    this.pending = this.pending
-      ? { start: Math.min(this.pending.start, start), end: Math.max(this.pending.end, end) }
-      : { start, end };
+  /**
+   * 렌더가 끝나면 한 프레임에 한 번 화면 전체를 다시 본다.
+   * onRender가 알려 주는 줄 범위만 보면 안 된다: xterm은 출력이 바뀐 줄을 커서 위치로 세서, 여러 줄이 한꺼번에 와서
+   * 화면이 밀리면 맨 아래 줄만 알려 준다. 그러면 함께 온 위쪽 줄은 칠하지 못한 채 남는다
+   * (예: `journalctl -f`가 처음 한꺼번에 보여 주는 줄). 이미 본 줄은 글자가 같으면 건너뛰므로 화면 전체를 봐도 싸다.
+   */
+  private queue() {
     if (this.scheduled) return;
     this.scheduled = true;
     requestAnimationFrame(() => {
       this.scheduled = false;
-      const rows = this.pending;
-      this.pending = null;
-      if (rows && this.enabled) this.scan(rows.start, rows.end);
+      if (this.enabled) this.scan(0, this.term.rows - 1);
     });
   }
 
