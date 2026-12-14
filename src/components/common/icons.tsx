@@ -337,3 +337,19 @@ export function ClockIcon({ size = 13 }: { size?: number }) {
     </svg>
   );
 }
+
+/** 상자로 들어오는 화살표: 가져오기. */
+export function ImportIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M8 2v7.5M5 6.5 8 9.5l3-3M3 10.5V13h10v-2.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

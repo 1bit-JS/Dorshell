@@ -1206,10 +1206,16 @@ code {
 }
 
 /* 검색창 아래: 그룹 전체 접기·펼치기 */
+/* 검색 칸 아래: 왼쪽에 SSH 설정 가져오기, 오른쪽에 모든 그룹 접기/펼치기. */
 .session-list-toolbar {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 4px;
   margin: -4px 0 6px;
+}
+
+.session-list-toolbar .text-button {
+  white-space: nowrap;
 }
 
 .text-button {
@@ -3735,14 +3741,8 @@ kbd {
 }
 
 /* ~/.ssh/config 가져오기 */
-.section-header-actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 2px;
-}
-
 .sidebar-section-header .section-toggle,
-.section-header-actions .link-button {
+.sidebar-section-header .link-button {
   white-space: nowrap;
 }
 
