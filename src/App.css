@@ -3452,6 +3452,11 @@ code {
   white-space: nowrap;
 }
 
+.popout-title .log-badge {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
 .popout-return {
   display: inline-flex;
   align-items: center;

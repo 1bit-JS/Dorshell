@@ -30,6 +30,7 @@ import {
   sendToMain,
 } from "./lib/popout";
 import { PasteConfirmDialog } from "./components/terminal/PasteConfirmDialog";
+import { LogBadge } from "./components/terminal/LogBadge";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
 import "./App.css";
@@ -511,6 +512,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
         <span className="popout-title" title={title}>
           {title}
           {count > 1 && <span className="hint">{" "}{tr("· 창 {{count}}개", { count })}</span>}
+          <LogBadge keys={[...views.keys()]} />
         </span>
         {count > 1 && (
           <button
