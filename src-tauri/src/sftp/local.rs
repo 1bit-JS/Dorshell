@@ -164,6 +164,23 @@ pub fn reveal(path: &str) -> anyhow::Result<()> {
     }
 }
 
+/// 폴더를 탐색기로 연다.
+pub fn open_dir(path: &Path) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer")
+            .arg(path)
+            .spawn()
+            .context(tr!("탐색기를 열 수 없습니다"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        bail!(tr!("이 운영체제에서는 아직 지원하지 않습니다"))
+    }
+}
+
 /// 원격 파일 이름에 Windows에서 쓸 수 없는 글자가 있으면 `_`로 바꾼다.
 pub fn safe_file_name(name: &str) -> String {
     let replaced: String = name

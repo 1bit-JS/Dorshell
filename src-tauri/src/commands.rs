@@ -19,6 +19,7 @@ use crate::ssh::{
     self, ConnectParams, Prompter, ScriptOutput, SessionEvent, SshManager, Target, TunnelInfo,
     TunnelSpec,
 };
+use crate::session_log::{LogOptions, LogState, LogUsage, SessionLogs};
 use crate::ssh_config;
 use crate::storage::{CommandStat, Credential, ExcludeRules, SavedSession, Store, VaultStatus};
 
@@ -85,6 +86,7 @@ pub async fn agent_keys(agent: Option<String>) -> CmdResult<ssh::agent::AgentKey
 pub async fn ssh_connect(
     app: AppHandle,
     ssh: State<'_, SshManager>,
+    logs: State<'_, SessionLogs>,
     target: Target,
     jumps: Option<Vec<Target>>,
     tunnels: Option<Vec<TunnelSpec>>,
@@ -92,6 +94,8 @@ pub async fn ssh_connect(
     rows: u32,
     // `false`면 서버가 묻는 질문(인증 코드 등)을 사용자에게 묻지 않고 접속을 그만둔다 (자동 재접속).
     interactive: Option<bool>,
+    // 이 연결을 보여 주는 창 (세션 로그를 창마다 둔다). 다시 연결해도 같은 값이다.
+    log_key: Option<String>,
     on_data: Channel<InvokeResponseBody>,
     on_event: Channel<SessionEvent>,
 ) -> ConnectResult<String> {
@@ -102,8 +106,69 @@ pub async fn ssh_connect(
         cols,
         rows,
         prompter: interactive.unwrap_or(true).then(|| prompter(&ssh, app)),
+        log: log_key.map(|key| logs.pane(&key)),
     };
     Ok(ssh.connect(params, on_data, on_event).await?)
+}
+
+/// 이 창의 셸 출력을 파일로 기록하기 시작한다. 이미 기록 중이면 그 파일을 그대로 쓴다.
+#[tauri::command]
+pub fn session_log_start(logs: State<'_, SessionLogs>, key: String, options: LogOptions) -> CmdResult<LogState> {
+    logs.start(&key, &options).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn session_log_stop(logs: State<'_, SessionLogs>, key: String) {
+    logs.stop(&key);
+}
+
+/// 창을 닫았다: 기록을 멈추고 잊는다.
+#[tauri::command]
+pub fn session_log_forget(logs: State<'_, SessionLogs>, key: String) {
+    logs.forget(&key);
+}
+
+/// 지금 기록 중인 창들.
+#[tauri::command]
+pub fn session_log_active(logs: State<'_, SessionLogs>) -> Vec<LogState> {
+    logs.active()
+}
+
+#[tauri::command]
+pub fn session_log_default_dir(logs: State<'_, SessionLogs>) -> String {
+    logs.default_dir().display().to_string()
+}
+
+#[tauri::command]
+pub async fn session_log_usage(logs: State<'_, SessionLogs>, dir: Option<String>) -> CmdResult<LogUsage> {
+    logs.usage(dir.as_deref()).map_err(to_message)
+}
+
+/// `days`일보다 오래된 로그 파일을 지운다. 지운 파일 수.
+#[tauri::command]
+pub async fn session_log_cleanup(logs: State<'_, SessionLogs>, dir: Option<String>, days: u32) -> CmdResult<u32> {
+    logs.cleanup(dir.as_deref(), days).map_err(to_message)
+}
+
+/// 로그 파일을 탐색기에서 보여 준다. 아직 출력이 없어 파일이 없으면 그 폴더를 연다.
+#[tauri::command]
+pub fn session_log_reveal(path: String) -> CmdResult<()> {
+    let file = Path::new(&path);
+    match file.parent() {
+        Some(dir) if !file.exists() => local::open_dir(dir),
+        _ => local::reveal(&path),
+    }
+    .map_err(to_message)
+}
+
+/// 로그 폴더를 탐색기로 연다. 없으면 만든다.
+#[tauri::command]
+pub fn session_log_open_dir(logs: State<'_, SessionLogs>, dir: Option<String>) -> CmdResult<()> {
+    let dir = logs.dir(dir.as_deref());
+    std::fs::create_dir_all(&dir)
+        .with_context(|| tr!("로그 폴더를 만들 수 없습니다: {{path}}", path = dir.display()))
+        .and_then(|()| local::open_dir(&dir))
+        .map_err(to_message)
 }
 
 #[tauri::command]

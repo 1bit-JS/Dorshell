@@ -36,7 +36,7 @@ export type SessionEvent = { type: "closed"; exitStatus: number | null; error: s
 
 /** `interactive`가 `false`면 서버가 묻는 질문(인증 코드 등)을 띄우지 않고 접속을 그만둔다 (자동 재접속). */
 export function sshConnect(
-  params: ConnectParams & { cols: number; rows: number; interactive?: boolean },
+  params: ConnectParams & { cols: number; rows: number; interactive?: boolean; logKey?: string | null },
   onData: (data: Uint8Array) => void,
   onEvent: (event: SessionEvent) => void,
 ): Promise<string> {

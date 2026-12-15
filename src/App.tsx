@@ -54,6 +54,7 @@ import {
 } from "./lib/popout";
 import { cleanupIntegration } from "./lib/files";
 import { FONT_DEFAULT, onTerminalSettings, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
+import { cleanupLogs, forgetLog } from "./lib/sessionLog";
 import { type AttemptOutcome, AutoReconnect } from "./lib/autoReconnect";
 import { HostKeyDialog } from "./components/hostkeys/HostKeyDialog";
 import { KnownHostsManager } from "./components/hostkeys/KnownHostsManager";
@@ -537,6 +538,12 @@ function App() {
     reconnectors.current.get(paneId)?.cancel();
   }
 
+  // 앱을 켤 때 보관 기간이 지난 세션 로그를 지운다 (보기 메뉴에서 켠 경우만).
+  useEffect(() => {
+    const { logDir, logKeepDays } = terminalSettings();
+    if (logKeepDays > 0) cleanupLogs(logDir, logKeepDays).catch(() => {});
+  }, []);
+
   // 설정에서 자동 재접속을 끄면 진행 중인 것도 그만둔다.
   useEffect(
     () =>
@@ -602,6 +609,9 @@ function App() {
       void toPopout({ paneId: id, type: "status", status, connectionId: session.connectionId });
     });
     session.onLost = () => startAutoReconnect(id);
+    // 세션 로그는 창마다 둔다. 다시 연결하거나 앱 밖으로 띄워도 같은 파일에 이어 쓴다.
+    session.logKey = id;
+    session.logName = title;
     setPanes((ps) => ({
       ...ps,
       [id]: { id, savedId, title, session, status: { state: "connecting" }, usedSavedSecret, source, cwd: null },
@@ -636,8 +646,11 @@ function App() {
         () => {},
       );
     };
-    // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다.
-    requestAnimationFrame(() => session.connect());
+    // 터미널이 DOM에 붙어 크기가 정해진 다음 접속한다. "항상 기록" 세션은 접속 과정부터 기록한다.
+    requestAnimationFrame(async () => {
+      if (source.id && source.logAlways) await session.startLog();
+      void session.connect();
+    });
   }
 
   /**
@@ -683,6 +696,7 @@ function App() {
     for (const id of ids) {
       stopAutoReconnect(id);
       panesRef.current[id]?.session.dispose();
+      forgetLog(id);
       connectedHooks.current.delete(id);
     }
     setPanes((ps) => {
@@ -2018,6 +2032,7 @@ function App() {
                   status: pane?.status ?? { state: "closed", exitStatus: null, error: null },
                   broadcast: t.broadcast && count > 1,
                   popout: t.popout,
+                  paneIds: paneIds(t.layout),
                 };
               })}
               activeId={activeId}

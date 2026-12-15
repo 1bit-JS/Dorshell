@@ -33,6 +33,8 @@ pub use interactive::{PendingPrompts, Prompter};
 use known_hosts::KnownHostsFiles;
 use shell_integration::{Action, Boot};
 
+use crate::session_log::PaneLog;
+
 /// 셸 세션 태스크로 보내는 명령.
 enum Command {
     Input(Vec<u8>),
@@ -70,6 +72,8 @@ pub struct ConnectParams {
     pub rows: u32,
     /// 서버가 인증 중에 묻는 질문(인증 코드 등)을 사용자에게 묻는다.
     pub prompter: Option<Prompter>,
+    /// 이 창의 세션 로그. 셸 출력을 넘겨준다 (기록하지 않는 동안에는 버린다).
+    pub log: Option<Arc<PaneLog>>,
 }
 
 /// SFTP 요청을 응답 없이 한꺼번에 몇 개까지 보낼지. 왕복 시간이 길수록 이 값이 속도를 정한다.
@@ -190,11 +194,14 @@ impl SshManager {
         // 셸 출력보다 먼저 터미널에 결과를 알리도록 셸을 열기 전에 연다.
         let session = Arc::new(session);
         let tunnels = Arc::new(Tunnels::new(session.clone(), remote_forwards));
+        // 로그에는 셸이 열린 뒤에 (다시 연결됨 표시 다음에) 남긴다.
+        let mut tunnel_lines = Vec::new();
         for spec in params.tunnels {
             let line = match tunnels.open(spec.clone()).await {
                 Ok(info) => forward::status_line(&info),
                 Err(e) => forward::failure_line(&spec, &format!("{e:#}")),
             };
+            tunnel_lines.extend_from_slice(line.as_bytes());
             let _ = on_data.send(InvokeResponseBody::Raw(line.into_bytes()));
         }
 
@@ -206,6 +213,12 @@ impl SshManager {
             .request_pty(false, "xterm-256color", params.cols, params.rows, 0, 0, &[])
             .await?;
         channel.request_shell(false).await?;
+
+        let log = params.log;
+        if let Some(log) = &log {
+            log.connected();
+            log.write(&tunnel_lines);
+        }
 
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -247,6 +260,10 @@ impl SshManager {
                     msg = channel.wait() => match msg {
                         Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
                             let shown = boot.on_output(&data, std::time::Instant::now());
+                            // 화면에 보이는 것만 남긴다 (셸 연동 코드를 넣는 부분은 빠진다).
+                            if let Some(log) = &log {
+                                log.write(&shown);
+                            }
                             if !shown.is_empty() && on_data.send(InvokeResponseBody::Raw(shown)).is_err() {
                                 break;
                             }
@@ -263,6 +280,9 @@ impl SshManager {
                     () = timer => match boot.on_timer(std::time::Instant::now()) {
                         Some(Action::Send(line)) => send = Some(line),
                         Some(Action::Flush(shown)) => {
+                            if let Some(log) = &log {
+                                log.write(&shown);
+                            }
                             if !shown.is_empty() && on_data.send(InvokeResponseBody::Raw(shown)).is_err() {
                                 break;
                             }
@@ -313,6 +333,9 @@ impl SshManager {
             }
 
             sessions.lock().unwrap().remove(&session_id);
+            if let Some(log) = &log {
+                log.disconnected(lost);
+            }
             tunnels.close_all().await;
             let _ = session
                 .disconnect(Disconnect::ByApplication, "", "en")

@@ -240,6 +240,7 @@ async fn session_tunnels_open_before_shell_and_close_with_it() {
         cols: 80,
         rows: 24,
         prompter: None,
+        log: None,
     };
     let id = manager
         .connect(params, on_data, Channel::new(|_| Ok(())))

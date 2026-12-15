@@ -5,6 +5,7 @@ import type { SessionStatus, TerminalSession } from "../../lib/terminalSession";
 import { BroadcastIcon, FloatIcon } from "../common/icons";
 import { SessionNotice } from "./SessionNotice";
 import { statusClass, statusText } from "./TerminalTabs";
+import { LogBadge } from "./LogBadge";
 import { TerminalView } from "./TerminalView";
 import { tr } from "../../lib/i18n";
 
@@ -153,6 +154,7 @@ function Pane({
         >
           <span className={`status-dot ${statusClass(status)}`} />
           <span className="pane-title">{pane.title}</span>
+          <LogBadge keys={[pane.id]} />
           {broadcast !== undefined && onToggleBroadcast && (
             <button
               type="button"

@@ -34,6 +34,7 @@ export const emptySession: SavedSession = {
   agentPath: null,
   forwardAgent: false,
   favorite: false,
+  logAlways: false,
 };
 
 /** 저장할 때 비밀번호·패스프레이즈를 어떻게 할지. */
@@ -378,6 +379,16 @@ export function SessionEditor({
             </p>
             {!usesAgent && <AgentSourceField value={draft.agentPath} onChange={(agentPath) => set({ agentPath })} />}
           </>
+        )}
+
+        <label className="checkbox">
+          <input type="checkbox" checked={draft.logAlways} onChange={(e) => set({ logAlways: e.target.checked })} />
+          {tr("항상 기록 (접속하면 셸 출력을 파일로 남기기)")}
+        </label>
+        {draft.logAlways && (
+          <p className="hint">
+            {tr("로그 폴더와 형식은 보기 메뉴의 세션 로그에서 정합니다. 서버 출력에 비밀번호나 토큰이 섞여 나오면 그대로 남으니 로그 파일을 조심해서 다루세요.")}
+          </p>
         )}
 
         <Field label={tr("포트 포워딩")}>

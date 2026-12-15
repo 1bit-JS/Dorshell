@@ -2,6 +2,7 @@ import type { PointerEvent, ReactNode } from "react";
 
 import type { SessionStatus } from "../../lib/terminalSession";
 import { BroadcastIcon, PopoutIcon } from "../common/icons";
+import { LogBadge } from "./LogBadge";
 import { tr } from "../../lib/i18n";
 
 export interface TabInfo {
@@ -14,6 +15,8 @@ export interface TabInfo {
   broadcast?: boolean;
   /** 탭을 통째로 앱 밖의 창으로 띄웠다. */
   popout?: boolean;
+  /** 탭 안의 창들. 하나라도 기록 중이면 표시한다. */
+  paneIds?: string[];
 }
 
 export function statusText(status: SessionStatus) {
@@ -72,6 +75,7 @@ export function TerminalTabs({ tabs, activeId, onSelect, onClose, actions, onCon
         >
           <span className={`status-dot ${statusClass(tab.status)}`} />
           <span className="terminal-tab-title">{tab.title}</span>
+          {tab.paneIds && <LogBadge keys={tab.paneIds} />}
           {tab.broadcast && (
             <span className="tab-broadcast" title={tr("동기 입력 중")}>
               <BroadcastIcon size={12} />

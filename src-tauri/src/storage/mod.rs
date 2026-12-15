@@ -126,6 +126,8 @@ cd -
     ALTER TABLE sessions ADD COLUMN forward_agent INTEGER NOT NULL DEFAULT 0;",
     // 11: 세션 목록 맨 위에 모아 보는 즐겨찾기.
     "ALTER TABLE sessions ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;",
+    // 12: 접속하면 셸 출력을 파일로 기록한다 (세션 로그).
+    "ALTER TABLE sessions ADD COLUMN log_always INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub struct Store {
