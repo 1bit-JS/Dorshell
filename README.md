@@ -11,8 +11,13 @@
 A desktop SSH client that keeps your sessions, keys and file transfers in one place.
 Built with Tauri 2 and Rust, with a React + xterm.js interface.
 
-> **Status:** early development (v0.5). Windows is the primary target; macOS and Linux are not tested yet.
-> There is no installer yet, so you need to [build from source](#building-from-source).
+> **Status:** early development (v0.6). Windows is the primary target; macOS and Linux are not tested yet.
+
+## Installing
+
+Download `Dorshell_x.y.z_x64-setup.exe` from [Releases](https://github.com/1bit-JS/Dorshell/releases/latest) and run it. It installs for your Windows account only, so no administrator rights are needed. Dorshell then checks for new versions once a day when it starts (you can turn this off, or check by hand, in Help).
+
+The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC" the first time. Choose **More info**, then **Run anyway**. Updates are signed separately, and the app installs only updates signed with the project's key.
 
 ## Features
 
@@ -69,8 +74,10 @@ Requirements (Windows):
 ```sh
 pnpm install
 pnpm tauri dev      # run in development mode
-pnpm tauri build    # build a release bundle
+pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'   # build an installer
 ```
+
+A plain `pnpm tauri build` also signs the update files, so it needs the update signing key in `TAURI_SIGNING_PRIVATE_KEY`. Releases are built by GitHub Actions instead: update `CHANGELOG.md` and the version in `package.json` and `src-tauri/Cargo.toml`, then push a `vX.Y.Z` tag. The workflow uploads a draft release, which goes out to users once it is published.
 
 ## Development
 

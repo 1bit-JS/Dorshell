@@ -1,6 +1,6 @@
 [package]
 name = "dorshell"
-version = "0.5.0"
+version = "0.6.0"
 description = "Desktop SSH client"
 authors = ["Junseo Park"]
 license = "MIT OR Apache-2.0"
@@ -38,6 +38,8 @@ russh-sftp = "3.0.1"
 futures = "0.3.34"
 tauri-plugin-clipboard-manager = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 
 # 마스터 비밀번호 KDF(Argon2id)는 디버그 빌드에서 몇 초씩 걸리므로 개발 중에도 최적화한다.

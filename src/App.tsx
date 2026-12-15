@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
 import { HelpDialog } from "./components/common/HelpDialog";
+import { type UpdateView, UpdateDialog } from "./components/common/UpdateDialog";
+import { checkUpdate, checkUpdateOnStart } from "./lib/updater";
+import { getVersion } from "@tauri-apps/api/app";
 import { ShortcutsDialog } from "./components/common/ShortcutsDialog";
 import {
   BroadcastIcon,
@@ -309,6 +312,7 @@ function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** 도움말 창. */
   const [helpOpen, setHelpOpen] = useState(false);
+  const [updateView, setUpdateView] = useState<UpdateView | null>(null);
   const [sshConfigOpen, setSshConfigOpen] = useState(false);
   /** 글꼴 크기를 바꿨을 때 잠깐 보여 준다. */
   const [fontToast, setFontToast] = useState<number | null>(null);
@@ -536,6 +540,22 @@ function App() {
   /** 자동 재접속을 그만두고 끊긴 채로 둔다. */
   function cancelAutoReconnect(paneId: string) {
     reconnectors.current.get(paneId)?.cancel();
+  }
+
+  // 앱을 켤 때 하루 한 번 새 버전을 확인한다 (도움말에서 끌 수 있다). 있을 때만 알린다.
+  useEffect(() => {
+    checkUpdateOnStart().then((update) => update && setUpdateView({ state: "available", update }));
+  }, []);
+
+  /** 도움말의 "업데이트 확인": 결과를 모두 보여 준다. */
+  async function checkUpdateNow() {
+    setUpdateView({ state: "checking" });
+    try {
+      const update = await checkUpdate();
+      setUpdateView(update ? { state: "available", update } : { state: "latest", version: await getVersion() });
+    } catch (e) {
+      setUpdateView({ state: "error", error: String(e) });
+    }
   }
 
   // 앱을 켤 때 보관 기간이 지난 세션 로그를 지운다 (보기 메뉴에서 켠 경우만).
@@ -2327,6 +2347,14 @@ function App() {
             setHelpOpen(false);
             setShortcutsOpen(true);
           }}
+          onCheckUpdate={() => void checkUpdateNow()}
+        />
+      )}
+      {updateView && (
+        <UpdateDialog
+          view={updateView}
+          openConnections={Object.values(panes).filter((p) => p.status.state === "connected").length}
+          onClose={() => setUpdateView(null)}
         />
       )}
       {/* 비밀번호 입력과 저장소 잠금 해제는 다른 창 위에 뜰 수 있어 맨 뒤에 둔다. */}

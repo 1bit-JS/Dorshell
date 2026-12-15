@@ -960,5 +960,22 @@
   "서버 출력에 비밀번호나 토큰이 섞여 나오면 로그에도 그대로 남습니다. 로그 파일을 조심해서 다루세요.": "Passwords or tokens that show up in server output are saved in the log as they are. Handle log files with care.",
   "기록을 멈췄습니다": "Recording stopped",
   "파일 보기": "Show file",
-  "기록을 시작하지 못했습니다: {{error}}": "Could not start recording: {{error}}"
+  "기록을 시작하지 못했습니다: {{error}}": "Could not start recording: {{error}}",
+  "업데이트를 설치하지 못했습니다: {{error}}": "Could not install the update: {{error}}",
+  "업데이트": "Update",
+  "새 버전을 확인하는 중...": "Checking for a new version...",
+  "최신 버전을 쓰고 있습니다 ({{version}}).": "You are on the latest version ({{version}}).",
+  "새 버전을 확인하지 못했습니다: {{error}}": "Could not check for a new version: {{error}}",
+  "새 버전 {{version}}이(가) 있습니다. 지금 쓰는 버전은 {{current}}입니다.": "Version {{version}} is available. You are on {{current}}.",
+  "변경 내용": "What's new",
+  "설치하면 앱이 다시 켜지면서 열린 연결 {{count}}개가 끊깁니다.": {
+    "one": "Installing restarts the app and closes the open connection.",
+    "other": "Installing restarts the app and closes {{count}} open connections."
+  },
+  "받는 중... {{done}} / {{total}}": "Downloading... {{done}} / {{total}}",
+  "받는 중... {{done}}": "Downloading... {{done}}",
+  "나중에": "Later",
+  "지금 설치": "Install now",
+  "업데이트 확인": "Check for updates",
+  "켤 때 확인": "Check on startup"
 }
