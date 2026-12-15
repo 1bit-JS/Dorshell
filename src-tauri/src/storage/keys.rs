@@ -201,6 +201,7 @@ mod tests {
                 agent_path: None,
                 forward_agent: false,
                 favorite: false,
+                log_always: false,
             })
             .unwrap()
     }

@@ -3,6 +3,7 @@ mod i18n;
 
 mod commands;
 mod keys;
+mod session_log;
 mod sftp;
 mod ssh;
 mod ssh_config;
@@ -34,6 +35,16 @@ pub fn run() {
             store.vault_auto_unlock()?;
             app.manage(store);
             app.manage(commands::KeysDir(data_dir.join("keys")));
+            // 세션 로그 기본 폴더: 문서\Dorshell\logs (문서 폴더를 모르면 데이터 폴더 아래).
+            let log_dir = app
+                .path()
+                .document_dir()
+                .map(|d| d.join("Dorshell").join("logs"))
+                .unwrap_or_else(|_| data_dir.join("logs"));
+            let handle = app.handle().clone();
+            app.manage(session_log::SessionLogs::new(log_dir, move |state| {
+                let _ = handle.emit("session-log", state);
+            }));
             let handle = app.handle().clone();
             app.manage(sftp::transfer::TransferManager::new(Arc::new(
                 move |info| {
@@ -56,6 +67,15 @@ pub fn run() {
             commands::ssh_config_read,
             commands::ssh_config_import,
             commands::ssh_write,
+            commands::session_log_start,
+            commands::session_log_stop,
+            commands::session_log_forget,
+            commands::session_log_active,
+            commands::session_log_default_dir,
+            commands::session_log_usage,
+            commands::session_log_cleanup,
+            commands::session_log_open_dir,
+            commands::session_log_reveal,
             commands::ssh_resize,
             commands::ssh_disconnect,
             commands::ssh_redirect,

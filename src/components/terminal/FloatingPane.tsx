@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import type { PaneInfo } from "./PaneLayoutView";
 import { statusClass, statusText } from "./TerminalTabs";
 import { SessionNotice } from "./SessionNotice";
+import { LogBadge } from "./LogBadge";
 import { TerminalView } from "./TerminalView";
 import { tr } from "../../lib/i18n";
 
@@ -108,6 +109,7 @@ export function FloatingPane({
       >
         <span className={`status-dot ${statusClass(status)}`} />
         <span className="pane-title">{pane.title}</span>
+        <LogBadge keys={[pane.id]} />
         <button type="button" className="floating-return" title={tr("원래 자리로 (머리줄 더블클릭)")} onClick={onReturn}>
           <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
             <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />

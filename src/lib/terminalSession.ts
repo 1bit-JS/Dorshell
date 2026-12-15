@@ -11,6 +11,7 @@ import { confirmPaste, pasteMayRun, sanitizePaste } from "./pasteGuard";
 import { type TerminalSettings, onTerminalSettings, terminalSettings } from "./terminalSettings";
 import { fontFamilyCss, themeById } from "./terminalThemes";
 import { type ConnectParams, sshConnect, sshDisconnect, sshRedirect, sshResize, sshWrite } from "./ssh";
+import { startLog, stopLog } from "./sessionLog";
 import { tr } from "./i18n";
 
 /** 자동 재접속이 진행 중인 상황. */
@@ -64,6 +65,13 @@ export class TerminalSession {
    * 그 창이 출력을 넘겨받기 전까지(접속 안내, 서버 인사말, 첫 프롬프트) 그 창으로 보낸다.
    */
   outputHook: ((data: string | Uint8Array) => void) | null = null;
+  /**
+   * 세션 로그를 맡기는 창 ID. 다시 연결해도, 앱 밖으로 띄워도 같은 값이라 같은 파일에 이어 쓴다.
+   * `null`이면 기록하지 않는다.
+   */
+  logKey: string | null = null;
+  /** 로그 파일 이름에 쓸 세션 이름. */
+  logName = "";
   readonly search = new SearchAddon();
   /** 창 밖으로 띄울 때 화면·스크롤 기록을 옮긴다. */
   private readonly serializer = new SerializeAddon();
@@ -347,7 +355,7 @@ export class TerminalSession {
       const id = await withHostKeyCheck(
         () =>
           sshConnect(
-            { ...this.params, cols: this.term.cols, rows: this.term.rows, interactive: !auto },
+            { ...this.params, cols: this.term.cols, rows: this.term.rows, interactive: !auto, logKey: this.logKey },
             (data) => {
               if (current()) this.output(data);
             },
@@ -375,6 +383,18 @@ export class TerminalSession {
       }
       return { ok: false, error, retryable: e instanceof UnreachableError };
     }
+  }
+
+  /**
+   * 이 창의 셸 출력을 파일로 기록하기 시작한다. 시작·중지·오류 알림은 터미널 밖(`LogToast`)에 띄운다.
+   * 터미널에 글자로 쓰면 셸 프롬프트와 입력 위치가 어긋난다.
+   */
+  async startLog() {
+    if (this.logKey) await startLog(this.logKey, this.logName);
+  }
+
+  stopLog() {
+    if (this.logKey) stopLog(this.logKey).catch(() => {});
   }
 
   private output(data: string | Uint8Array) {

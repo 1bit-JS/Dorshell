@@ -36,6 +36,8 @@ export interface SavedSession {
   forwardAgent: boolean;
   /** 즐겨찾기 (목록 맨 위에 모아 보여 준다). 저장할 때는 무시된다. `setSessionFavorite`로 바꾼다. */
   favorite: boolean;
+  /** 접속하면 바로 셸 출력을 파일로 기록한다 (세션 로그). */
+  logAlways: boolean;
 }
 
 export const listSessions = () => invoke<SavedSession[]>("sessions_list");

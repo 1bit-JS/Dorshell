@@ -19,7 +19,18 @@ export interface TerminalSettings {
   autoReconnect: boolean;
   /** 터미널을 WebGL(GPU)로 그린다. 쓸 수 없거나 문제가 생기면 기본(DOM) 렌더러로 그린다. */
   gpu: boolean;
+  /** 세션 로그 폴더. 비어 있으면 기본 폴더 (문서\Dorshell\logs). */
+  logDir: string;
+  /** 세션 로그 형식: 글자만(제어 문자 제거) 또는 원본(받은 그대로). */
+  logFormat: LogFormat;
+  /** 줄마다 시각을 붙인다 (글자만 형식에서만). */
+  logTimestamps: boolean;
+  /** 앱을 켤 때 이 일수보다 오래된 로그를 지운다. 0이면 지우지 않는다. */
+  logKeepDays: number;
 }
+
+export type LogFormat = "text" | "raw";
+export const LOG_KEEP_CHOICES = [0, 7, 30, 90];
 
 export const FONT_MIN = 9;
 export const FONT_MAX = 32;
@@ -35,6 +46,10 @@ const DEFAULTS: TerminalSettings = {
   scrollback: 10000,
   autoReconnect: true,
   gpu: true,
+  logDir: "",
+  logFormat: "text",
+  logTimestamps: false,
+  logKeepDays: 0,
 };
 
 function load(): TerminalSettings {

@@ -30,6 +30,7 @@ import {
   sendToMain,
 } from "./lib/popout";
 import { PasteConfirmDialog } from "./components/terminal/PasteConfirmDialog";
+import { LogBadge } from "./components/terminal/LogBadge";
 import { type SessionStatus, TerminalSession } from "./lib/terminalSession";
 import { FONT_DEFAULT, terminalSettings, updateTerminalSettings } from "./lib/terminalSettings";
 import "./App.css";
@@ -39,7 +40,7 @@ import { tr } from "./lib/i18n";
  * 띄운 창의 터미널 하나. 이 창은 직접 접속하지 않으므로 접속 정보는 비워 둔다.
  * 연결 상태·다시 연결은 메인 창이 맡고, 이 창에는 그 결과만 알려 온다.
  */
-function startPane({ id: paneId, connectionId, cwd, status: initial }: PopoutPaneSpec) {
+function startPane({ id: paneId, connectionId, cwd, status: initial, title }: PopoutPaneSpec) {
   let status: SessionStatus = initial;
   /** 다시 연결된 출력을 넘겨받는 중에 또 끊기면, 넘겨받은 뒤 연결됨으로 바꾸지 않는다. */
   let takeovers = 0;
@@ -52,6 +53,9 @@ function startPane({ id: paneId, connectionId, cwd, status: initial }: PopoutPan
     { target: { host: "", port: 0, username: "", auth: { type: "password", password: "" } }, jumps: [], tunnels: [] },
     setStatus,
   );
+  // 세션 로그는 메인 창과 같은 창 ID로 맡겨 둔다 (기록 시작·중지를 이 창에서도 할 수 있다).
+  session.logKey = paneId;
+  session.logName = title;
   // 셸 연동 신호는 이 창의 터미널이 받는다. 이 창의 파일 패널이 따라가고,
   // 되돌린 뒤에도 이어지도록 메인 창에도 전해 준다. 자주 쓰는 명령어는 메인 창이 맡는다.
   session.cwd = cwd;
@@ -508,6 +512,7 @@ export function PopoutApp({ spec }: { spec: PopoutSpec }) {
         <span className="popout-title" title={title}>
           {title}
           {count > 1 && <span className="hint">{" "}{tr("· 창 {{count}}개", { count })}</span>}
+          <LogBadge keys={[...views.keys()]} />
         </span>
         {count > 1 && (
           <button

@@ -236,6 +236,7 @@ impl Importer<'_> {
             agent_path: settings.identity_agent.clone(),
             forward_agent: settings.forward_agent,
             favorite: false,
+            log_always: false,
         })?;
         let id = saved.id.clone();
         self.sessions.push(saved);

@@ -29,6 +29,7 @@ async fn connect() -> Fixture {
         cols: 80,
         rows: 24,
         prompter: None,
+        log: None,
     };
     let id = manager
         .connect(params, Channel::new(|_| Ok(())), Channel::new(|_| Ok(())))

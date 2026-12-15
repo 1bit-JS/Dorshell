@@ -32,6 +32,7 @@ Built with Tauri 2 and Rust, with a React + xterm.js interface.
 - Log highlighting (levels, timestamps, HTTP errors, IP addresses) that only colors the screen, never the output
 - Five color themes (Default, Light, High contrast, Solarized Dark and Light), font choice, search, adjustable font size and scrollback; log highlighting follows the theme
 - WebGL (GPU) rendering uses less CPU and keeps large panes and full-screen redraws smooth; it falls back to the standard renderer when unavailable and can be turned off in the View menu
+- Session logs save a pane's shell output to a file (start from the right-click menu, or always record a session): text-only or raw format, optional time on each line, one file across reconnects, and optional cleanup of old logs. The default folder is `Documents\Dorshell\logs` and can be changed
 - Automatic reconnect when the network drops or the server stops responding (not when you end the shell with `exit`), retrying for about 5 minutes
 - Copy and paste like Windows Terminal; multi-line pastes are confirmed first when the receiving program would run them right away
 

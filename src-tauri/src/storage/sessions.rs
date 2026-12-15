@@ -77,6 +77,9 @@ pub struct SavedSession {
     /// 즐겨찾기 (세션 목록 맨 위에 모아 보여 준다). [`Store::set_session_favorite`]로 바꾸고, 저장할 때 보낸 값은 무시한다.
     #[serde(default)]
     pub favorite: bool,
+    /// 접속하면 바로 셸 출력을 파일로 기록한다.
+    #[serde(default)]
+    pub log_always: bool,
 }
 
 /// 계정을 쓰는 세션은 사용자 이름·인증 방식·키를 계정에서 가져온다.
@@ -87,7 +90,7 @@ const COLUMNS: &str = "s.id, s.name, s.group_name, s.host, s.port,
      CASE WHEN c.id IS NULL
           THEN EXISTS(SELECT 1 FROM session_secrets WHERE session_id = s.id)
           ELSE EXISTS(SELECT 1 FROM credential_secrets WHERE credential_id = c.id) END,
-     s.credential_id, s.tunnels, s.agent_key, s.agent_path, s.forward_agent, s.favorite";
+     s.credential_id, s.tunnels, s.agent_key, s.agent_path, s.forward_agent, s.favorite, s.log_always";
 
 const FROM: &str = "sessions s LEFT JOIN credentials c ON c.id = s.credential_id";
 
@@ -111,6 +114,7 @@ fn from_row(row: &Row) -> rusqlite::Result<SavedSession> {
         agent_path: row.get(14)?,
         forward_agent: row.get(15)?,
         favorite: row.get(16)?,
+        log_always: row.get(17)?,
     })
 }
 
@@ -244,14 +248,14 @@ impl Store {
         )?;
         tx.execute(
             "INSERT INTO sessions (id, name, group_name, host, port, username, auth_type, key_path, jump_id, created_at, credential_id, tunnels,
-                                   agent_key, agent_path, forward_agent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                                   agent_key, agent_path, forward_agent, log_always)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name, group_name = excluded.group_name, host = excluded.host,
                 port = excluded.port, username = excluded.username, auth_type = excluded.auth_type,
                 key_path = excluded.key_path, jump_id = excluded.jump_id, credential_id = excluded.credential_id,
                 tunnels = excluded.tunnels, agent_key = excluded.agent_key, agent_path = excluded.agent_path,
-                forward_agent = excluded.forward_agent",
+                forward_agent = excluded.forward_agent, log_always = excluded.log_always",
             params![
                 s.id,
                 s.name,
@@ -268,6 +272,7 @@ impl Store {
                 s.agent_key,
                 s.agent_path,
                 s.forward_agent,
+                s.log_always,
             ],
         )?;
         let saved = tx.query_row(
@@ -326,6 +331,7 @@ mod tests {
             agent_path: None,
             forward_agent: false,
             favorite: false,
+            log_always: false,
         }
     }
 
@@ -525,7 +531,9 @@ mod tests {
             .id;
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
-            conn.execute_batch("ALTER TABLE sessions DROP COLUMN favorite; PRAGMA user_version = 10;")
+            conn.execute_batch(
+                "ALTER TABLE sessions DROP COLUMN log_always; ALTER TABLE sessions DROP COLUMN favorite; PRAGMA user_version = 10;",
+            )
                 .unwrap();
         }
         let reopened = Store::open(&path).unwrap();
@@ -534,6 +542,33 @@ mod tests {
         reopened.set_session_favorite(&id, true).unwrap();
         drop(reopened);
         assert!(Store::open(&path).unwrap().get_session(&id).unwrap().unwrap().favorite);
+    }
+
+    /// 기록 칸이 없던 저장소(스키마 11)를 열면 칸이 생기고, 있던 세션은 기록하지 않는다. 저장하면 값이 남는다.
+    #[test]
+    fn log_always_column_is_added_and_saved() {
+        let dir = std::env::temp_dir().join(format!("ssh-project-db-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("sessions.db");
+        let id = Store::open(&path)
+            .unwrap()
+            .save_session(session("old", None))
+            .unwrap()
+            .id;
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch("ALTER TABLE sessions DROP COLUMN log_always; PRAGMA user_version = 11;")
+                .unwrap();
+        }
+        let reopened = Store::open(&path).unwrap();
+        let old = reopened.get_session(&id).unwrap().unwrap();
+        assert!(!old.log_always);
+        let logged = reopened
+            .save_session(SavedSession { log_always: true, ..old })
+            .unwrap();
+        assert!(logged.log_always);
+        drop(reopened);
+        assert!(Store::open(&path).unwrap().get_session(&id).unwrap().unwrap().log_always);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

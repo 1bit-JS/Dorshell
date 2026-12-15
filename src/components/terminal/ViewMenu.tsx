@@ -1,10 +1,14 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { type LogUsage, defaultLogDir, formatBytes, logUsage, openLogDir } from "../../lib/sessionLog";
 import {
   FONT_DEFAULT,
   FONT_MAX,
   FONT_MIN,
+  LOG_KEEP_CHOICES,
+  type LogFormat,
   SCROLLBACK_CHOICES,
   type TerminalSettings,
   onTerminalSettings,
@@ -19,7 +23,7 @@ interface Props {
   onSearch: () => void;
 }
 
-/** 탭 줄의 "보기" 메뉴: 테마, 글꼴, 글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, GPU 렌더링, 찾기. */
+/** 탭 줄의 "보기" 메뉴: 테마, 글꼴, 글꼴 크기, 로그 강조, 스크롤백, 자동 재접속, GPU 렌더링, 세션 로그, 찾기. */
 export function ViewMenu({ onSearch }: Props) {
   /** 열려 있으면 패널 위치 (탭 줄은 가로 스크롤 영역이라 그 밖에 띄운다). */
   const [open, setOpen] = useState<{ top: number; right: number } | null>(null);
@@ -59,7 +63,7 @@ export function ViewMenu({ onSearch }: Props) {
           const r = e.currentTarget.getBoundingClientRect();
           setOpen(open ? null : { top: r.bottom + 4, right: window.innerWidth - r.right });
         }}
-        title={tr("보기: 테마, 글꼴, 로그 강조, 자동 재접속, 찾기")}
+        title={tr("보기: 테마, 글꼴, 로그 강조, 자동 재접속, 세션 로그, 찾기")}
         aria-expanded={!!open}
       >
         <span className="view-menu-icon">Aa</span>
@@ -195,6 +199,8 @@ export function ViewMenu({ onSearch }: Props) {
               {tr("그래픽 카드로 그려서 CPU를 덜 쓰고, 큰 창이나 전체 화면 프로그램을 부드럽게 그립니다. 글자가 깨지거나 화면이 멈추면 끄세요. 쓸 수 없으면 저절로 기본 방식으로 그립니다.")}
             </p>
 
+            <SessionLogSettings settings={settings} />
+
             <button
               type="button"
               className="secondary view-search"
@@ -209,6 +215,114 @@ export function ViewMenu({ onSearch }: Props) {
           // 탭 버튼 영역(sticky)이 따로 쌓임 순서를 만들어 터미널 아래에 깔리므로 body에 띄운다.
           document.body,
         )}
+    </div>
+  );
+}
+
+/** 세션 로그: 폴더, 형식, 줄마다 시각, 오래된 로그 지우기, 폴더 용량. */
+function SessionLogSettings({ settings }: { settings: TerminalSettings }) {
+  const [defaultDir, setDefaultDir] = useState("");
+  const [usage, setUsage] = useState<LogUsage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const dir = settings.logDir;
+
+  useEffect(() => {
+    defaultLogDir().then(setDefaultDir, () => {});
+  }, []);
+
+  // 메뉴를 열 때와 폴더를 바꿀 때 용량을 다시 센다.
+  useEffect(() => {
+    let current = true;
+    setUsage(null);
+    logUsage(dir).then(
+      (u) => current && setUsage(u),
+      () => current && setUsage(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [dir]);
+
+  async function chooseDir() {
+    setError(null);
+    const picked = await openDialog({ directory: true, defaultPath: dir || defaultDir || undefined }).catch(() => null);
+    if (typeof picked === "string" && picked) updateTerminalSettings({ logDir: picked });
+  }
+
+  const shown = dir || defaultDir;
+  return (
+    <div className="view-section">
+      <span className="view-label">{tr("세션 로그")}</span>
+      <p className="hint view-hint">
+        {tr("창을 우클릭해 기록을 시작하거나, 세션 설정에서 항상 기록을 켭니다. 서버 출력에 비밀번호나 토큰이 섞여 나오면 그대로 남습니다.")}
+      </p>
+
+      <div className="view-log-dir">
+        <span className="view-log-path" title={shown}>
+          {dir ? shown : tr("기본: {{path}}", { path: shown })}
+        </span>
+        <button type="button" className="secondary" onClick={chooseDir}>
+          {tr("변경")}
+        </button>
+        {dir && (
+          <button type="button" className="secondary" onClick={() => updateTerminalSettings({ logDir: "" })} title={shown}>
+            {tr("기본")}
+          </button>
+        )}
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => openLogDir(dir).catch((e) => setError(String(e)))}
+        >
+          {tr("열기")}
+        </button>
+      </div>
+      <p className="hint view-hint">
+        {usage
+          ? tr("로그 {{count}}개, {{size}}", { count: usage.files, size: formatBytes(usage.bytes) })
+          : tr("용량을 세는 중...")}
+      </p>
+      {error && <p className="error view-hint">{error}</p>}
+
+      <div className="view-row">
+        <span>{tr("형식")}</span>
+        <select value={settings.logFormat} onChange={(e) => updateTerminalSettings({ logFormat: e.target.value as LogFormat })}>
+          <option value="text">{tr("글자만")}</option>
+          <option value="raw">{tr("원본 (색·제어 문자 포함)")}</option>
+        </select>
+      </div>
+      <p className="hint view-hint">
+        {settings.logFormat === "text"
+          ? tr("색과 제어 문자를 지워 메모장으로 읽기 좋게 남깁니다. vim 같은 전체 화면 프로그램의 화면은 남기지 않습니다.")
+          : tr("받은 그대로 남깁니다. cat으로 출력하면 색까지 다시 볼 수 있지만, 파일이 2~5배 커집니다.")}
+      </p>
+
+      <label className="checkbox view-row">
+        <input
+          type="checkbox"
+          checked={settings.logTimestamps && settings.logFormat === "text"}
+          disabled={settings.logFormat !== "text"}
+          onChange={(e) => updateTerminalSettings({ logTimestamps: e.target.checked })}
+        />
+        {tr("줄마다 시각 붙이기")}
+      </label>
+
+      <div className="view-row">
+        <span>{tr("오래된 로그 지우기")}</span>
+        <select
+          value={settings.logKeepDays}
+          onChange={(e) => updateTerminalSettings({ logKeepDays: Number(e.target.value) })}
+        >
+          {LOG_KEEP_CHOICES.map((days) => (
+            <option key={days} value={days}>
+              {days === 0 ? tr("끔") : tr("{{days}}일 지난 것", { days })}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="hint view-hint">
+        {tr("앱을 켤 때 로그 폴더에서 기간이 지난 로그를 지웁니다. 이 앱이 만든 로그 파일만 지우고, 기록 중인 파일은 두고 넘어갑니다.")}
+      </p>
     </div>
   );
 }

@@ -289,12 +289,17 @@ export function SessionList({
             <div className="session-list-toolbar">
               <button type="button" className="text-button" onClick={onImport} title={tr("~/.ssh/config의 호스트를 세션으로 가져오기")}>
                 <ImportIcon />
-                {tr("SSH 설정 가져오기")}
+                <span className="text-button-label">{tr("SSH 설정 가져오기")}</span>
               </button>
               {groupNames.length > 0 && (
-                <button type="button" className="text-button" onClick={toggleAllGroups}>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={toggleAllGroups}
+                  title={anyGroupExpanded ? tr("모든 그룹 접기") : tr("모든 그룹 펼치기")}
+                >
                   <CollapseAllIcon collapse={anyGroupExpanded} />
-                  {anyGroupExpanded ? tr("모든 그룹 접기") : tr("모든 그룹 펼치기")}
+                  <span className="text-button-label">{anyGroupExpanded ? tr("접기") : tr("펼치기")}</span>
                 </button>
               )}
             </div>

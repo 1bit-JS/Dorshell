@@ -1214,8 +1214,20 @@ code {
   margin: -4px 0 6px;
 }
 
+/* 사이드바에 스크롤바가 생겨 폭이 좁아져도 단추가 밀려 가려지지 않게 한다. 그래도 넘치면 말줄임표로 줄인다. */
 .session-list-toolbar .text-button {
+  flex-shrink: 1;
+  min-width: 0;
   white-space: nowrap;
+}
+
+.session-list-toolbar .text-button svg {
+  flex-shrink: 0;
+}
+
+.text-button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .text-button {
@@ -1434,6 +1446,71 @@ code {
 .tab-popout {
   display: inline-flex;
   color: var(--accent);
+}
+
+/* 세션 로그 시작·중지 알림 (터미널 위에 잠깐 뜬다) */
+.log-toast {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(520px, calc(100% - 24px));
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 5px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+  font-size: 12px;
+}
+
+.log-toast.error {
+  border-left-color: var(--err);
+}
+
+.log-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.log-toast-path {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-toast button {
+  flex: none;
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.log-toast .log-toast-close {
+  padding: 0 4px;
+  color: var(--muted);
+  background: transparent;
+}
+
+/* 세션 로그 기록 중 */
+.log-badge {
+  flex: none;
+  padding: 0 4px;
+  color: var(--err);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.5px;
 }
 
 .popout-placeholder p:first-child {
@@ -2890,6 +2967,35 @@ code {
   padding: 3px 6px;
 }
 
+/* 보기 메뉴: 세션 로그 */
+.view-section {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.view-log-dir {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.view-log-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-log-dir button {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
 .view-search {
   display: flex;
   align-items: center;
@@ -3356,6 +3462,11 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.popout-title .log-badge {
+  margin-left: 6px;
+  vertical-align: 1px;
 }
 
 .popout-return {

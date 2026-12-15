@@ -959,6 +959,15 @@ async fn relay(port: u16) -> (u16, tokio::sync::oneshot::Sender<()>) {
 
 /// 셸 세션을 열고 종료 알림을 기다릴 수 있게 한다. (관리자, 연결 ID, 종료 알림)
 async fn open_shell(port: u16, known: &[u16]) -> (super::SshManager, String, Events) {
+    open_shell_logged(port, known, None).await
+}
+
+/// [`open_shell`]과 같고, 셸 출력을 `log`에도 넘긴다.
+async fn open_shell_logged(
+    port: u16,
+    known: &[u16],
+    log: Option<std::sync::Arc<crate::session_log::PaneLog>>,
+) -> (super::SshManager, String, Events) {
     use tauri::ipc::{Channel as IpcChannel, InvokeResponseBody};
 
     let manager = super::SshManager::new(trusted(known));
@@ -983,6 +992,7 @@ async fn open_shell(port: u16, known: &[u16]) -> (super::SshManager, String, Eve
         cols: 80,
         rows: 24,
         prompter: None,
+        log,
     };
     let id = manager.connect(params, on_data, on_event).await.unwrap();
     // 셸이 열려 인사말이 올 때까지 기다린다.
@@ -1024,6 +1034,45 @@ async fn dropped_connection_is_lost() {
     let (_manager, _id, mut events) = open_shell(relay_port, &[relay_port]).await;
     drop(stop);
     assert_eq!(closed_event(&mut events).await, (None, true));
+}
+
+/// 셸 출력이 세션 로그에 남고, 다시 연결해도 같은 파일에 이어지며 끊긴 시각과 다시 연결된 시각이 남는다.
+#[tokio::test]
+async fn shell_output_is_logged_across_reconnects() {
+    use crate::session_log::{LogFormat, LogOptions, SessionLogs};
+
+    let dir = std::env::temp_dir().join(format!("dorshell-log-{}", uuid::Uuid::new_v4()));
+    let logs = SessionLogs::new(dir.clone(), |_| {});
+    let options = LogOptions { dir: None, name: "test".into(), format: LogFormat::Text, timestamps: false };
+    let path = logs.start("pane", &options).unwrap().path.unwrap();
+
+    let port = spawn_server().await;
+    let (relay_port, stop) = relay(port).await;
+    let (_manager, _id, mut events) = open_shell_logged(relay_port, &[relay_port], Some(logs.pane("pane"))).await;
+    drop(stop);
+    assert_eq!(closed_event(&mut events).await, (None, true));
+
+    let (manager, id, mut events) = open_shell_logged(port, &[port], Some(logs.pane("pane"))).await;
+    manager.write(&id, b"exit\r".to_vec()).unwrap();
+    closed_event(&mut events).await;
+    logs.stop("pane");
+
+    let greeting = std::str::from_utf8(GREETING).unwrap().trim();
+    let started = std::time::Instant::now();
+    let text = loop {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        if text.contains("연결 종료") || started.elapsed() > Duration::from_secs(10) {
+            break text;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let _ = std::fs::remove_dir_all(dir);
+    let lost = text.find("--- 연결이 끊겼습니다").expect(&text);
+    let again = text.find("--- 다시 연결됨").expect(&text);
+    let ended = text.find("--- 연결 종료").expect(&text);
+    assert!(lost < again && again < ended, "{text}");
+    assert_eq!(text.matches(greeting).count(), 2, "{text}");
+    assert!(!text.contains('\x1b'), "{text:?}");
 }
 
 #[tokio::test]
@@ -1195,6 +1244,7 @@ async fn shell_with(target: Target, port: u16) -> (super::SshManager, tokio::syn
         cols: 80,
         rows: 24,
         prompter: None,
+        log: None,
     };
     manager.connect(params, on_data, IpcChannel::new(|_| Ok(()))).await.unwrap();
     (manager, data)
