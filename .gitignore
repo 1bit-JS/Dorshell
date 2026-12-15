@@ -25,3 +25,4 @@ dist-ssr
 
 # Local screenshots (may show real server names and IPs)
 img/
+release-notes.md

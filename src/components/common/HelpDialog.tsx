@@ -1,4 +1,7 @@
-import { type ReactNode, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import { type ReactNode, useEffect, useState } from "react";
+
+import { saveUpdateSettings, updateSettings } from "../../lib/updater";
 
 import { tr, trRich } from "../../lib/i18n";
 import { Modal } from "./Modal";
@@ -174,7 +177,19 @@ const topics = (): Topic[] => [
 ];
 
 /** 도움말: 기능별 간단한 사용법. */
-export function HelpDialog({ onClose, onShowShortcuts }: { onClose: () => void; onShowShortcuts: () => void }) {
+interface Props {
+  onClose: () => void;
+  onShowShortcuts: () => void;
+  /** 지금 새 버전을 확인한다. */
+  onCheckUpdate: () => void;
+}
+
+export function HelpDialog({ onClose, onShowShortcuts, onCheckUpdate }: Props) {
+  const [version, setVersion] = useState("");
+  const [autoUpdate, setAutoUpdate] = useState(() => updateSettings().auto);
+  useEffect(() => {
+    getVersion().then(setVersion, () => {});
+  }, []);
   const list = topics();
   const [current, setCurrent] = useState(list[0].id);
   const topic = list.find((t) => t.id === current) ?? list[0];
@@ -196,6 +211,23 @@ export function HelpDialog({ onClose, onShowShortcuts }: { onClose: () => void; 
           <button type="button" className="help-shortcuts" onClick={onShowShortcuts}>
             {tr("단축키 목록")}
           </button>
+          <div className="help-version">
+            <span>Dorshell {version}</span>
+            <button type="button" className="secondary" onClick={onCheckUpdate}>
+              {tr("업데이트 확인")}
+            </button>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={autoUpdate}
+                onChange={(e) => {
+                  setAutoUpdate(e.target.checked);
+                  saveUpdateSettings({ auto: e.target.checked });
+                }}
+              />
+              {tr("켤 때 확인")}
+            </label>
+          </div>
         </nav>
         <article className="help-body">
           <h2>{topic.title}</h2>

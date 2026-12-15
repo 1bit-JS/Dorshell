@@ -3797,6 +3797,44 @@ kbd {
   margin-top: auto;
 }
 
+/* 도움말 아래: 버전과 업데이트 */
+.help-version {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.help-version .checkbox {
+  font-size: 12px;
+}
+
+.update-notes-title {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+.update-notes {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.update-warning {
+  color: var(--warn);
+}
+
 .help-body {
   flex: 1;
   min-width: 0;

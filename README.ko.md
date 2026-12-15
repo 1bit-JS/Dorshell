@@ -11,8 +11,13 @@
 세션, 키, 파일 전송을 한곳에서 다루는 데스크톱 SSH 클라이언트입니다.
 Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 
-> **상태:** 초기 개발 단계(v0.5)입니다. Windows를 먼저 지원하며, macOS·Linux는 아직 확인하지 않았습니다.
-> 아직 설치 파일이 없어서 [소스에서 빌드](#소스에서-빌드)해야 합니다.
+> **상태:** 초기 개발 단계(v0.6)입니다. Windows를 먼저 지원하며, macOS·Linux는 아직 확인하지 않았습니다.
+
+## 설치
+
+[Releases](https://github.com/1bit-JS/Dorshell/releases/latest)에서 `Dorshell_x.y.z_x64-setup.exe`를 받아 실행합니다. 지금 Windows 계정에만 설치하므로 관리자 권한이 필요 없습니다. 설치한 뒤에는 켤 때 하루 한 번 새 버전을 확인합니다 (도움말에서 끄거나 직접 확인할 수 있습니다).
+
+설치 파일에 아직 코드 서명이 없어서, 처음 실행할 때 Windows SmartScreen이 "Windows의 PC 보호"를 띄울 수 있습니다. **추가 정보** → **실행**을 누르세요. 업데이트는 따로 서명되어 있고, 앱은 이 프로젝트의 키로 서명된 업데이트만 설치합니다.
 
 ## 기능
 
@@ -69,8 +74,10 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 ```sh
 pnpm install
 pnpm tauri dev      # 개발 모드로 실행
-pnpm tauri build    # 배포용 빌드
+pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'   # 설치 파일 만들기
 ```
+
+그냥 `pnpm tauri build`를 하면 업데이트 파일에도 서명하므로 `TAURI_SIGNING_PRIVATE_KEY`에 업데이트 서명 키가 있어야 합니다. 릴리스는 GitHub Actions가 만듭니다: `CHANGELOG.md`와 `package.json`·`src-tauri/Cargo.toml`의 버전을 고친 뒤 `vX.Y.Z` 태그를 올리면 초안 릴리스가 올라가고, 게시하면 사용자에게 업데이트가 갑니다.
 
 ## 개발
 

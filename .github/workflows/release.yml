@@ -1,0 +1,49 @@
+name: Release
+
+# `v*` 태그를 올리면 Windows 설치 파일을 빌드하고 업데이트 서명 키로 서명해서
+# GitHub Releases에 초안으로 올린다. 초안을 확인하고 게시하면 앱이 새 버전을 찾는다.
+# 필요한 Secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 태그와 버전이 맞는지 보고, CHANGELOG.md에서 이 버전의 변경 내용을 꺼낸다.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          node scripts/release-notes.mjs "$GITHUB_REF_NAME"
+          {
+            echo "body<<DORSHELL_NOTES_EOF"
+            cat release-notes.md
+            echo "DORSHELL_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Dorshell ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
