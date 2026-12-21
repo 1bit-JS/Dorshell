@@ -44,7 +44,8 @@ tauri-plugin-process = "2"
 
 # 마스터 비밀번호 KDF(Argon2id)는 디버그 빌드에서 몇 초씩 걸리므로 개발 중에도 최적화한다.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Cryptography"] }
+winreg = "0.56"
 
 [profile.dev.package.argon2]
 opt-level = 3

@@ -2,6 +2,16 @@
 
 Each release lists what changed for people using Dorshell. The release workflow copies the section for the tagged version into the GitHub release and the in-app update notice, so every version needs a section here before it is tagged.
 
+## Unreleased
+
+- Import saved PuTTY and KiTTY sessions from the session list (Import sessions → PuTTY and KiTTY saved sessions). Host, port, user, `.ppk` key, port forwards, agent forwarding and SSH proxies (as jump hosts) are brought over. If a key file was moved, you can pick it again in the import list.
+- When a key file cannot be read because your account is missing from its permissions, the session editor, the import list and the connection error say so, and **Grant read access** fixes it for your account only.
+
+---
+
+- 세션 목록의 "세션 가져오기"에서 PuTTY·KiTTY에 저장된 세션을 가져옵니다. 호스트, 포트, 사용자, `.ppk` 키, 포트 포워딩, 에이전트 포워딩, SSH 프록시(점프 서버로)를 옮깁니다. 키 파일을 옮겼으면 가져오기 목록에서 다시 고를 수 있습니다.
+- 키 파일의 접근 권한에 내 계정이 빠져 있어 읽을 수 없으면 세션 편집, 가져오기 목록, 접속 오류에서 알리고, **읽기 권한 주기**로 내 계정에만 읽기 권한을 줍니다.
+
 ## v0.6.0
 
 - Installer for Windows (per-user, no administrator rights) and in-app updates: Dorshell checks for a new version once a day when it starts (can be turned off in Help) and installs it when you choose.

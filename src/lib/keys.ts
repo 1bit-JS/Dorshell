@@ -74,3 +74,11 @@ export const deployKey = ({ source, ...args }: DeployArgs) =>
 /** 서버의 authorized_keys에서 이 공개키 줄을 지운다. */
 export const undeployKey = ({ source, ...args }: DeployArgs) =>
   withHostKeyCheck(() => invoke<{ wasPresent: boolean }>("key_undeploy", { ...source, ...args }));
+
+/** 키 파일을 읽을 수 있는지. `denied`: 파일은 있지만 읽을 권한이 없다. */
+export type KeyAccess = "ok" | "missing" | "denied";
+
+export const keyFileAccess = (path: string) => invoke<KeyAccess>("key_file_access", { path });
+
+/** 이 PC 사용자에게 키 파일 읽기 권한을 준다. */
+export const grantKeyRead = (path: string) => invoke<void>("key_file_grant_read", { path });

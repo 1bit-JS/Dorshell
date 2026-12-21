@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::ssh::{TunnelKind, TunnelSpec};
 
-pub use import::{ImportReport, import};
+pub use import::{HostSource, ImportReport, WithKeys, import};
 
 /// `Include`를 따라 들어가는 깊이 한도 (OpenSSH와 같다).
 const MAX_INCLUDE_DEPTH: usize = 16;
@@ -441,7 +441,7 @@ fn parse_forward(key: &str, value: &str) -> Option<TunnelSpec> {
 }
 
 /// `port`, `host:port`, `[v6]:port`, `host/port`. `port_only_ok`이면 포트만 있어도 된다 (받을 곳).
-fn split_host_port(s: &str, port_only_ok: bool) -> Option<(String, u16)> {
+pub(crate) fn split_host_port(s: &str, port_only_ok: bool) -> Option<(String, u16)> {
     if let Some(rest) = s.strip_prefix('[') {
         let (host, port) = rest.split_once("]:")?;
         return Some((host.to_string(), port.parse().ok()?));

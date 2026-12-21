@@ -256,3 +256,45 @@ fn which_sh() -> Result<PathBuf, ()> {
     ];
     candidates.into_iter().find(|p| p.exists()).ok_or(())
 }
+
+/// 아무도 읽을 수 없게 된 키 파일(상속을 끊고 권한을 모두 지운 상태)을 소유자 권한으로 고친다.
+#[cfg(windows)]
+#[test]
+fn grant_read_fixes_a_key_nobody_can_read() {
+    use std::os::windows::process::CommandExt;
+
+    use super::access::{KeyAccess, check, grant_read};
+
+    let dir = std::env::temp_dir().join(format!("dorshell-key-access-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("locked.pem");
+    std::fs::write(&path, "test").unwrap();
+    assert_eq!(check(&path), KeyAccess::Ok);
+    let status = std::process::Command::new("icacls")
+        .arg(&path)
+        .arg("/inheritance:r")
+        .creation_flags(0x0800_0000)
+        .output()
+        .unwrap()
+        .status;
+    assert!(status.success());
+    assert_eq!(check(&path), KeyAccess::Denied);
+
+    grant_read(&path).unwrap();
+    assert_eq!(check(&path), KeyAccess::Ok);
+    assert_eq!(check(&dir.join("none.pem")), KeyAccess::Missing);
+    // 지우려면 쓰기 권한이 필요하다.
+    let _ = std::process::Command::new("icacls").arg(&path).arg("/reset").creation_flags(0x0800_0000).output();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// 암호가 걸린 PuTTY 키는 "읽을 수 없는 키"가 아니라 "패스프레이즈 필요"다.
+/// (russh는 PPK의 암호를 `KeyIsEncrypted`가 아니라 PPK 해석 오류로 알린다.)
+#[test]
+fn encrypted_ppk_asks_for_passphrase() {
+    let enc = fixture("client_rsa_enc.ppk");
+    let enc = enc.to_str().unwrap();
+    assert!(crate::ssh::key_needs_passphrase(enc).unwrap());
+    assert!(!crate::ssh::key_needs_passphrase(fixture("client_rsa.ppk").to_str().unwrap()).unwrap());
+    assert!(russh::keys::load_secret_key(enc, Some("secret")).is_ok());
+}

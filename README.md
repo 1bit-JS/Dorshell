@@ -29,6 +29,7 @@ The installer is not code-signed yet, so Windows SmartScreen may say "Windows pr
 - Host key verification against `known_hosts`, with a warning when a key changes; keys marked `@revoked` are refused
 - Named accounts (user name + password or key) that several sessions can share
 - Import hosts from `~/.ssh/config` (`HostName`, `Port`, `User`, `IdentityFile`, `IdentityAgent`, `ForwardAgent`, `ProxyJump`, port forwards, `Include` and wildcard defaults)
+- Import saved PuTTY and KiTTY sessions (host, port, user, `.ppk` key, port forwards, agent forwarding, SSH proxy as a jump host)
 
 **Terminal**
 - Tabs and split panes; drag panes and tabs to rearrange them

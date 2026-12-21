@@ -6,6 +6,7 @@ mod keys;
 mod session_log;
 mod sftp;
 mod ssh;
+mod putty;
 mod ssh_config;
 mod storage;
 
@@ -68,6 +69,8 @@ pub fn run() {
             commands::agent_keys,
             commands::ssh_config_read,
             commands::ssh_config_import,
+            commands::putty_read,
+            commands::putty_import,
             commands::ssh_write,
             commands::session_log_start,
             commands::session_log_stop,
@@ -86,6 +89,8 @@ pub fn run() {
             commands::tunnel_retry,
             commands::tunnel_close,
             commands::key_needs_passphrase,
+            commands::key_file_access,
+            commands::key_file_grant_read,
             commands::sessions_list,
             commands::session_save,
             commands::session_delete,

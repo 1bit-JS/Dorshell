@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { type SavedSession, recentSessions, sessionAddress, sessionGroups } from "../../lib/sessions";
+import type { ImportSource } from "../../lib/sshConfig";
 import type { SessionStatus } from "../../lib/terminalSession";
 import { ContextMenu, type MenuEntry } from "../common/ContextMenu";
 import { Chevron, ClockIcon, FolderIcon, ImportIcon, KeyIcon, StarIcon } from "../common/icons";
@@ -25,8 +26,8 @@ interface Props {
   /** 이미 열린 세션을 클릭했을 때 그 탭으로 이동한다. */
   onShowTab: (session: SavedSession) => void;
   onNew: () => void;
-  /** `~/.ssh/config`에서 가져오기. */
-  onImport: () => void;
+  /** 다른 곳(`~/.ssh/config`, PuTTY)에서 세션 가져오기. */
+  onImport: (source: ImportSource) => void;
   onEdit: (session: SavedSession) => void;
   onDuplicate: (session: SavedSession) => void;
   onDelete: (session: SavedSession) => void;
@@ -111,6 +112,8 @@ export function SessionList({
 }: Props) {
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; session: SavedSession } | null>(null);
+  /** "가져오기" 단추의 메뉴 위치. */
+  const [importMenu, setImportMenu] = useState<{ x: number; y: number } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [sectionCollapsed, setSectionCollapsed] = useState(loadSectionCollapsed);
@@ -287,9 +290,18 @@ export function SessionList({
           />
           {!searching && (
             <div className="session-list-toolbar">
-              <button type="button" className="text-button" onClick={onImport} title={tr("~/.ssh/config의 호스트를 세션으로 가져오기")}>
+              <button
+                type="button"
+                className="text-button"
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setImportMenu({ x: rect.left, y: rect.bottom + 2 });
+                }}
+                title={tr("다른 곳에 저장된 접속 정보를 세션으로 가져오기")}
+              >
                 <ImportIcon />
-                <span className="text-button-label">{tr("SSH 설정 가져오기")}</span>
+                <span className="text-button-label">{tr("세션 가져오기")}</span>
               </button>
               {groupNames.length > 0 && (
                 <button
@@ -364,6 +376,17 @@ export function SessionList({
       })}
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.session)} onClose={() => setMenu(null)} />}
+      {importMenu && (
+        <ContextMenu
+          x={importMenu.x}
+          y={importMenu.y}
+          items={[
+            { label: tr("SSH 설정 파일 (~/.ssh/config)"), onSelect: () => onImport("sshConfig") },
+            { label: tr("PuTTY·KiTTY 저장 세션"), onSelect: () => onImport("putty") },
+          ]}
+          onClose={() => setImportMenu(null)}
+        />
+      )}
     </div>
   );
 }
