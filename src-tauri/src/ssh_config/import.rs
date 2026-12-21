@@ -1,6 +1,7 @@
 //! 설정 파일의 호스트를 세션으로 만든다. `ProxyJump`는 점프 서버 세션으로 이어 준다.
+//! PuTTY 세션 가져오기도 같은 흐름을 쓴다 ([`HostSource`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::bail;
@@ -34,10 +35,47 @@ pub struct ImportReport {
     pub warnings: Vec<String>,
 }
 
+/// 가져올 호스트를 이름으로 찾아 주는 곳: OpenSSH 설정 파일, PuTTY 세션 목록.
+pub trait HostSource {
+    /// 이 이름의 호스트가 있다 (점프 서버로 이름만 적었을 때 그 호스트를 쓴다).
+    fn has_alias(&self, name: &str) -> bool;
+    /// 이름의 설정. 없는 이름이면 그 이름을 주소로 쓰는 기본값.
+    fn settings(&self, name: &str) -> HostSettings;
+}
+
+impl HostSource for Config {
+    fn has_alias(&self, name: &str) -> bool {
+        Config::has_alias(self, name)
+    }
+    fn settings(&self, name: &str) -> HostSettings {
+        Config::settings(self, name)
+    }
+}
+
+/// 가져오기 화면에서 다시 고른 키 파일로 호스트의 키를 바꿔 읽는다 (이름 → 키 경로).
+/// 원래 키 파일을 옮겼거나 지웠을 때 쓴다.
+pub struct WithKeys<'a> {
+    pub source: &'a dyn HostSource,
+    pub keys: &'a HashMap<String, String>,
+}
+
+impl HostSource for WithKeys<'_> {
+    fn has_alias(&self, name: &str) -> bool {
+        self.source.has_alias(name)
+    }
+    fn settings(&self, name: &str) -> HostSettings {
+        let mut settings = self.source.settings(name);
+        if let Some(key) = self.keys.get(name).filter(|k| !k.trim().is_empty()) {
+            settings.identity_file = Some(key.trim().to_string());
+        }
+        settings
+    }
+}
+
 /// `aliases`(설정 파일의 `Host` 이름)를 세션으로 저장한다. 같은 이름의 세션이 있으면 건너뛴다.
 pub fn import(
     store: &Store,
-    config: &Config,
+    config: &dyn HostSource,
     aliases: &[String],
     group: Option<String>,
 ) -> anyhow::Result<ImportReport> {
@@ -67,7 +105,7 @@ pub fn import(
 
 struct Importer<'a> {
     store: &'a Store,
-    config: &'a Config,
+    config: &'a dyn HostSource,
     group: Option<String>,
     /// 저장된 세션. 만들 때마다 늘어난다.
     sessions: Vec<SavedSession>,

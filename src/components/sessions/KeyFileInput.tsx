@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 
 import type { KeyInfo } from "../../lib/keys";
+import { KeyAccessNotice } from "./KeyAccessNotice";
 import { tr } from "../../lib/i18n";
 
 interface Props {
@@ -91,6 +92,7 @@ export function KeyFileInput({ value, onChange, keys = [] }: Props) {
           {tr("등록된 키: {{name}} ({{algorithm}})", { name: selected.name, algorithm: selected.algorithm })}
         </span>
       )}
+      <KeyAccessNotice path={value} />
     </div>
   );
 }

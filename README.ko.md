@@ -29,6 +29,7 @@ Tauri 2와 Rust로 만들었고, 화면은 React와 xterm.js입니다.
 - `known_hosts`로 호스트 키를 확인하고, 키가 바뀌면 경고합니다. `@revoked`로 표시된 키는 접속을 거부합니다
 - 여러 세션이 함께 쓰는 계정 (사용자 이름 + 비밀번호 또는 키)
 - `~/.ssh/config`의 호스트를 세션으로 가져오기 (`HostName`, `Port`, `User`, `IdentityFile`, `IdentityAgent`, `ForwardAgent`, `ProxyJump`, 포트 포워딩, `Include`와 와일드카드 기본값)
+- PuTTY·KiTTY에 저장된 세션 가져오기 (호스트, 포트, 사용자, `.ppk` 키, 포트 포워딩, 에이전트 포워딩, SSH 프록시는 점프 서버로)
 
 **터미널**
 - 탭과 분할 창, 창·탭을 끌어서 배치 바꾸기

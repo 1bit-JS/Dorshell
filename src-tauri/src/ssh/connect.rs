@@ -218,11 +218,24 @@ async fn open_hop_with(
     Ok(session)
 }
 
+/// 암호가 걸린 키 파일인지 머리말로 본다. russh는 암호가 걸린 PPK를 `KeyIsEncrypted`가 아니라
+/// PPK 해석 오류로 알리므로 오류 종류만으로는 알 수 없다.
+fn key_file_encrypted(key_path: &str) -> bool {
+    std::fs::read_to_string(key_path).is_ok_and(|text| crate::keys::looks_encrypted(&text))
+}
+
+/// 키 파일은 있지만 읽을 권한이 없다.
+fn key_denied(key_path: &str) -> bool {
+    crate::keys::access::check(Path::new(key_path)) == crate::keys::access::KeyAccess::Denied
+}
+
 /// 키 파일에 패스프레이즈가 걸려 있는지 확인한다. 읽을 수 없는 파일이면 오류.
 pub fn key_needs_passphrase(key_path: &str) -> anyhow::Result<bool> {
     match load_secret_key(key_path, None) {
         Ok(_) => Ok(false),
         Err(keys::Error::KeyIsEncrypted) => Ok(true),
+        Err(_) if key_file_encrypted(key_path) => Ok(true),
+        Err(_) if key_denied(key_path) => bail!(tr!("키 파일을 읽을 권한이 없습니다 ({{key_path}}). 세션 편집의 개인키 칸에서 \"읽기 권한 주기\"를 누르세요.", key_path = key_path)),
         Err(e) => bail!(tr!("키 파일을 읽을 수 없습니다 ({{key_path}}): {{e}}", key_path = key_path, e = e)),
     }
 }
@@ -255,8 +268,12 @@ async fn authenticate(
                 keys::Error::KeyIsEncrypted => {
                     anyhow!(tr!("암호가 걸린 키입니다. 패스프레이즈를 입력하세요."))
                 }
+                _ if passphrase.is_none() && key_file_encrypted(key_path) => {
+                    anyhow!(tr!("암호가 걸린 키입니다. 패스프레이즈를 입력하세요."))
+                }
                 // 패스프레이즈가 틀리면 복호화 단계에서 일반 암호 오류로 나온다.
                 _ if passphrase.is_some() && Path::new(key_path).is_file() => anyhow!(tr!("키 패스프레이즈가 올바르지 않습니다. 저장해 둔 값이라면 세션 편집에서 다시 입력하세요.")),
+                _ if key_denied(key_path) => anyhow!(tr!("키 파일을 읽을 권한이 없습니다 ({{key_path}}). 세션 편집의 개인키 칸에서 \"읽기 권한 주기\"를 누르세요.", key_path = key_path)),
                 e => anyhow!(tr!("키 파일을 읽을 수 없습니다 ({{key_path}}): {{e}}", key_path = key_path, e = e)),
             })?;
             let hash_alg = if key.algorithm().is_rsa() {

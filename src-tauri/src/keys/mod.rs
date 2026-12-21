@@ -105,7 +105,7 @@ fn is_ppk(text: &str) -> bool {
 }
 
 /// 암호가 걸린 PEM·PPK인지 (복호화하지 않고 머리말만 본다).
-fn looks_encrypted(text: &str) -> bool {
+pub(crate) fn looks_encrypted(text: &str) -> bool {
     if is_ppk(text) {
         return text
             .lines()
@@ -338,6 +338,7 @@ pub const DEPLOY_ADDED: &str = "SSH_PROJECT_KEY_ADDED";
 pub const UNDEPLOY_REMOVED: &str = "SSH_PROJECT_KEY_REMOVED";
 pub const UNDEPLOY_NOT_FOUND: &str = "SSH_PROJECT_KEY_NOT_FOUND";
 
+pub mod access;
 pub mod manage;
 
 #[cfg(test)]

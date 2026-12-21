@@ -1,5 +1,6 @@
 //! 프런트엔드에서 `invoke`로 호출하는 Tauri 명령.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -20,6 +21,7 @@ use crate::ssh::{
     TunnelSpec,
 };
 use crate::session_log::{LogOptions, LogState, LogUsage, SessionLogs};
+use crate::putty;
 use crate::ssh_config;
 use crate::storage::{CommandStat, Credential, ExcludeRules, SavedSession, Store, VaultStatus};
 
@@ -228,6 +230,18 @@ pub async fn tunnel_close(
     ssh.tunnel_close(&id, &tunnel_id).await.map_err(to_message)
 }
 
+/// 키 파일을 읽을 수 있는지 (`ok`, `missing`, `denied`).
+#[tauri::command]
+pub fn key_file_access(path: String) -> keys::access::KeyAccess {
+    keys::access::check(Path::new(&path))
+}
+
+/// 읽을 권한이 없는 키 파일에 이 PC 사용자의 읽기 권한을 준다.
+#[tauri::command]
+pub fn key_file_grant_read(path: String) -> CmdResult<()> {
+    keys::access::grant_read(Path::new(&path)).map_err(to_message)
+}
+
 #[tauri::command]
 pub fn key_needs_passphrase(key_path: String) -> CmdResult<bool> {
     ssh::key_needs_passphrase(&key_path).map_err(to_message)
@@ -250,6 +264,29 @@ pub struct SshConfigHost {
     settings: ssh_config::HostSettings,
     /// 같은 이름의 세션이 이미 있다 (가져오면 건너뛴다).
     exists: bool,
+    /// 키 파일이 없다 (옮겼거나 지웠다). 가져오면 비밀번호 인증으로 만든다.
+    key_missing: bool,
+    /// 키 파일은 있지만 읽을 권한이 없다.
+    key_denied: bool,
+}
+
+impl SshConfigHost {
+    fn new(settings: ssh_config::HostSettings, sessions: &[crate::storage::SavedSession]) -> Self {
+        let key_missing = settings.identity_file.as_deref().is_some_and(|path| {
+            // 공개키(.pub)만 있으면 에이전트 로그인이라 빠진 것이 아니다.
+            !PathBuf::from(path).is_file() && !PathBuf::from(format!("{path}.pub")).is_file()
+        });
+        let key_denied = settings
+            .identity_file
+            .as_deref()
+            .is_some_and(|path| keys::access::check(Path::new(path)) == keys::access::KeyAccess::Denied);
+        SshConfigHost {
+            exists: sessions.iter().any(|s| s.name == settings.alias),
+            key_missing,
+            key_denied,
+            settings,
+        }
+    }
 }
 
 fn ssh_config_path(path: Option<String>) -> anyhow::Result<PathBuf> {
@@ -273,14 +310,55 @@ pub fn ssh_config_read(store: State<'_, Store>, path: Option<String>) -> CmdResu
         let hosts = config
             .aliases()
             .iter()
-            .map(|alias| SshConfigHost {
-                settings: config.settings(alias),
-                exists: sessions.iter().any(|s| &s.name == alias),
-            })
+            .map(|alias| SshConfigHost::new(config.settings(alias), &sessions))
             .collect();
         Ok(SshConfigListing { path: display, exists: true, hosts, warnings: config.warnings })
     };
     read().map_err(to_message)
+}
+
+/// PuTTY(KiTTY 포함)에 저장된 세션 목록.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PuttyListing {
+    /// PuTTY·KiTTY의 세션 목록이 레지스트리에 없으면 `false`.
+    found: bool,
+    hosts: Vec<SshConfigHost>,
+    /// SSH가 아니거나 주소가 없어 가져올 수 없는 세션.
+    skipped: Vec<putty::Skipped>,
+}
+
+#[tauri::command]
+pub fn putty_read(store: State<'_, Store>) -> CmdResult<PuttyListing> {
+    let read = || {
+        let Some(found) = putty::load()? else {
+            return anyhow::Ok(PuttyListing { found: false, hosts: Vec::new(), skipped: Vec::new() });
+        };
+        let sessions = store.list_sessions()?;
+        let hosts = found
+            .hosts
+            .iter()
+            .map(|settings| SshConfigHost::new(settings.clone(), &sessions))
+            .collect();
+        Ok(PuttyListing { found: true, hosts, skipped: found.skipped })
+    };
+    read().map_err(to_message)
+}
+
+/// PuTTY 세션을 골라 세션으로 가져온다. 목록은 다시 읽는다.
+#[tauri::command]
+pub fn putty_import(
+    store: State<'_, Store>,
+    names: Vec<String>,
+    group: Option<String>,
+    keys: Option<HashMap<String, String>>,
+) -> CmdResult<ssh_config::ImportReport> {
+    let run = || {
+        let sessions = putty::load()?.unwrap_or_default();
+        let keys = keys.unwrap_or_default();
+        ssh_config::import(&store, &ssh_config::WithKeys { source: &sessions, keys: &keys }, &names, group)
+    };
+    run().map_err(to_message)
 }
 
 /// 설정 파일의 호스트를 세션으로 가져온다.
@@ -290,10 +368,12 @@ pub fn ssh_config_import(
     path: Option<String>,
     aliases: Vec<String>,
     group: Option<String>,
+    keys: Option<HashMap<String, String>>,
 ) -> CmdResult<ssh_config::ImportReport> {
     let run = || {
         let config = ssh_config::Config::load(&ssh_config_path(path)?)?;
-        ssh_config::import(&store, &config, &aliases, group)
+        let keys = keys.unwrap_or_default();
+        ssh_config::import(&store, &ssh_config::WithKeys { source: &config, keys: &keys }, &aliases, group)
     };
     run().map_err(to_message)
 }

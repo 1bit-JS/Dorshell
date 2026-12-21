@@ -3985,6 +3985,48 @@ kbd {
   font-size: 12px;
 }
 
+/* 키 파일을 읽을 수 없을 때 (세션 편집, 가져오기) */
+.key-access {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.key-access.warning,
+.key-access .warning {
+  color: var(--warn);
+}
+
+/* 가져오기: 옮겨진 키 파일 */
+.ssh-config-missing {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.ssh-config-key-fix {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* PuTTY에서 가져올 수 없는 세션 (접어 둔다) */
+.ssh-config-skipped {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ssh-config-skipped summary {
+  cursor: pointer;
+}
+
+.ssh-config-skipped .ssh-config-warnings {
+  color: var(--muted);
+}
+
 /* 서버가 인증 중에 묻는 질문 (keyboard-interactive) */
 .auth-prompt {
   display: flex;

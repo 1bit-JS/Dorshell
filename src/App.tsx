@@ -65,6 +65,7 @@ import { KeyManager } from "./components/keys/KeyManager";
 import { SecretPrompt } from "./components/sessions/SecretPrompt";
 import { AuthPromptDialog } from "./components/sessions/AuthPromptDialog";
 import { SshConfigImport } from "./components/sessions/SshConfigImport";
+import type { ImportSource } from "./lib/sshConfig";
 import {
   type SecretChange,
   SessionEditor,
@@ -313,7 +314,8 @@ function App() {
   /** 도움말 창. */
   const [helpOpen, setHelpOpen] = useState(false);
   const [updateView, setUpdateView] = useState<UpdateView | null>(null);
-  const [sshConfigOpen, setSshConfigOpen] = useState(false);
+  /** 세션 가져오기 창: 어디서 가져오는지. */
+  const [importSource, setImportSource] = useState<ImportSource | null>(null);
   /** 글꼴 크기를 바꿨을 때 잠깐 보여 준다. */
   const [fontToast, setFontToast] = useState<number | null>(null);
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -2017,7 +2019,7 @@ function App() {
             onToggleFavorite={(s) => setSessionFavorite(s.id, !s.favorite).then(reload, (e) => setError(String(e)))}
             onShowTab={showTab}
             onNew={() => setForm({ mode: "edit", initial: emptySession })}
-            onImport={() => setSshConfigOpen(true)}
+            onImport={setImportSource}
             onEdit={(s) => setForm({ mode: "edit", initial: s })}
             onDuplicate={(s) =>
               setForm({
@@ -2339,7 +2341,9 @@ function App() {
         />
       )}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-      {sshConfigOpen && <SshConfigImport onImported={reload} onClose={() => setSshConfigOpen(false)} />}
+      {importSource && (
+        <SshConfigImport key={importSource} source={importSource} onImported={reload} onClose={() => setImportSource(null)} />
+      )}
       {helpOpen && (
         <HelpDialog
           onClose={() => setHelpOpen(false)}
