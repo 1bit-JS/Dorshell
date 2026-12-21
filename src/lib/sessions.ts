@@ -60,10 +60,27 @@ export const recentSessions = (sessions: SavedSession[], limit: number) =>
 
 export const keyNeedsPassphrase = (keyPath: string) => invoke<boolean>("key_needs_passphrase", { keyPath });
 
-/** 저장된 세션에 쓰인 그룹 이름 (중복 없이, 목록 순서대로). */
-export const sessionGroups = (sessions: SavedSession[]) => [
-  ...new Set(sessions.map((s) => s.group).filter((g): g is string => !!g)),
-];
+/** 저장된 폴더(그룹) 이름. 세션이 없는 빈 폴더도 있다. 이름 순. */
+export const listGroups = () => invoke<string[]>("session_groups_list");
+
+/** 빈 폴더를 만든다. 만든 이름(앞뒤 공백을 지운 것)을 돌려준다. */
+export const createGroup = (name: string) => invoke<string>("session_group_create", { name });
+
+/** 폴더 이름을 바꾼다. 이미 있는 폴더 이름이면 두 폴더가 합쳐진다. 바뀐 이름을 돌려준다. */
+export const renameGroup = (old: string, name: string) => invoke<string>("session_group_rename", { old, new: name });
+
+/** 폴더를 지운다. 안의 세션은 폴더 밖으로 나온다. */
+export const deleteGroup = (name: string) => invoke<void>("session_group_delete", { name });
+
+/** 세션들을 폴더로 옮긴다. `null`이면 폴더 밖으로 꺼낸다. 없는 폴더면 만든다. */
+export const moveSessions = (ids: string[], group: string | null) => invoke<void>("sessions_move", { ids, group });
+
+/** 저장된 폴더와 세션에 쓰인 폴더를 합쳐 이름 순으로. */
+export function folderNames(groups: string[], sessions: SavedSession[]) {
+  const names = new Set(groups);
+  for (const s of sessions) if (s.group) names.add(s.group);
+  return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }) || (a < b ? -1 : 1));
+}
 
 export const sessionAddress = (s: { username: string; host: string; port: number }) =>
   `${s.username}@${s.host}${s.port === 22 ? "" : `:${s.port}`}`;

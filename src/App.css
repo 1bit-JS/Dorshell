@@ -34,7 +34,7 @@ body,
 }
 
 .sidebar {
-  width: 260px;
+  width: 260px; /* 기본값. 끌어서 바꾼 폭은 style로 온다. */
   flex-shrink: 0;
   padding: 16px;
   background: var(--panel);
@@ -299,6 +299,95 @@ button.danger {
   color: var(--muted);
 }
 
+/* 세션을 끌고 있을 때 놓을 수 있는 폴더 */
+.session-group.drop-target {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.dragging-sessions,
+.dragging-sessions * {
+  cursor: grabbing !important;
+}
+
+/* 폴더 밖 세션이 없을 때, 폴더에서 꺼내 놓을 곳 */
+.session-drop-zone {
+  margin-bottom: 4px;
+  padding: 8px;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.session-drop-zone.drop-target {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--accent);
+}
+
+/* 새 폴더·이름 바꾸기 입력 칸 (폴더 머리 자리에 놓인다) */
+.folder-name-input {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 3px 6px;
+}
+
+.folder-name-input .folder-icon {
+  flex-shrink: 0;
+  margin-top: 6px;
+  color: var(--warn);
+}
+
+.folder-name-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-name-field input {
+  width: 100%;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.folder-name-field .hint,
+.folder-name-field .error {
+  margin: 4px 0 0;
+  font-size: 11px;
+}
+
+/* 폴더 삭제 확인 */
+.folder-confirm {
+  margin: 2px 0 6px 12px;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.folder-confirm-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.folder-confirm-actions button {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.session-group-items .folder-empty {
+  margin: 2px 0;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
 /* 세션 오른쪽 위 별: 즐겨찾기면 늘 보이고, 아니면 올려 둘 때만 보인다. */
 .favorite-toggle {
   position: absolute;
@@ -370,6 +459,17 @@ button.danger {
 .session-item:focus-within {
   background: var(--border);
   outline: none;
+}
+
+/* Ctrl+클릭으로 고른 세션 (함께 옮긴다) */
+.session-item.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* 끌고 있는 세션 */
+.session-item.dragging {
+  opacity: 0.45;
 }
 
 /* 지금 보고 있는 탭의 세션 */
@@ -1205,13 +1305,61 @@ code {
   font-size: 12px;
 }
 
-/* 검색창 아래: 그룹 전체 접기·펼치기 */
-/* 검색 칸 아래: 왼쪽에 SSH 설정 가져오기, 오른쪽에 모든 그룹 접기/펼치기. */
+/* 즐겨찾기·최근 접속 아래, 폴더들 위: 왼쪽에 제목, 오른쪽에 새 폴더·모든 폴더 접기/펼치기. */
 .session-list-toolbar {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 2px;
+  margin: 8px 0 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.session-list-toolbar-title {
+  flex-shrink: 0;
+  padding-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* "저장된 세션" 머리 오른쪽: 가져오기 아이콘과 "+ 새 세션" */
+.section-header-actions {
+  display: flex;
+  align-items: center;
   gap: 4px;
-  margin: -4px 0 6px;
+}
+
+.section-header-actions .icon-button {
+  display: flex;
+  margin: 0;
+  padding: 3px 5px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.section-header-actions .icon-button:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+.session-list-toolbar .toolbar-end {
+  margin-left: auto;
+}
+
+/* 세션 목록 폭에 맞춰 도구줄을 바꾼다: 좁으면 아이콘만 (글자가 "..."으로 잘리지 않게). */
+.session-list {
+  container-type: inline-size;
+}
+
+@container (max-width: 259px) {
+  .session-list-toolbar .text-button-label {
+    display: none;
+  }
+
+  .session-list-toolbar .text-button {
+    padding: 4px 7px;
+  }
 }
 
 /* 사이드바에 스크롤바가 생겨 폭이 좁아져도 단추가 밀려 가려지지 않게 한다. 그래도 넘치면 말줄임표로 줄인다. */
@@ -2616,6 +2764,34 @@ code {
 
 .sidebar[hidden] {
   display: none;
+}
+
+/* 왼쪽 패널 오른쪽 경계: 끌어서 폭을 바꾼다. 경계선 위에 얇게 겹쳐 놓는다. */
+.sidebar-resizer {
+  position: relative;
+  z-index: 5;
+  flex-shrink: 0;
+  width: 6px;
+  margin: 0 -4px 0 -2px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resizer:hover,
+.resizing-sidebar .sidebar-resizer {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: background 0.1s 0.15s;
+}
+
+/* 끄는 동안 터미널·글자 선택이 끼어들지 않게 한다. */
+.resizing-sidebar {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.resizing-sidebar iframe,
+.resizing-sidebar .xterm {
+  pointer-events: none;
 }
 
 /* ---- 사이드바: 위는 스크롤, 아래는 자주 쓰는 명령어 시트 ---- */

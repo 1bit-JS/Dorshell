@@ -399,6 +399,31 @@ pub fn session_set_favorite(store: State<'_, Store>, id: String, favorite: bool)
 }
 
 #[tauri::command]
+pub fn session_groups_list(store: State<'_, Store>) -> CmdResult<Vec<String>> {
+    store.list_groups().map_err(to_message)
+}
+
+#[tauri::command]
+pub fn session_group_create(store: State<'_, Store>, name: String) -> CmdResult<String> {
+    store.create_group(&name).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn session_group_rename(store: State<'_, Store>, old: String, new: String) -> CmdResult<String> {
+    store.rename_group(&old, &new).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn session_group_delete(store: State<'_, Store>, name: String) -> CmdResult<()> {
+    store.delete_group(&name).map_err(to_message)
+}
+
+#[tauri::command]
+pub fn sessions_move(store: State<'_, Store>, ids: Vec<String>, group: Option<String>) -> CmdResult<()> {
+    store.move_sessions(&ids, group.as_deref()).map_err(to_message)
+}
+
+#[tauri::command]
 pub fn session_touch(store: State<'_, Store>, id: String) -> CmdResult<()> {
     store.touch_session(&id).map_err(to_message)
 }

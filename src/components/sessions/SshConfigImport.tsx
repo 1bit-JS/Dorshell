@@ -261,8 +261,8 @@ export function SshConfigImport({ source, onImported, onClose }: Props) {
               </li>
             ))}
           </ul>
-          <Field label={tr("그룹")}>
-            <input value={group} onChange={(e) => setGroup(e.target.value)} placeholder={tr("그룹 없음")} />
+          <Field label={tr("폴더")}>
+            <input value={group} onChange={(e) => setGroup(e.target.value)} placeholder={tr("폴더 없음")} />
           </Field>
           <p className="hint">
             {putty
