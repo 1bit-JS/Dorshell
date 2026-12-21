@@ -275,6 +275,9 @@ impl Store {
                 s.log_always,
             ],
         )?;
+        if let Some(group) = &s.group {
+            super::groups::ensure_group(&tx, group)?;
+        }
         let saved = tx.query_row(
             &format!("SELECT {COLUMNS} FROM {FROM} WHERE s.id = ?1"),
             [&s.id],
@@ -532,7 +535,7 @@ mod tests {
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
             conn.execute_batch(
-                "ALTER TABLE sessions DROP COLUMN log_always; ALTER TABLE sessions DROP COLUMN favorite; PRAGMA user_version = 10;",
+                "DROP TABLE session_groups; ALTER TABLE sessions DROP COLUMN log_always; ALTER TABLE sessions DROP COLUMN favorite; PRAGMA user_version = 10;",
             )
                 .unwrap();
         }
@@ -556,7 +559,7 @@ mod tests {
             .id;
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
-            conn.execute_batch("ALTER TABLE sessions DROP COLUMN log_always; PRAGMA user_version = 11;")
+            conn.execute_batch("DROP TABLE session_groups; ALTER TABLE sessions DROP COLUMN log_always; PRAGMA user_version = 11;")
                 .unwrap();
         }
         let reopened = Store::open(&path).unwrap();

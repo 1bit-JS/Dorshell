@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { ContextMenu, type MenuEntry } from "./components/common/ContextMenu";
 import { HelpDialog } from "./components/common/HelpDialog";
@@ -83,10 +83,15 @@ import {
   type SavedSession,
   type SecretRequest,
   type Secrets,
+  createGroup,
+  deleteGroup,
   deleteSession,
   jumpChain,
   jumpRole,
+  listGroups,
   listSessions,
+  moveSessions,
+  renameGroup,
   saveSession,
   secretRequests,
   targetSecret,
@@ -230,6 +235,16 @@ function readSetting(key: string) {
   }
 }
 
+/** 왼쪽 패널 폭 (px): 기본값과 끌어서 바꿀 수 있는 범위. 오른쪽에 터미널 자리를 남긴다. */
+const SIDEBAR_WIDTH = 260;
+const SIDEBAR_MIN = 220;
+const SIDEBAR_MAX = 560;
+
+function clampSidebarWidth(width: number) {
+  const max = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, window.innerWidth - 420));
+  return Math.round(Math.max(SIDEBAR_MIN, Math.min(max, width)));
+}
+
 function writeSetting(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
@@ -279,6 +294,8 @@ function App() {
   panesRef.current = panes;
 
   const [sessions, setSessions] = useState<SavedSession[]>([]);
+  /** 세션 폴더 (빈 폴더 포함). */
+  const [groups, setGroups] = useState<string[]>([]);
   /**
    * 열려 있는 세션 입력 창 (새 세션·편집·빠른 접속).
    * `paneId`가 있으면 그 창의 연결 정보를 고쳐 새 탭 대신 그 창에서 다시 접속한다.
@@ -321,6 +338,7 @@ function App() {
   const fontToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** 왼쪽 패널 (세션 목록·자주 쓰는 명령어). 열림 여부는 기억해 둔다. */
   const [sidebarOpen, setSidebarOpen] = useState(() => readSetting("sidebar.open") !== "0");
+  const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(Number(readSetting("sidebar.width")) || SIDEBAR_WIDTH));
   /** 왼쪽 패널 아래의 자주 쓰는 명령어. 프로그램을 켤 때는 항상 접혀 있다. */
   const [commandsOpen, setCommandsOpen] = useState(false);
   /** 터미널 아래의 파일 패널 (내 PC / 서버 파일). 열림 여부와 높이는 기억해 둔다. */
@@ -336,6 +354,9 @@ function App() {
   const reload = useCallback(() => {
     listSessions()
       .then(setSessions)
+      .catch((e) => setError(String(e)));
+    listGroups()
+      .then(setGroups)
       .catch((e) => setError(String(e)));
     listCredentials()
       .then(setCredentials)
@@ -1389,6 +1410,36 @@ function App() {
     focusPane(next.tabId, next.paneId);
   }
 
+  /** 왼쪽 패널 경계를 끌어 폭을 바꾼다. */
+  function startSidebarResize(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    document.body.classList.add("resizing-sidebar");
+    const move = (ev: PointerEvent) => setSidebarWidth(clampSidebarWidth(startWidth + ev.clientX - startX));
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("resizing-sidebar");
+      writeSetting("sidebar.width", String(clampSidebarWidth(startWidth + ev.clientX - startX)));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  function resetSidebarWidth() {
+    setSidebarWidth(clampSidebarWidth(SIDEBAR_WIDTH));
+    writeSetting("sidebar.width", String(SIDEBAR_WIDTH));
+  }
+
+  // 창을 줄이면 패널이 터미널 자리를 너무 차지하지 않게 줄인다 (저장한 폭은 그대로).
+  useEffect(() => {
+    const onResize = () => setSidebarWidth((w) => clampSidebarWidth(Math.max(w, Number(readSetting("sidebar.width")) || SIDEBAR_WIDTH)));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
   function toggleSidebar(open = !sidebarOpen) {
     setSidebarOpen(open);
     writeSetting("sidebar.open", open ? "1" : "0");
@@ -1979,7 +2030,7 @@ function App() {
           <KeyboardIcon />
         </button>
       </nav>
-      <aside className="sidebar" hidden={!sidebarOpen}>
+      <aside className="sidebar" hidden={!sidebarOpen} style={{ width: sidebarWidth }}>
         <div className="sidebar-scroll">
           <VaultBar
             status={vault}
@@ -2013,12 +2064,13 @@ function App() {
           )}
           <SessionList
             sessions={sessions}
+            groups={groups}
             open={openStates}
             onConnect={(s) => connectTo(s)}
             onSplit={activeTab ? (s) => connectTo(s, "", true) : undefined}
             onToggleFavorite={(s) => setSessionFavorite(s.id, !s.favorite).then(reload, (e) => setError(String(e)))}
             onShowTab={showTab}
-            onNew={() => setForm({ mode: "edit", initial: emptySession })}
+            onNew={(group) => setForm({ mode: "edit", initial: { ...emptySession, group: group ?? null } })}
             onImport={setImportSource}
             onEdit={(s) => setForm({ mode: "edit", initial: s })}
             onDuplicate={(s) =>
@@ -2028,6 +2080,20 @@ function App() {
               })
             }
             onDelete={remove}
+            onCreateGroup={(name) => createGroup(name).then(reload)}
+            onRenameGroup={(old, name) =>
+              renameGroup(old, name).then((renamed) => {
+                reload();
+                return renamed;
+              })
+            }
+            onDeleteGroup={(name) => deleteGroup(name).then(reload, (e) => setError(String(e)))}
+            onMoveSessions={(ids, group) =>
+              moveSessions(ids, group).then(reload, (e) => {
+                setError(String(e));
+                reload();
+              })
+            }
           />
         </div>
         <CommandSheet
@@ -2039,6 +2105,17 @@ function App() {
           onOpenChange={setCommandsOpen}
         />
       </aside>
+      {sidebarOpen && (
+        <div
+          className="sidebar-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-valuenow={sidebarWidth}
+          onPointerDown={startSidebarResize}
+          onDoubleClick={resetSidebarWidth}
+          title={tr("끌어서 폭 조절 · 더블클릭: 기본 폭")}
+        />
+      )}
 
       <main className="workspace">
         {activeTab && activePane ? (
@@ -2300,6 +2377,7 @@ function App() {
           mode={form.mode}
           initial={form.initial}
           sessions={sessions}
+          groups={groups}
           keys={keys}
           credentials={credentials}
           onCreateCredential={persistCredential}

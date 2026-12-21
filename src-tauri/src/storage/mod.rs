@@ -4,6 +4,7 @@
 
 mod commands;
 mod credentials;
+mod groups;
 mod keys;
 mod os_protect;
 mod sessions;
@@ -128,6 +129,9 @@ cd -
     "ALTER TABLE sessions ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;",
     // 12: 접속하면 셸 출력을 파일로 기록한다 (세션 로그).
     "ALTER TABLE sessions ADD COLUMN log_always INTEGER NOT NULL DEFAULT 0;",
+    // 13: 세션 폴더. 빈 폴더도 남도록 따로 둔다. 세션에 쓰인 폴더를 옮겨 온다.
+    "CREATE TABLE session_groups (name TEXT PRIMARY KEY);
+    INSERT OR IGNORE INTO session_groups (name) SELECT group_name FROM sessions WHERE group_name IS NOT NULL;",
 ];
 
 pub struct Store {

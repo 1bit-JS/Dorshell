@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 
 import { type Credential, credentialLabel, emptyCredential, groupByUsername } from "../../lib/credentials";
 import type { KeyInfo } from "../../lib/keys";
-import { type SavedSession, canJumpVia, jumpRoute, sessionAddress, sessionGroups } from "../../lib/sessions";
+import { type SavedSession, canJumpVia, jumpRoute, folderNames, sessionAddress } from "../../lib/sessions";
 import { Combobox } from "../common/Combobox";
 import { type CredentialFormResult, CredentialEditor } from "../credentials/CredentialEditor";
 import { Field } from "../common/Field";
@@ -62,6 +62,8 @@ interface Props {
   mode: "edit" | "quick";
   initial: SavedSession;
   sessions: SavedSession[];
+  /** 고를 수 있는 폴더 (빈 폴더 포함). */
+  groups: string[];
   /** 키 관리에 등록된 키 (개인키 목록). */
   keys: KeyInfo[];
   /** 계정 관리에 등록된 계정. 고르면 사용자 이름·비밀번호를 계정 것으로 쓴다. */
@@ -84,6 +86,7 @@ export function SessionEditor({
   mode,
   initial,
   sessions,
+  groups: savedGroups,
   keys,
   credentials,
   onCreateCredential,
@@ -139,7 +142,7 @@ export function SessionEditor({
   // 빠른 접속에서는 저장하지 않더라도 접속에 써야 하므로 입력란을 막지 않는다.
   const secretEditable = quick || storeSecret;
 
-  const groups = sessionGroups(sessions);
+  const groups = folderNames(savedGroups, sessions);
   // 고르면 이 세션으로 돌아오는 고리가 생기는 세션은 뺀다.
   const jumpCandidates = sessions.filter((s) => canJumpVia(s, draft.id, sessions));
   const route = jumpRoute(draft.jumpId, sessions);
@@ -212,14 +215,14 @@ export function SessionEditor({
                 autoFocus={!quick}
               />
             </Field>
-            <Field label={tr("그룹")}>
+            <Field label={tr("폴더")}>
               <Combobox
                 value={draft.group ?? ""}
                 onChange={(group) => set({ group })}
                 options={groups}
-                placeholder={tr("그룹 없음")}
-                emptyLabel={tr("그룹 없음")}
-                newLabel={(g) => tr("새 그룹 \"{{g}}\"", { g })}
+                placeholder={tr("폴더 없음")}
+                emptyLabel={tr("폴더 없음")}
+                newLabel={(g) => tr("새 폴더 \"{{g}}\"", { g })}
               />
             </Field>
           </>
