@@ -1,0 +1,26 @@
+<svg width="1200" height="240" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" role="img" aria-label="Dorshell">
+  <title>Dorshell</title>
+  <defs>
+    <linearGradient id="d-bg" x2="1" y2=".3"><stop stop-color="#061327"/><stop offset=".73" stop-color="#082940"/><stop offset="1" stop-color="#063f4b"/></linearGradient>
+    <linearGradient id="d-fin" x1=".45" y1=".1" x2=".6" y2="1"><stop stop-color="#a9fff4"/><stop offset=".5" stop-color="#35f4d1"/><stop offset="1" stop-color="#00bfc8"/></linearGradient>
+    <linearGradient id="d-surf" gradientUnits="userSpaceOnUse" x1="938" y1="91" x2="948" y2="163"><stop stop-color="#a9fff4"/><stop offset=".60" stop-color="#35f4d1"/><stop offset="1" stop-color="#36dbcf"/></linearGradient>
+    <pattern id="d-dot" width="24" height="24" patternUnits="userSpaceOnUse"><path fill="#99ebe3" opacity=".22" d="M0 0h2v2H0z"/></pattern>
+  </defs>
+  <rect width="1200" height="240" fill="url(#d-bg)"/>
+  <rect x="552" width="648" height="240" fill="url(#d-dot)"/>
+  <g fill="none" stroke="#3fe4ce" opacity=".21" stroke-width="1.6">
+    <path d="M513 237H705L775 167H877L1004 40H1200"/>
+    <path d="M535 248H709L779 178H881L1008 51H1200"/>
+    <path d="M557 259H713L783 189H885L1012 62H1200"/>
+    <path d="M579 270H717L787 200H889L1016 73H1200"/>
+    <path d="M601 281H721L791 211H893L1020 84H1200"/>
+  </g>
+  <text x="68" y="161" fill="#f7fcff" font-family="Inter,Segoe UI,Helvetica Neue,Arial,sans-serif" font-size="120" font-weight="750" letter-spacing="-5">Dorshell</text>
+  <path d="M610 121h78v-22h39v22h134" fill="none" stroke="#4dfce1" stroke-width="3" opacity=".55"/>
+  <path d="M770 115h12v12h-12z" fill="#73ffe1"/>
+  <rect x="830" y="39" width="213" height="163" rx="26" fill="#061d32"/>
+  <path d="M864 74l22 18-22 18m36-1h23" stroke="#76ffe7" fill="none" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="url(#d-surf)" d="M900.23 152.45 Q953.11 91.04 1006 86 Q968.66 131.34 992.18 169.57 Q969.44 167.17 943 159 Q921.34 152.28 900.23 152.45 Z"/>
+  <path fill="#36dbcf" d="M832 179.76 Q885.6 149.19 943 167 Q1000.84 184.87 1041 175.12 V183.33 Q996 202.67 939 184 Q881 165.02 832 187.14 Z"/>
+  <rect x="830" y="39" width="213" height="163" rx="26" fill="none" stroke="url(#d-fin)" stroke-width="12"/>
+</svg>

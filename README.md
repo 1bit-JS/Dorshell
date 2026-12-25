@@ -1,75 +1,109 @@
-<p align="center">
-  <img src="docs/Dorshell-banner.png" alt="Dorshell — SSH workspace" width="100%">
-</p>
+# ![Dorshell](docs/readme-header.svg)
 
-<p align="center">
-  <b>English</b> · <a href="README.ko.md">한국어</a>
-</p>
+**A Windows SSH client with built-in SFTP.** Change directories in Bash or Zsh and the file browser follows along. Transfer files over the same connection without signing in again.
 
-# Dorshell
+[Download (x64)](https://github.com/1bit-JS/Dorshell/releases/latest) · [Features](#features) · [한국어](README.ko.md)
 
-A desktop SSH client that keeps your sessions, keys and file transfers in one place.
-Built with Tauri 2 and Rust, with a React + xterm.js interface.
+Dorshell is in early development. Windows is the primary platform. macOS and Linux are untested.
 
-> **Status:** early development (v0.6). Windows is the primary target; macOS and Linux are not tested yet.
+## Install
 
-## Installing
+Choose `Dorshell_x.y.z_x64-setup.exe` from the release assets. The installer runs under your Windows account without administrator rights.
 
-Download `Dorshell_x.y.z_x64-setup.exe` from [Releases](https://github.com/1bit-JS/Dorshell/releases/latest) and run it. It installs for your Windows account only, so no administrator rights are needed. Dorshell then checks for new versions once a day when it starts (you can turn this off, or check by hand, in Help).
+> **Before installing**  
+> The installer is currently unsigned, so Windows SmartScreen may display a warning. Check the release source and the file’s SHA-256 digest before running it. App updates are signed separately.
 
-The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC" the first time. Choose **More info**, then **Run anyway**. Updates are signed separately, and the app installs only updates signed with the project's key.
+At startup, Dorshell checks for updates at most once a day. Open **Help** to check manually or turn off automatic checks. The app accepts updates signed with the project’s key.
 
 ## Features
 
-**Sessions and connections**
-- Saved sessions with groups and search, favorites and recent connections, plus quick connect (with recent history)
-- Password and public key authentication (OpenSSH, PEM and PuTTY `.ppk` keys), plus keyboard-interactive prompts such as verification codes (OTP)
-- SSH agent login with keys kept in Bitwarden, 1Password, KeePassXC, Windows OpenSSH Agent or Pageant, and optional agent forwarding (`ssh -A`)
-- Jump hosts (ProxyJump), chained up to 8 hops: a jump host can have its own jump host
-- Host key verification against `known_hosts`, with a warning when a key changes; keys marked `@revoked` are refused
-- Named accounts (user name + password or key) that several sessions can share
-- Import hosts from `~/.ssh/config` (`HostName`, `Port`, `User`, `IdentityFile`, `IdentityAgent`, `ForwardAgent`, `ProxyJump`, port forwards, `Include` and wildcard defaults)
-- Import saved PuTTY and KiTTY sessions (host, port, user, `.ppk` key, port forwards, agent forwarding, SSH proxy as a jump host)
+- **Bring your sessions over.** Import OpenSSH hosts or saved PuTTY and KiTTY sessions.
+- **Work across servers.** Split the terminal into panes, send input to multiple panes or move a tab to another monitor.
+- **Stay in the same folder.** Browse, edit and transfer remote files below the terminal. In Bash and Zsh, the file list follows `cd` without extra server software.
 
-**Terminal**
-- Tabs and split panes; drag panes and tabs to rearrange them
-- Synchronized input across panes
-- Pop a pane, or a whole tab, out into its own window (for example on another monitor), with an always-on-top option
-- Log highlighting (levels, timestamps, HTTP errors, IP addresses) that only colors the screen, never the output
-- Five color themes (Default, Light, High contrast, Solarized Dark and Light), font choice, search, adjustable font size and scrollback; log highlighting follows the theme
-- WebGL (GPU) rendering uses less CPU and keeps large panes and full-screen redraws smooth; it falls back to the standard renderer when unavailable and can be turned off in the View menu
-- Session logs save a pane's shell output to a file (start from the right-click menu, or always record a session): text-only or raw format, optional time on each line, one file across reconnects, and optional cleanup of old logs. The default folder is `Documents\Dorshell\logs` and can be changed
-- Automatic reconnect when the network drops or the server stops responding (not when you end the shell with `exit`), retrying for about 5 minutes
-- Copy and paste like Windows Terminal; multi-line pastes are confirmed first when the receiving program would run them right away
+<details>
+<summary><strong>Sessions and authentication</strong></summary>
 
-**Files**
-- SFTP browser docked under the terminal, sharing the terminal's connection (no second login)
-- Drag and drop between your PC and the server, with a transfer queue, conflict handling, resume and retry
-- Built-in editor for remote text files; saves replace the file atomically, so a dropped connection never truncates it
-- The file browser follows `cd` in the terminal (bash and zsh, without installing anything on the server)
+- Group and search saved sessions, mark favorites or reconnect from recent history. Quick connect remembers recent entries.
+- Use a password, an OpenSSH, PEM or PuTTY `.ppk` key, or a keyboard-interactive prompt such as an OTP.
+- Sign in through Bitwarden, 1Password, KeePassXC, Windows OpenSSH Agent or Pageant. Agent forwarding (`ssh -A`) is optional.
+- Chain up to eight jump hosts with ProxyJump.
+- Check host keys against `known_hosts`. A changed key triggers a warning. Dorshell rejects keys marked `@revoked`.
+- Reuse a named account with a username and password or key across sessions.
+- Import hosts from `~/.ssh/config`, including `HostName`, `Port`, `User`, `IdentityFile`, `IdentityAgent`, `ForwardAgent`, `ProxyJump`, port forwards, `Include` and wildcard defaults.
+- Import PuTTY or KiTTY sessions with the host, port, user, `.ppk` key, port forwards, agent forwarding and SSH proxy as a jump host.
 
-**Tunnels**
-- Local (-L), remote (-R) and dynamic SOCKS4/5 (-D) port forwarding over the pane's connection
-- Save tunnels in a session to open them on every connect; add, retry or close tunnels in an open pane from its context menu
+</details>
 
-**Keys and secrets**
-- Generate Ed25519, RSA (3072/4096) and ECDSA P-256 keys; import existing keys; convert `.ppk`
-- Install or remove a public key in the server's `authorized_keys` (including keys held by an SSH agent such as Bitwarden)
-- Saved passwords and passphrases are encrypted with a master password (Argon2id → AES-256-GCM); optional auto-unlock with Windows DPAPI
+<details>
+<summary><strong>Terminals, logs and reconnects</strong></summary>
 
-**Other**
-- Frequently used commands are collected from successful shell commands, with `.gitignore`-style exclusion rules; commands that look like they contain a password are never stored
-- English and Korean interface, switchable at any time without dropping connections
+- Drag tabs and panes to rearrange them. Send input to several panes at once.
+- Move a pane or tab to a separate window and optionally keep it on top.
+- Highlight log levels, timestamps, HTTP errors and IP addresses without changing the underlying output.
+- Choose Default, Light, High contrast, Solarized Dark or Solarized Light. Customize the font, size and scrollback, or search the terminal. Log colors follow the theme.
+- WebGL accelerates large redraws. Dorshell falls back to the standard renderer when WebGL is unavailable. You can turn it off under **View**.
+- Start a session log from the context menu or always record a session. Choose text or raw output, optional timestamps and automatic cleanup. Reconnects use the same file. The default folder is `Documents\Dorshell\logs`.
+- When a network or server stops responding, Dorshell retries for about five minutes. Closing the shell with `exit` ends the session.
+- Copy and paste as in Windows Terminal. Dorshell asks before pasting multiple lines that the receiving program would run immediately.
 
-### Planned
-Installers with automatic updates.
+</details>
+
+<details>
+<summary><strong>File transfers and editing</strong></summary>
+
+- The SFTP browser shares the terminal’s SSH connection.
+- Drag files between your computer and the server. Queue transfers, resolve conflicts, resume or retry.
+- Edit remote text files in the app. The editor finishes writing a replacement before swapping it in, so an interrupted save leaves the original intact.
+- Change directories with `cd` in Bash or Zsh to update the file browser.
+
+</details>
+
+<details>
+<summary><strong>Port forwarding</strong></summary>
+
+- Create local (`-L`), remote (`-R`) or dynamic SOCKS4/5 (`-D`) forwards on a pane’s connection.
+- Save tunnels with a session to start them on connection. Add, retry or close tunnels from a pane’s context menu.
+
+</details>
+
+<details>
+<summary><strong>Keys and saved credentials</strong></summary>
+
+- Generate Ed25519, RSA (3072 or 4096) or ECDSA P-256 keys. Import existing keys or convert `.ppk` keys.
+- Add or remove a public key in the server’s `authorized_keys`, including keys held by an SSH agent such as Bitwarden.
+- Protect saved passwords and passphrases with a master password (Argon2id and AES-256-GCM). Windows DPAPI automatic unlock is optional.
+
+</details>
+
+<details>
+<summary><strong>Command history and language</strong></summary>
+
+- Dorshell collects frequently used commands from successful shell commands. Use `.gitignore`-style rules to exclude commands. The app skips commands that appear to contain passwords.
+- Switch between English and Korean without disconnecting.
+
+</details>
+
+## Where data is stored
+
+Dorshell stores its Windows data in `%APPDATA%\com.sshproject.app\`.
+
+- `sessions.db` holds sessions, accounts and settings in SQLite. Passwords and passphrases are saved only on request, encrypted with your master password. The decryption key stays in memory while the vault is unlocked. If you forget your master password, you can reset saved secrets but cannot recover them.
+- `known_hosts` holds host keys trusted in the app. Dorshell reads `~/.ssh/known_hosts` without modifying it.
+- `keys\` holds generated keys and conversions from `.ppk`. Imported OpenSSH and PEM keys remain in their original locations.
+
+Set `SSH_PROJECT_DATA_DIR` to isolate development data. To run an installed copy and a development build together, give the development build its own `WEBVIEW2_USER_DATA_FOLDER` too.
 
 ## Building from source
 
-Requirements (Windows):
-- [Rust](https://rustup.rs/) (`stable-x86_64-pc-windows-msvc`)
-- Visual Studio Build Tools with the "Desktop development with C++" workload
-- WebView2 runtime (preinstalled on most Windows 10/11 systems)
+Dorshell uses Tauri 2 and Rust with a React and xterm.js interface.
+
+<details>
+<summary><strong>Windows prerequisites, build and release</strong></summary>
+
+- [Rust](https://rustup.rs/) with `stable-x86_64-pc-windows-msvc`
+- Visual Studio Build Tools with the “Desktop development with C++” workload
+- WebView2 runtime, preinstalled on most Windows 10 and 11 systems
 - Node.js 20+ and [pnpm](https://pnpm.io/)
 
 ```sh
@@ -78,25 +112,17 @@ pnpm tauri dev      # run in development mode
 pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'   # build an installer
 ```
 
-A plain `pnpm tauri build` also signs the update files, so it needs the update signing key in `TAURI_SIGNING_PRIVATE_KEY`. Releases are built by GitHub Actions instead: update `CHANGELOG.md` and the version in `package.json` and `src-tauri/Cargo.toml`, then push a `vX.Y.Z` tag. The workflow uploads a draft release, which goes out to users once it is published.
+A plain `pnpm tauri build` signs update files and needs the update signing key in `TAURI_SIGNING_PRIVATE_KEY`. For a release, update `CHANGELOG.md` and the versions in `package.json` and `src-tauri/Cargo.toml`. Push a `vX.Y.Z` tag. GitHub Actions creates a draft release. Publishing it makes the update available.
+
+</details>
 
 ## Development
 
-- `cd src-tauri && cargo test` runs the backend tests. They start an SSH server inside the test process, so no external server is needed.
-- `cd src-tauri && cargo test dev_server -- --ignored --nocapture` starts a local SSH/SFTP server for trying the app by hand: `127.0.0.1:2222`, user `tester`, password `pw` (or the keys in `src-tauri/tests/fixtures`). It serves a `ssh-project-dev-sftp` folder under `%TEMP%` as `/`; set `DEV_SFTP_ROOT` to use another folder.
-- `pnpm check:i18n` checks that every UI string has an English translation. Korean strings are the keys, and the translations live in [`src/locales/en.json`](src/locales/en.json) (shared by the frontend and the backend).
+- `cd src-tauri && cargo test` runs backend tests with an in-process SSH server.
+- `cd src-tauri && cargo test dev_server -- --ignored --nocapture` starts a local SSH/SFTP server at `127.0.0.1:2222`. Use `tester` with password `pw` or the keys in `src-tauri/tests/fixtures`. The server maps `%TEMP%\ssh-project-dev-sftp` to `/`. Set `DEV_SFTP_ROOT` to change the folder.
+- `pnpm check:i18n` checks English translations for Korean UI strings. The frontend and backend share [src/locales/en.json](src/locales/en.json).
 
-Design notes, written in Korean, are in [docs/design.ko.md](docs/design.ko.md).
-
-## Where data is stored
-
-On Windows, everything is in `%APPDATA%\com.sshproject.app\`:
-
-- `sessions.db`: sessions, accounts and settings (SQLite). Passwords and passphrases are stored only if you choose to save them, encrypted with your master password. The decryption key is kept only in memory while the vault is unlocked. If you forget the master password, you can reset the saved secrets, but they cannot be recovered.
-- `known_hosts`: host keys you trusted in the app. Your `~/.ssh/known_hosts` is read but never modified.
-- `keys\`: keys generated in the app and keys converted from `.ppk`. Imported OpenSSH and PEM keys stay where they are.
-
-To keep development data separate, set `SSH_PROJECT_DATA_DIR` to another folder. When running an installed copy and a development build at the same time, also set `WEBVIEW2_USER_DATA_FOLDER` to a different folder.
+Read the [design notes in Korean](docs/design.ko.md).
 
 ## License
 
